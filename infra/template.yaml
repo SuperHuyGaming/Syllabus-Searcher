@@ -130,9 +130,10 @@ Resources:
         - { AttributeName: PK, KeyType: HASH }
         - { AttributeName: SK, KeyType: RANGE }
       # Provisioned, not on-demand: at the limit requests slow down instead of costing money.
+      # 10 each: production + staging = 20 of the free tier's 25 read and 25 write units.
       ProvisionedThroughput:
-        ReadCapacityUnits: 5
-        WriteCapacityUnits: 5
+        ReadCapacityUnits: 10
+        WriteCapacityUnits: 10
       TimeToLiveSpecification:
         AttributeName: expiresAt
         Enabled: true
