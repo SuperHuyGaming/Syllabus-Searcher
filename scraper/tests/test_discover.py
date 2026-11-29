@@ -204,6 +204,7 @@ def test_rows_reads_each_file_once_and_caps_a_run():
     b = "https://mason.gmu.edu/~b/syllabus_news.htm"
     c = "https://mason.gmu.edu/~c/chem211_syllabus_spring2021.htm"
     pages = {
+        "showNumPages": b"1",  # every index is one page here
         "url=mason.gmu.edu": cdx(("20201001000000", "http://mason.gmu.edu:80/~a/chem211_syllabus.htm"),
                                  ("20201101000000", b), ("20210301000000", c), ("20200101000000", "http://mason.gmu.edu/~a/pic.jpg")),
         "/cdx/search/cdx": cdx(),  # every other host: nothing
@@ -213,32 +214,47 @@ def test_rows_reads_each_file_once_and_caps_a_run():
     }
     cache = FakeCache(catalog={"CHEM211"})
     fetcher = FakeFetcher(pages)
-    first = list(discover.rows(fetcher, listings.SINCE, cache=cache, classify_per_run=2, pages_per_run=0))
+    first = list(discover.rows(fetcher, listings.SINCE, cache=cache, classify_per_run=2, pages_per_run=100))
     # Newest captures first: c and b read this run, a waits.
     assert [i.row.term.label for i in first] == ["Spring 2021"]
     assert cache.pages[f"discover:file:{b}"] == {"_id": f"discover:file:{b}", "syllabus": False}
 
     fetcher = FakeFetcher(pages)
-    second = list(discover.rows(fetcher, listings.SINCE, cache=cache, classify_per_run=2, pages_per_run=0))
+    second = list(discover.rows(fetcher, listings.SINCE, cache=cache, classify_per_run=2, pages_per_run=100))
     assert sorted(i.row.term.label for i in second) == ["Fall 2020", "Spring 2021"]
-    assert [u for u in fetcher.calls if "cdx" not in u] == [a]  # only the new file is downloaded
+    assert fetcher.calls == [a]  # finished indexes aren't asked again; only the new file is downloaded
     assert [i.row.term.label for i in listings.choose(second)] == ["Spring 2021"]
 
 
-def test_domain_index_is_read_a_few_pages_per_run():
+def test_big_index_is_read_a_few_pages_per_run_and_walked_again_later():
+    from datetime import datetime, timedelta, timezone
+
     pages = {
         "showNumPages": b"3",
         "page=0": cdx(("20100101000000", "http://unknown.gmu.edu/syllabus.pdf")),
         "page=1": cdx(),
         "page=2": cdx(("20120101000000", "http://other.gmu.edu/x/syllabus.htm")),
     }
+    now = datetime(2026, 11, 29, tzinfo=timezone.utc)
     cache = FakeCache()
-    rows = discover.domain_rows(FakeFetcher(pages), cache=cache, pages_per_run=2)
-    assert rows == [("20100101000000", "http://unknown.gmu.edu/syllabus.pdf")]
-    assert cache.pages["discover:domain"]["next"] == 2
-    rows = discover.domain_rows(FakeFetcher(pages), cache=cache, pages_per_run=2)
-    assert len(rows) == 2 and cache.pages["discover:domain"]["next"] == 3
-    # Done: no more index queries.
+    key = "discover:index:domain:gmu.edu"
+    budget = [2]
+    rows = discover.walk(FakeFetcher(pages), "gmu.edu", "domain", budget, cache=cache, now=now)
+    assert rows == [("20100101000000", "http://unknown.gmu.edu/syllabus.pdf")] and budget == [0]
+    assert cache.pages[key]["next"] == 2 and cache.pages[key]["doneAt"] is None
+    rows = discover.walk(FakeFetcher(pages), "gmu.edu", "domain", [2], cache=cache, now=now)
+    assert len(rows) == 2 and cache.pages[key]["next"] == 3 and cache.pages[key]["doneAt"] == now
+    # Finished: no index queries until REWALK_DAYS have passed, but the rows are still returned.
     fetcher = FakeFetcher(pages)
-    assert len(discover.domain_rows(fetcher, cache=cache, pages_per_run=2)) == 2
+    assert len(discover.walk(fetcher, "gmu.edu", "domain", [2], cache=cache, now=now + timedelta(days=5))) == 2
     assert fetcher.calls == []
+    fetcher = FakeFetcher(pages)
+    later = now + timedelta(days=discover.REWALK_DAYS + 1)
+    assert len(discover.walk(fetcher, "gmu.edu", "domain", [5], cache=cache, now=later)) == 2
+    assert any("showNumPages" in u for u in fetcher.calls) and cache.pages[key]["doneAt"] == later
+
+
+def test_walk_while_offline():
+    offline = b"<html><title>Internet Archive: Temporarily Offline</title></html>"
+    fetcher = FakeFetcher({"/cdx/search/cdx": offline})
+    assert discover.walk(fetcher, "mason.gmu.edu/", "prefix", [5], cache=FakeCache(), sleep=lambda _: None) is None

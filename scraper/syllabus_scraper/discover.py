@@ -6,9 +6,11 @@ them on their own pages (mason.gmu.edu/~user/...), with names like "211SYL-07.ht
 the subject. This source finds them without knowing the site:
 
 1. Candidates: every archived 200 URL on *.gmu.edu whose address contains "syllab", from the
-   Internet Archive's CDX index. Known hosts (HOSTS) get one query each (kept 30 days). The whole
-   gmu.edu domain is also walked page by page, DOMAIN_PAGES_PER_RUN pages a run (4,000+ pages in all),
-   so hosts nobody listed are found over time. Hosts other sources already cover are skipped.
+   Internet Archive's CDX index, read page by page (one big query times out as "Temporarily Offline";
+   mason.gmu.edu alone is 165 index pages, all of gmu.edu 4,300+). Known hosts (HOSTS) first, then the
+   whole gmu.edu domain, so hosts nobody listed are found over time. INDEX_PAGES_PER_RUN pages a run in
+   all; each index remembers where it stopped and is walked again after REWALK_DAYS. Hosts other
+   sources already cover are skipped.
 2. Each candidate is downloaded (live first, then the archive's copy) and read: it must look like a
    syllabus (grading, office hours, ... see search.is_syllabus_text) and name a course that is in the
    catalog. The term comes from the text or the file name, the section and instructor from the text.
@@ -54,8 +56,8 @@ SKIP_HOSTS = {
 }
 SYLLABUS_URL = "urlkey:.*syllab.*"
 DOCUMENT = re.compile(r"\.(pdf|html?|docx|php|aspx?)$|/$|^[^.]*$", re.I)  # last path segment
-REFRESH_DAYS = 30
-DOMAIN_PAGES_PER_RUN = 40
+REWALK_DAYS = 90
+INDEX_PAGES_PER_RUN = 150  # about 8 s each, so ~20 minutes of a run at most
 CLASSIFY_PER_RUN = 300
 TEXT_HEAD = 6000  # where a syllabus names its course and term
 
@@ -122,84 +124,80 @@ def wanted(original):
 
 # ---------- candidates ----------
 
-def _fresh(doc, now):
-    fetched = doc.get("fetchedAt") if doc else None
-    if fetched is not None and fetched.tzinfo is None:
-        fetched = fetched.replace(tzinfo=timezone.utc)
-    return bool(fetched and now - fetched < timedelta(days=REFRESH_DAYS))
+def _age_ok(when, days, now):
+    if when is None:
+        return False
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return now - when < timedelta(days=days)
 
 
-def host_rows(fetcher, host, cache=None, now=None, sleep=time.sleep):
-    """[(timestamp, original)] of syllabus-looking URLs on one host (kept REFRESH_DAYS), or None."""
+def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=time.sleep):
+    """[(timestamp, original)] of syllabus-looking captures in one CDX index (a host prefix or the whole
+    domain), read a page at a time. A big index takes several runs: `budget` (a one-item list) is the
+    number of index pages this run may still read, shared by every index, and where each index stopped
+    is remembered (cache, or `memory` for a dry run). A finished index is walked again after REWALK_DAYS.
+    None when the archive gave nothing and nothing was read before."""
     now = now or datetime.now(timezone.utc)
-    key = f"discover:host:{host}"
-    doc = cache.listing_page(key) if cache is not None else None
-    if _fresh(doc, now):
-        return [tuple(r) for r in doc.get("rows", [])]
-    params = [("url", f"{host}/"), ("matchType", "prefix"), ("output", "json"), ("fl", "timestamp,original"),
-              ("filter", "statuscode:200"), ("filter", SYLLABUS_URL), ("collapse", "urlkey")]
-    answer = cdx_query(fetcher, params, host, sleep=sleep)
-    if isinstance(answer, list):
-        rows = [(r[0], r[1]) for r in answer[1:] if len(r) >= 2]
+    memory = {} if memory is None else memory
+    load = cache.listing_page if cache is not None else memory.get
+
+    def save(key, doc):
         if cache is not None:
-            cache.save_listing_page(key, {"fetchedAt": now, "rows": [list(r) for r in rows]})
-        return rows
-    return [tuple(r) for r in doc.get("rows", [])] if doc else None
+            cache.save_listing_page(key, doc)
+        else:
+            memory[key] = {"_id": key, **doc}
 
-
-def domain_rows(fetcher, cache=None, pages_per_run=DOMAIN_PAGES_PER_RUN, sleep=time.sleep):
-    """Syllabus-looking URLs anywhere on gmu.edu, from the pages of the domain index read so far.
-    Reads up to `pages_per_run` new index pages a run; needs the cache to remember where it stopped."""
-    if cache is None or pages_per_run <= 0:
-        return []
-    state = cache.listing_page("discover:domain") or {}
-    total = state.get("pages")
-    if not total:
-        total = cdx_query(fetcher, [("url", "gmu.edu"), ("matchType", "domain"), ("filter", "statuscode:200"),
-                                    ("filter", SYLLABUS_URL), ("showNumPages", "true")], "gmu.edu pages", sleep=sleep)
-        if not isinstance(total, int):
-            total = None
-    start = state.get("next", 0)
-    page = start
-    if total:
-        while page < total and page - start < pages_per_run:
-            params = [("url", "gmu.edu"), ("matchType", "domain"), ("output", "json"), ("fl", "timestamp,original"),
+    key = f"discover:index:{match}:{url}"
+    state = load(key) or {}
+    total, page = state.get("pages"), state.get("next", 0)
+    finished = bool(total) and page >= total
+    if not (finished and _age_ok(state.get("doneAt"), REWALK_DAYS, now)) and budget[0] > 0:
+        if finished:
+            total, page = None, 0  # walk it again; pages read last time stay until replaced
+        if not total:
+            answer = cdx_query(fetcher, [("url", url), ("matchType", match), ("showNumPages", "true")],
+                               f"{url} (size)", sleep=sleep)
+            total = answer if isinstance(answer, int) and not isinstance(answer, bool) else None
+        start = page
+        while total and page < total and budget[0] > 0:
+            params = [("url", url), ("matchType", match), ("output", "json"), ("fl", "timestamp,original"),
                       ("filter", "statuscode:200"), ("filter", SYLLABUS_URL), ("page", str(page))]
-            answer = cdx_query(fetcher, params, f"gmu.edu page {page}", sleep=sleep)
+            answer = cdx_query(fetcher, params, f"{url} page {page}", sleep=sleep)
             if not isinstance(answer, list):
-                break  # offline: continue from this page next run
-            # With output=json each page starts with the header row.
-            rows = [[r[0], r[1]] for r in answer if len(r) >= 2 and r[0] != "timestamp"]
-            cache.save_listing_page(f"discover:domain:{page}", {"rows": rows})
+                break  # offline: carry on from this page next run
+            rows = [[r[0], r[1]] for r in answer if len(r) >= 2 and r[0] != "timestamp"]  # json pages start with a header
+            save(f"{key}:{page}", {"rows": rows})
             page += 1
-        cache.save_listing_page("discover:domain", {"pages": total, "next": page})
-        log.info("discover: gmu.edu index pages %d-%d of %d read this run", start, page - 1, total)
+            budget[0] -= 1
+        if total:
+            save(key, {"pages": total, "next": page, "doneAt": now if page >= total else None})
+            if page > start:
+                log.info("discover: %s index pages %d-%d of %d read", url, start, page - 1, total)
+        elif not state:
+            return None
     found = []
-    for i in range(page):
-        doc = cache.listing_page(f"discover:domain:{i}")
-        found.extend(tuple(r) for r in (doc or {}).get("rows", []))
+    for i in range(total or state.get("pages") or 0):
+        found.extend(tuple(r) for r in (load(f"{key}:{i}") or {}).get("rows", []))
     return found
 
 
-def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=DOMAIN_PAGES_PER_RUN, sleep=time.sleep, now=None):
-    """{canonical url: newest capture timestamp} for every syllabus-looking file found so far."""
-    found = {}
-    offline = 0
-    for host in hosts:
-        rows = host_rows(fetcher, host, cache=cache, now=now, sleep=sleep)
+def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_RUN, sleep=time.sleep, now=None):
+    """{canonical url: newest capture timestamp} for every syllabus-looking file found so far.
+    Known hosts first, then the whole gmu.edu index with whatever page budget is left."""
+    found, offline, budget, memory = {}, 0, [pages_per_run], {}
+    targets = [(f"{host}/", "prefix") for host in hosts] + [("gmu.edu", "domain")]
+    for url, match in targets:
+        rows = walk(fetcher, url, match, budget, cache=cache, memory=memory, now=now, sleep=sleep)
         if rows is None:
             offline += 1
             continue
         for timestamp, original in rows:
             if wanted(original):
-                url = canonical(original)
-                found[url] = max(found.get(url, ""), timestamp)
-    for timestamp, original in domain_rows(fetcher, cache=cache, pages_per_run=pages_per_run, sleep=sleep):
-        if wanted(original):
-            url = canonical(original)
-            found[url] = max(found.get(url, ""), timestamp)
+                canon = canonical(original)
+                found[canon] = max(found.get(canon, ""), timestamp)
     if offline:
-        log.warning("discover: the Internet Archive didn't answer for %d hosts; they wait for the next run", offline)
+        log.warning("discover: the Internet Archive didn't answer for %d indexes; they wait for the next run", offline)
     return found
 
 
@@ -254,7 +252,7 @@ def _from_doc(doc):
                href=doc["href"], term=term, source="gmu-discover")
 
 
-def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_per_run=DOMAIN_PAGES_PER_RUN,
+def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_per_run=INDEX_PAGES_PER_RUN,
          sleep=time.sleep):
     """Listed rows for every file judged to be a syllabus so far; reads up to `classify_per_run` new files."""
     known_codes = {}
