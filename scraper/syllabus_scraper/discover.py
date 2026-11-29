@@ -57,11 +57,23 @@ SKIP_HOSTS = {
 SYLLABUS_URL = "urlkey:.*syllab.*"
 DOCUMENT = re.compile(r"\.(pdf|html?|docx|php|aspx?)$|/$|^[^.]*$", re.I)  # last path segment
 REWALK_DAYS = 90
-INDEX_PAGES_PER_RUN = 150  # about 8 s each, so ~20 minutes of a run at most
+INDEX_PAGES_PER_RUN = 150
+# The archive slows to ~30 s a page when busy, so index reading also stops after this long and the
+# run moves on to reading the files found; the walk continues next run.
+INDEX_MINUTES = 20
 CLASSIFY_PER_RUN = 300
 TEXT_HEAD = 6000  # where a syllabus names its course and term
 
 CODE = re.compile(r"\b([A-Z]{2,4})[ \t]?-?(\d{3})(?!\d)")
+# Older syllabi often spell the subject out: "CHEMISTRY 211 Laboratory Syllabus", "Bio 103".
+SUBJECT_NAMES = {
+    "CHEMISTRY": "CHEM", "BIOLOGY": "BIOL", "BIO": "BIOL", "PHYSICS": "PHYS", "ECONOMICS": "ECON",
+    "PSYCHOLOGY": "PSYC", "MATHEMATICS": "MATH", "STATISTICS": "STAT", "HISTORY": "HIST",
+    "SOCIOLOGY": "SOCI", "PHILOSOPHY": "PHIL", "GOVERNMENT": "GOVT", "ACCOUNTING": "ACCT",
+    "FINANCE": "FNAN", "MARKETING": "MKTG", "NURSING": "NURS", "GEOLOGY": "GEOL", "ASTRONOMY": "ASTR",
+    "COMMUNICATION": "COMM", "CRIMINOLOGY": "CRIM", "ANTHROPOLOGY": "ANTH", "MUSIC": "MUSI",
+}
+NAMED_CODE = re.compile(rf"\b({'|'.join(SUBJECT_NAMES)})[ \t]?-?(\d{{3}})(?!\d)", re.I)
 URL_TERM = re.compile(r"(?<![a-z])(spring|summer|fall|spr|sum|sp|su|fa|f|s)[\s_.-]?'?(20\d\d|\d\d)(?!\d)", re.I)
 SEASON_OF = {"spring": "Spring", "spr": "Spring", "sp": "Spring", "s": "Spring",
              "summer": "Summer", "sum": "Summer", "su": "Summer",
@@ -83,20 +95,35 @@ def url_term(url):
     return None
 
 
-def course_in_text(text, known):
-    """The catalog course a syllabus is for: the code named most often near the top (a code in the
-    first lines counts extra, so a prerequisite mentioned twice doesn't win). None if none is known."""
+def course_in_text(text, known, url=""):
+    """The catalog course a syllabus is for: the code named most often near the top. A code in the
+    first lines counts extra, and a course number that is also in the file name ("212syl.htm") counts
+    most, so a prerequisite mentioned more often doesn't win. None if no catalog course is named."""
     head = (text or "")[:TEXT_HEAD]
-    scores, first = {}, {}
-    for match in CODE.finditer(head):
-        code = f"{match.group(1)}{match.group(2)}"
+    name = unquote(urlsplit(url).path).rsplit("/", 1)[-1]
+    scores, first, in_name = {}, {}, set()
+    matches = [(m.start(), m.group(1), m.group(2)) for m in CODE.finditer(head)]
+    matches += [(m.start(), SUBJECT_NAMES[m.group(1).upper()], m.group(2)) for m in NAMED_CODE.finditer(head)]
+    for start, subject, number in matches:
+        code = f"{subject}{number}"
         if not known(code):
             continue
-        scores[code] = scores.get(code, 0) + (3 if match.start() < 400 else 1)
-        first.setdefault(code, match.start())
+        scores[code] = scores.get(code, 0) + (3 if start < 400 else 1)
+        first[code] = min(first.get(code, start), start)
+        if re.search(rf"(?<!\d){number}(?!\d)", name):
+            in_name.add(code)
     if not scores:
         return None
-    return max(scores, key=lambda c: (scores[c], -first[c]))
+    # The file name settles it: "212syl.htm" is CHEM 212 even if CHEM 211 is named more often.
+    pool = in_name or scores.keys()
+    return max(pool, key=lambda c: (scores[c], -first[c]))
+
+
+def looks_like_syllabus(text):
+    """Two syllabus markers (grading, office hours, ...), where calling itself a syllabus near the top
+    counts as one: "CHEMISTRY 211 Laboratory Syllabus" plus its attendance rules is enough."""
+    head = (text or "")[:1500].lower()
+    return is_syllabus_text(text) or ("syllab" in head and is_syllabus_text(text + " grading"))
 
 
 def instructor_in_text(text):
@@ -132,6 +159,11 @@ def _age_ok(when, days, now):
     return now - when < timedelta(days=days)
 
 
+def _has_budget(budget):
+    """budget = [index pages left, monotonic deadline (optional)]."""
+    return budget[0] > 0 and (len(budget) < 2 or time.monotonic() < budget[1])
+
+
 def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=time.sleep):
     """[(timestamp, original)] of syllabus-looking captures in one CDX index (a host prefix or the whole
     domain), read a page at a time. A big index takes several runs: `budget` (a one-item list) is the
@@ -152,7 +184,7 @@ def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=t
     state = load(key) or {}
     total, page = state.get("pages"), state.get("next", 0)
     finished = bool(total) and page >= total
-    if not (finished and _age_ok(state.get("doneAt"), REWALK_DAYS, now)) and budget[0] > 0:
+    if not (finished and _age_ok(state.get("doneAt"), REWALK_DAYS, now)) and _has_budget(budget):
         if finished:
             total, page = None, 0  # walk it again; pages read last time stay until replaced
         if not total:
@@ -160,7 +192,7 @@ def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=t
                                f"{url} (size)", sleep=sleep)
             total = answer if isinstance(answer, int) and not isinstance(answer, bool) else None
         start = page
-        while total and page < total and budget[0] > 0:
+        while total and page < total and _has_budget(budget):
             params = [("url", url), ("matchType", match), ("output", "json"), ("fl", "timestamp,original"),
                       ("filter", "statuscode:200"), ("filter", SYLLABUS_URL), ("page", str(page))]
             answer = cdx_query(fetcher, params, f"{url} page {page}", sleep=sleep)
@@ -185,7 +217,7 @@ def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=t
 def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_RUN, sleep=time.sleep, now=None):
     """{canonical url: newest capture timestamp} for every syllabus-looking file found so far.
     Known hosts first, then the whole gmu.edu index with whatever page budget is left."""
-    found, offline, budget, memory = {}, 0, [pages_per_run], {}
+    found, offline, budget, memory = {}, 0, [pages_per_run, time.monotonic() + INDEX_MINUTES * 60], {}
     targets = [(f"{host}/", "prefix") for host in hosts] + [("gmu.edu", "domain")]
     for url, match in targets:
         rows = walk(fetcher, url, match, budget, cache=cache, memory=memory, now=now, sleep=sleep)
@@ -223,9 +255,9 @@ def classify(fetcher, url, timestamp, known):
     if not content_type:
         return None
     text = extract_text(readable, content_type)
-    if not is_syllabus_text(text):
+    if not looks_like_syllabus(text):
         return None
-    code = course_in_text(text, known)
+    code = course_in_text(text, known, url)
     if not code:
         return None
     term = parse_term(text[:TEXT_HEAD]) or url_term(url) or UNKNOWN_TERM

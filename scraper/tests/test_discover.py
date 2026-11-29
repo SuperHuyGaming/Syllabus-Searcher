@@ -258,3 +258,26 @@ def test_walk_while_offline():
     offline = b"<html><title>Internet Archive: Temporarily Offline</title></html>"
     fetcher = FakeFetcher({"/cdx/search/cdx": offline})
     assert discover.walk(fetcher, "mason.gmu.edu/", "prefix", [5], cache=FakeCache(), sleep=lambda _: None) is None
+
+
+def test_spelled_out_subjects_file_name_number_and_syllabus_word():
+    known = lambda code: code in {"CHEM211", "CHEM212", "BIOL103"}  # noqa: E731
+    lab = "CHEMISTRY 211 George Mason University CHEMISTRY 211 Laboratory Syllabus Fall 2002. Attendance is required."
+    assert discover.course_in_text(lab, known) == "CHEM211"
+    assert discover.course_in_text("Bio 103 Summer 2025 syllabus", known) == "BIOL103"
+    assert discover.looks_like_syllabus(lab)
+    assert not discover.looks_like_syllabus("CHEMISTRY 211 club news. Attendance at the picnic is welcome.")
+    # A CHEM 212 syllabus names its prerequisite CHEM 211 more often; the file name settles it.
+    text = "CHEM 212 General Chemistry II. Prerequisite: CHEM 211. Review of CHEM 211 topics. CHEM 211 grade C."
+    assert discover.course_in_text(text, known, "https://mason.gmu.edu/~g/212syl_Summer2019.htm") == "CHEM212"
+
+
+def test_index_reading_stops_at_the_time_limit():
+    import time as _time
+
+    pages = {"showNumPages": b"5", "page=": cdx(("20100101000000", "http://x.gmu.edu/syllabus.pdf"))}
+    budget = [100, _time.monotonic() - 1]  # already past the deadline
+    fetcher = FakeFetcher(pages)
+    assert discover.walk(fetcher, "gmu.edu", "domain", budget, cache=FakeCache()) == []
+    assert fetcher.calls == []  # nothing asked once time is up
+    assert discover._has_budget([3]) and not discover._has_budget([0])
