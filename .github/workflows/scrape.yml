@@ -9,7 +9,10 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Scrape syllabi
 
 on:
   schedule:
-    - cron: '0 9 * * 1' # Mondays 09:00 UTC
+    - cron: '0 9 * * 1' # Mondays 09:00 UTC: every source, both sites
+    # Daily, production only: the discover source (syllabus_scraper/discover.py) reads the Internet
+    # Archive's index slowly (~1 page a minute when busy), so it needs a run every day to get through.
+    - cron: '30 6 * * *'
   workflow_dispatch:
     inputs:
       environment:
@@ -21,7 +24,7 @@ on:
         description: Oldest CS term to scrape
         default: Fall 2022
       sources:
-        description: Syllabus sources (cs, math, science, cehd); blank = all, except staging skips cehd
+        description: Syllabus sources (cs, math, science, cehd, chss, masonkorea, seor, ece, ite, ist, schar, discover); blank = the weekly set
         default: ''
       limit:
         description: Most new files per source this run (0 = no limit)
@@ -47,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.environment)) || fromJSON('["production","staging"]') }}
+        environment: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.environment)) || (github.event.schedule == '30 6 * * *' && fromJSON('["production"]') || fromJSON('["production","staging"]')) }}
     environment: ${{ matrix.environment }}
     # One scrape per site at a time; a second one waits for the first.
     concurrency: scrape-${{ matrix.environment }}
@@ -92,6 +95,6 @@ jobs:
         run: |
           pip install -r requirements.txt
           playwright install --with-deps chromium
-          python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd') }}" --limit "${{ inputs.limit || '400' }}" ${{ inputs.catalog == false && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }}
+          python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || (github.event.schedule == '30 6 * * *' && 'discover' || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd,chss,masonkorea,seor,ece,ite,ist,schar,discover')) }}" --limit "${{ inputs.limit || '400' }}" ${{ (inputs.catalog == false || github.event.schedule == '30 6 * * *') && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }}
           # --coverage on its own only computes the report and exits, so it runs after the scrape.
-          if [ "${{ inputs.coverage }}" = "true" ]; then python scrape.py --coverage; fi
+          if [ "${{ inputs.coverage }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then python scrape.py --coverage; fi
