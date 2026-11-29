@@ -190,26 +190,35 @@ HARVESTS = {
 
 # ---------- archive listing ----------
 
-def cdx_rows(fetcher, harvest, tries=CDX_TRIES, sleep=time.sleep):
-    """[(timestamp, original)] of every archived 200 under the prefix, or None while the archive is offline."""
-    params = [("url", harvest.prefix), ("matchType", "prefix"), ("output", "json"),
-              ("fl", "timestamp,original"), ("filter", "statuscode:200"), ("collapse", "urlkey")]
-    params += [("filter", f) for f in harvest.filters]
+def cdx_query(fetcher, params, label, tries=CDX_TRIES, sleep=time.sleep):
+    """The parsed JSON answer of one CDX query (a list), or None while the archive is offline.
+    `params` is a list of (name, value) pairs, so "filter" can repeat."""
     url = requests.Request("GET", CDX, params=params).prepare().url
     pause = OFFLINE_PAUSE
     for attempt in range(tries):
         res = fetcher.get(url)
         try:
-            rows = res.json() if res is not None else None
+            answer = res.json() if res is not None else None
         except ValueError:  # the "Temporarily Offline" HTML page, sent with status 200
-            rows = None
-        if isinstance(rows, list):
-            return [(r[0], r[1]) for r in rows[1:] if len(r) >= 2]  # first row is the header
+            answer = None
+        if isinstance(answer, (list, int)):
+            return answer
         if attempt + 1 < tries:
-            log.info("The Internet Archive did not answer for %s; waiting %ds", harvest.prefix, pause)
+            log.info("The Internet Archive did not answer for %s; waiting %ds", label, pause)
             sleep(pause)
             pause *= 2
     return None
+
+
+def cdx_rows(fetcher, harvest, tries=CDX_TRIES, sleep=time.sleep):
+    """[(timestamp, original)] of every archived 200 under the prefix, or None while the archive is offline."""
+    params = [("url", harvest.prefix), ("matchType", "prefix"), ("output", "json"),
+              ("fl", "timestamp,original"), ("filter", "statuscode:200"), ("collapse", "urlkey")]
+    params += [("filter", f) for f in harvest.filters]
+    rows = cdx_query(fetcher, params, harvest.prefix, tries=tries, sleep=sleep)
+    if not isinstance(rows, list):
+        return None
+    return [(r[0], r[1]) for r in rows[1:] if len(r) >= 2]  # first row is the header
 
 
 def _cache_id(harvest):
