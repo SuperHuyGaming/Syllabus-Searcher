@@ -156,7 +156,7 @@ def parse_ist(url):
         return None
     term = Term(season_of(match.group("season")), int(match.group("year")))
     return Row(codes=[f"{match.group('subj').upper()}{match.group('num')}"],
-               section=(match.group("sec") or "All").upper(), title="", instructors=["Staff"], href=canonical(url),
+               section=match.group("sec").upper() if match.group("sec") else "All", title="", instructors=["Staff"], href=canonical(url),
                term=term, source="gmu-ist")
 
 

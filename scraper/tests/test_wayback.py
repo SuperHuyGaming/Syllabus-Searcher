@@ -96,6 +96,7 @@ def test_parse_ite_reads_folder_term_section_and_instructor():
 def test_parse_ist_and_schar_from_report_examples():
     row = wayback.parse_ist("https://ist.gmu.edu/wp-content/uploads/2019/08/IT106Fall2019Syllabus.pdf")
     assert row.codes == ["IT106"] and row.term == Term("Fall", 2019) and row.source == "gmu-ist"
+    assert row.section == "All"
     assert wayback.parse_ist("https://ist.gmu.edu/wp-content/uploads/2019/08/logo.png") is None
     row = wayback.parse_ist("https://ist.gmu.edu/wp-content/uploads/2017/08/IT106JavaFall2017Syllabus.pdf")
     assert row.codes == ["IT106"] and row.term == Term("Fall", 2017)
