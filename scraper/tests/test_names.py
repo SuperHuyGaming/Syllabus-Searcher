@@ -39,3 +39,17 @@ def test_listing_without_accents_matches_accented_name():
     text = "Sections: DL1, DL2 Instructor: Ana Loreto González Hernández Email: loreto@gmu.edu"
     assert full_name("Gonzalez", text) == "González Hernández, Ana"
     assert full_name("González, A", text) == "González, Ana"
+
+
+def test_words_after_a_bare_surname_are_not_a_second_surname():
+    # Real production names that came out wrong: the word after the surname isn't a surname.
+    assert full_name("Lukyanenko", "Instructor: Anton Lukyanenko Thursdays 2-3pm, Exploratory Hall") == "Lukyanenko, Anton"
+    assert full_name("Sauer", "Professor Karen Sauer Planetary Lab, room 3301") == "Sauer, Karen"
+    assert full_name("Wood", "Instructor: Thomas Wood Backup instructor: Jane Roe") == "Wood, Thomas"
+    assert full_name("Summers", "Instructor: Michael Summers Tentative schedule below") == "Summers, Michael"
+    assert full_name("Plavchan", "Dr. Peter Plavchan Cell: 703-555-0100") == "Plavchan, Peter"
+
+
+def test_a_double_surname_still_counts_when_it_repeats():
+    text = "Instructor: Maria Garcia Lopez teaches section 001. Questions go to Maria Garcia Lopez by appointment."
+    assert full_name("Garcia", text) == "Garcia Lopez, Maria"

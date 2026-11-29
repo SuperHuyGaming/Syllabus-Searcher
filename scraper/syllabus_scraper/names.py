@@ -23,9 +23,14 @@ STOP = {
     "lab", "labs", "lecture", "via", "appointment", "location", "information", "web", "website", "page",
     "contents", "time", "times", "end", "start", "table", "schedule", "overview", "description", "meeting",
     "meetings", "days", "day", "date", "dates", "office-hours", "welcome", "about", "me", "is", "am",
+    "mondays", "tuesdays", "wednesdays", "thursdays", "fridays", "saturdays", "sundays", "pronouns",
+    "pronoun", "tentative", "backup", "cell", "mobile", "planetary", "sciences", "lecturer's", "she", "he",
+    "her", "him", "they", "them", "hers", "his", "theirs", "office:", "tba", "tbd",
 }
 
 NAME_CHARS = "A-Za-zÀ-ÖØ-öø-ÿ'’\\-"
+# What usually comes right after a full name: its email, contact labels, or a bracket.
+NAME_END = re.compile(r"(e-?mail\b|\S+@|\(|<|\||office\b|phone\b|tel\b|ph\.?\D)", re.I)
 LETTER = "A-Za-zÀ-ÖØ-öø-ÿ"
 
 
@@ -88,19 +93,32 @@ def _words_before(text, limit=3):
     return words
 
 
-def _second_surname(after, first):
-    """A second surname right after the listed one ("Gonzalez Samudio"), or None."""
+def _second_surname(after, first, surname="", window=""):
+    """A second surname right after the listed one ("Gonzalez Samudio"), or None.
+
+    Any capitalized word can follow a name ("Lukyanenko Thursdays 2-3pm", "Sauer Planetary Lab",
+    "R.G. Pronouns: she/her"), so a following word only counts when it is glued to the email
+    address (how PDFs extract "Gonzalez Samudiodgonza10@gmu.edu"), when the name clearly ends
+    right after it ("González Hernández Email: ..."), or when the two words appear together at
+    least twice, as a real double surname does in a header and a signature."""
     match = re.match(rf"\s([{LETTER}][{NAME_CHARS}]*)(\S*)", after)
     if not match:
         return None
     token, tail = match.groups()
-    if tail and re.search(r"[\d@]", tail):  # glued to an email address
+    glued = bool(tail and re.search(r"[\d@]", tail))
+    if glued:
         token = _cut_email(token + re.match(r"[a-z]*", tail).group(0), first)
     elif tail and tail not in {",", ";", ":"}:
         return None
-    if token and is_name_word(token) and not is_initial(token) and len(token) > 2:
+    if not (token and is_name_word(token) and not is_initial(token) and len(token) > 2):
+        return None
+    if glued:
         return token
-    return None
+    rest = after[match.end():].lstrip()
+    if not tail and (not rest or NAME_END.match(rest)):
+        return token
+    pair = rf"(?<![{LETTER}]){re.escape(surname)}\s+{re.escape(token)}(?![{LETTER}])"
+    return token if surname and len(re.findall(pair, window)) >= 2 else None
 
 
 def full_name(listed, text):
@@ -130,7 +148,7 @@ def full_name(listed, text):
         # Only a bare listing ("Gonzalez") can pick up a second surname; with an initial,
         # the listing already has the whole surname.
         if not initial and " " not in last:
-            extra = _second_surname(window[match.end():], first)
+            extra = _second_surname(window[match.end():], first, found, window)
             if extra:
                 surname = f"{surname} {extra}"
 

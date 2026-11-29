@@ -12,6 +12,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 import boto3
+from botocore.config import Config as BotoConfig
 from boto3.dynamodb.conditions import Attr, Key
 from pymongo import UpdateOne
 
@@ -43,6 +44,9 @@ class Store:
             "dynamodb",
             region_name=os.environ.get("AWS_REGION", "us-east-1"),
             endpoint_url=os.environ.get("DYNAMODB_ENDPOINT") or None,
+            # The table is provisioned (it slows down instead of costing money); back off and retry
+            # when it's busy instead of failing the run.
+            config=BotoConfig(retries={"max_attempts": 10, "mode": "adaptive"}),
         )
         self.table = dynamo.Table(os.environ.get("TABLE_NAME", "SyllabusSearcher"))
         self._curated = None
