@@ -271,6 +271,7 @@ Resources:
             CookieBehavior: none
 
   # Forwards the visitor IP (for upload rate limits) but not Host, which Lambda URLs reject.
+  # User-Agent lets the analytics endpoint skip bots; it is read, never stored.
   ApiOriginRequestPolicy:
     Type: AWS::CloudFront::OriginRequestPolicy
     Properties:
@@ -278,7 +279,7 @@ Resources:
         Name: !Sub ${AWS::StackName}-api
         HeadersConfig:
           HeaderBehavior: whitelist
-          Headers: [CloudFront-Viewer-Address, Content-Type, X-Client-Ip, X-Proxy-Secret]
+          Headers: [CloudFront-Viewer-Address, Content-Type, User-Agent, X-Client-Ip, X-Proxy-Secret]
         QueryStringsConfig:
           QueryStringBehavior: all
         CookiesConfig:

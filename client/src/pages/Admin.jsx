@@ -32,6 +32,9 @@ import { aiCheckMessage } from '../lib/aicheck';
 import { scrapeRunMessage, updatedLabel } from '../lib/status';
 import { POLICIES, formToSummary, hasSummary, summaryCredit, summaryToForm } from '../lib/summary';
 import { CourseField, ProfessorField, useCourseLookup } from '../components/CourseFields';
+import CoverageTab from '../components/CoverageTab';
+import AnalyticsTab from '../components/AnalyticsTab';
+import { trackAdminSignin } from '../lib/analytics';
 import ErrorBoundary from '../components/ErrorBoundary';
 
 // Admins may need to fix syllabi older than the upload form's Fall 2022 cutoff.
@@ -63,6 +66,7 @@ function SignIn() {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
     },
+    onSuccess: () => trackAdminSignin(),
   });
   const sendLink = useMutation({
     mutationFn: async () => {
@@ -143,11 +147,15 @@ function Dashboard({ token, email }) {
         <Tab value="pending" label={count ? `Pending uploads (${count})` : 'Pending uploads'} />
         <Tab value="published" label="Published syllabi" />
         <Tab value="professors" label="Professors" />
+        <Tab value="coverage" label="Coverage" />
+        <Tab value="analytics" label="Analytics" />
         <Tab value="data" label="Site data" />
       </Tabs>
       {tab === 'pending' && <ReviewQueue token={token} />}
       {tab === 'published' && <Published token={token} />}
       {tab === 'professors' && <Professors token={token} />}
+      {tab === 'coverage' && <CoverageTab token={token} />}
+      {tab === 'analytics' && <AnalyticsTab token={token} />}
       {tab === 'data' && <SiteData token={token} />}
     </>
   );
@@ -731,6 +739,14 @@ const SOURCES = {
   'gmu-math-filename': 'Scraped (Math, from file name)',
   'gmu-cos': 'Scraped (College of Science)',
   'gmu-cehd': 'Scraped (CEHD)',
+  'gmu-chss': 'Scraped (CHSS)',
+  'gmu-masonkorea': 'Scraped (Mason Korea)',
+  'gmu-seor': 'Scraped (SEOR)',
+  'gmu-ece': 'Scraped (ECE, Internet Archive)',
+  'gmu-ite': 'Scraped (IT/AIT, Internet Archive)',
+  'gmu-ist': 'Scraped (IST, Internet Archive)',
+  'gmu-schar': 'Scraped (Schar)',
+  'gmu-discover': 'Found on a GMU page (read from the file)',
 };
 
 function OfferingRow({ code, offering, token }) {
@@ -777,6 +793,7 @@ function OfferingRow({ code, offering, token }) {
           <Typography sx={{ fontWeight: 700 }}>{offering.instructors.join('; ')}</Typography>
           <Chip size="small" label={`Section ${offering.section}`} />
           <Chip size="small" variant="outlined" label={SOURCES[offering.source] || offering.source} />
+          {offering.linked && <Chip size="small" variant="outlined" label="Linked" />}
           <Link href={syllabusUrl(offering.fileId)} target="_blank" rel="noopener" variant="body2">
             View syllabus
           </Link>

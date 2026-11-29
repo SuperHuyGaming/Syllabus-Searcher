@@ -8,6 +8,8 @@
     python scrape.py --catalog-only --departments CS,MATH   # just these departments
     python scrape.py --catalog-only --schools unc --dry-run # count one school's courses, write nothing
     python scrape.py --sources math --no-catalog --limit 50 # only Math syllabi, at most 50 new files
+    python scrape.py --coverage --school gmu               # compute coverage report from MongoDB
+    python scrape.py --sources search --search-budget 95 --no-catalog  # discover uncovered GMU syllabi via Google Search
 
 CS syllabi (--sources cs), two passes:
   1. Listing pages (live or archived): course, section, title and instructor come from the table.
@@ -25,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import cehd, cos, listings, math, sources
+from syllabus_scraper import cehd, chss, cos, coverage, discover, listings, math, search, seor, sources, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
@@ -34,9 +36,23 @@ from syllabus_scraper.store import Store, detect_content_type
 from syllabus_scraper.listings import MAX_FILE_BYTES, mentions_course
 
 # Departments with a listing source (syllabus_scraper/listings.py), by --sources name.
-LISTING_SOURCES = {"math": math.rows, "science": cos.rows, "cehd": cehd.rows}
-# Sources that keep what they read from pages that never change (the archive's) in the database.
-CACHED_SOURCES = {"cehd"}
+LISTING_SOURCES = {
+    "math": math.rows,
+    "science": cos.rows,
+    "cehd": cehd.rows,
+    "chss": chss.chss_rows,
+    "masonkorea": chss.masonkorea_rows,
+    "seor": seor.rows,
+    # Old department folders found through the Internet Archive (syllabus_scraper/wayback.py).
+    **{key: wayback.source(key) for key in wayback.HARVESTS},
+    # Any *.gmu.edu file that reads like a syllabus of a catalog course (syllabus_scraper/discover.py).
+    "discover": discover.rows,
+}
+# Sources that get the store: to keep what they read from pages that no longer change, and to
+# drop courses missing from the catalog (seor, the archive harvests and discover).
+CACHED_SOURCES = {"cehd", "chss", "masonkorea", "seor", "discover", *wayback.HARVESTS}
+# Sources whose files stay on their public host; only a link (plus text and summary) is stored.
+LINK_ONLY_SOURCES = {"chss", "masonkorea"}
 
 log = logging.getLogger("scraper")
 
@@ -133,6 +149,8 @@ def main(argv=None):
     parser.add_argument("--limit", type=int, default=0, help="Stop after this many new files (per source)")
     parser.add_argument("--sources", default="cs," + ",".join(LISTING_SOURCES),
                         help='Syllabus sources to scrape, e.g. "math" (default: cs and every listing source)')
+    parser.add_argument("--host", default="", help='Only scrape this CHSS host, e.g. "historyarthistory.gmu.edu"')
+    parser.add_argument("--term", default="", help='Only scrape this CHSS/Mason Korea term, e.g. "Fall 2025" or "202570"')
     parser.add_argument("--html", nargs="*", help="Parse saved listing pages instead of fetching the index")
     parser.add_argument("--no-filenames", action="store_true", help="Skip the pass that guesses details from file names")
     parser.add_argument("--delay", type=float, default=1.0, help="Seconds between requests")
@@ -141,12 +159,31 @@ def main(argv=None):
     parser.add_argument("--no-catalog", action="store_true", help="Skip loading the course list from catalog.gmu.edu")
     parser.add_argument("--departments", default="", help='Only load these catalog departments, e.g. "CS,MATH"')
     parser.add_argument("--schools", default="", help='Only load these catalogs, e.g. "gmu,unc" (syllabus_scraper/schools.py)')
+    parser.add_argument("--school", default="gmu", help='School slug for --coverage and --sources search (default: "gmu")')
+    parser.add_argument("--coverage", action="store_true", help="Compute syllabus coverage from MongoDB and print summary")
+    parser.add_argument(
+        "--search-budget",
+        type=int,
+        default=search.DEFAULT_DAILY_BUDGET,
+        help=f"Daily Google Custom Search query budget (default: {search.DEFAULT_DAILY_BUDGET}, max: {search.MAX_DAILY_BUDGET})",
+    )
     parser.add_argument("--reindex", action="store_true", help="Re-extract text for every file, not just new ones")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     logging.getLogger("pypdf").setLevel(logging.ERROR)  # it warns about every slightly malformed PDF
     load_dotenv()
+    try:
+        search.validate_budget(args.search_budget)
+    except ValueError as err:
+        parser.error(f"--search-budget: {err}")
+
+    if args.coverage:
+        cov_store = Store()
+        doc = coverage.run_coverage(cov_store.db, school=args.school, write=not args.dry_run)
+        print(coverage.format_summary(doc))
+        return 0
+
     since = parse_term(args.since)
     if not since:
         parser.error('--since should look like "Fall 2022"')
@@ -189,12 +226,16 @@ def main(argv=None):
                 return
 
     def run_listings():
-        """Departments with a listing source: Math (math.py), the College of Science (cos.py), CEHD (cehd.py)."""
+        """Departments with a listing source: Math (math.py), College of Science (cos.py), CEHD (cehd.py), CHSS and Mason Korea (chss.py)."""
         for name in wanted_sources:
             if name not in LISTING_SOURCES:
                 continue
-            cache = {"cache": store} if name in CACHED_SOURCES else {}
-            items = list(LISTING_SOURCES[name](fetcher, listings.SINCE, **cache))
+            kwargs = {"cache": store} if name in CACHED_SOURCES else {}
+            if name == "chss" and args.host:
+                kwargs["hosts"] = args.host
+            if name in ("chss", "masonkorea") and args.term:
+                kwargs["term"] = args.term
+            items = list(LISTING_SOURCES[name](fetcher, listings.SINCE, **kwargs))
             chosen = listings.choose(items)
             log.info("%s: %d syllabi listed, %d to keep", name, len(items), len(chosen))
             if args.dry_run:
@@ -204,7 +245,7 @@ def main(argv=None):
                              "; ".join(row.instructors), row.href)
                 continue
             # All of them, not just the chosen ones: older files stand in when the newest can't be used.
-            result = listings.save_all(store, fetcher, items, limit=args.limit)
+            result = listings.save_all(store, fetcher, items, limit=args.limit, link_only=name in LINK_ONLY_SOURCES)
             log.info("%s: %d new files, %d already saved, %d skipped%s", name, result["saved"], result["exists"],
                      result["skipped"], " (storage full)" if result.get("full") else "")
 
@@ -242,9 +283,9 @@ def main(argv=None):
         return 0
 
     wanted_sources = [s.strip().lower() for s in args.sources.split(",") if s.strip()]
-    unknown = set(wanted_sources) - {"cs", *LISTING_SOURCES}
+    unknown = set(wanted_sources) - {"cs", "search", *LISTING_SOURCES}
     if unknown:
-        parser.error(f"unknown --sources {', '.join(sorted(unknown))}; choose from cs, {', '.join(LISTING_SOURCES)}")
+        parser.error(f"unknown --sources {', '.join(sorted(unknown))}; choose from cs, search, {', '.join(LISTING_SOURCES)}")
     if store and args.move_files is not None:
         moved, size = store.pool.move_to_supabase(args.move_files or None)
         log.info("Moved %d files (%.1f MB) from Atlas to Supabase Storage", moved, size / (1024 * 1024))
@@ -256,6 +297,27 @@ def main(argv=None):
             run()
             log.info("Done: %d rows, %d new files, %d skipped", counts["rows"], counts["saved"], counts["skipped"])
         run_listings()
+        if "search" in wanted_sources:
+            result = search.run_search(
+                store,
+                school=args.school,
+                budget=args.search_budget,
+                limit=args.limit,
+                delay=args.delay,
+                dry_run=args.dry_run,
+            )
+            log.info(
+                "search: %d courses searched, %d queries (%d failed), %d saved (%d linked, %d copied), %d hints, %d skipped%s",
+                result["searched"],
+                result["queries"],
+                result.get("errors", 0),
+                result["saved"],
+                result["linked"],
+                result["copied"],
+                result["hints"],
+                result["skipped"],
+                " (storage full)" if result.get("full") else "",
+            )
     if store and not args.no_catalog:
         load_catalog()
     if store:

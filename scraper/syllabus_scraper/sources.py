@@ -16,18 +16,57 @@ CDX = "https://web.archive.org/cdx/search/cdx"
 USER_AGENT = "GMU-Syllabus-Searcher/1.0 (student project; github.com/SuperHuyGaming)"
 
 
+class SlowResponse(requests.RequestException):
+    """The body did not arrive within the fetcher's deadline."""
+
+
+# requests' timeout only limits each wait between bytes, so a server that trickles a response
+# (the Internet Archive does when overloaded) can hold one request for hours. Every request
+# also gets a deadline for the whole body.
+DEADLINE = 180  # seconds
+CHUNK = 64 * 1024
+
+
+def read_within(res, deadline, clock=time.monotonic):
+    """Reads a streamed response's body into res._content, or raises SlowResponse past the deadline."""
+    start, chunks = clock(), []
+    try:
+        for chunk in res.iter_content(CHUNK):
+            chunks.append(chunk)
+            if clock() - start > deadline:
+                raise SlowResponse(f"no complete answer within {deadline}s")
+    finally:
+        res.close()
+    res._content = b"".join(chunks)
+    res._content_consumed = True
+    return res
+
+
 class Fetcher:
-    def __init__(self, delay=1.0, session=None):
+    def __init__(self, delay=1.0, session=None, deadline=DEADLINE):
         self.delay = delay
+        self.deadline = deadline
         self.session = session or requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
+        # Responses a source already downloaded to read (discover.py), handed out once instead
+        # of downloading the same file again when it is saved.
+        self.memo = {}
+
+    def remember(self, url, res):
+        self.memo[url] = res
 
     def get(self, url, retries=3):
-        """Returns a Response for a 200, None for anything else. Backs off on 429/5xx."""
+        """Returns a Response for a 200, None for anything else. Backs off on 429/5xx and slow answers."""
+        if url in self.memo:
+            return self.memo.pop(url)
         for attempt in range(retries):
             time.sleep(self.delay)
             try:
-                res = self.session.get(url, timeout=30)
+                res = self.session.get(url, timeout=(15, 30), stream=True)
+                if res.status_code == 200:
+                    read_within(res, self.deadline)
+                else:
+                    res.close()
             except requests.RequestException:
                 res = None
             if res is not None and res.status_code == 200:

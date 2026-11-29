@@ -3,6 +3,7 @@ const { json, header, HttpError } = require('./lib/http');
 const courseRoutes = require('./routes/courses');
 const uploadRoutes = require('./routes/uploads');
 const adminRoutes = require('./routes/admin');
+const analyticsRoutes = require('./routes/analytics');
 
 // Builds the request handler. Dependencies are passed in so tests can use fakes.
 function createApp(deps) {
@@ -21,6 +22,7 @@ function createApp(deps) {
     ...courseRoutes(deps),
     ...uploadRoutes(deps),
     ...adminRoutes(deps),
+    ...analyticsRoutes(deps),
   ];
 
   return async function handle(event) {
