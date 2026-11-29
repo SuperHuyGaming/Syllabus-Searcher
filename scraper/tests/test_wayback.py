@@ -179,6 +179,60 @@ def test_harvest_rows_waits_when_archive_is_offline_with_no_kept_list(monkeypatc
     assert list(wayback.harvest_rows(fetcher, wayback.HARVESTS["ite"], cache=FakeCache(), sleep=lambda _: None)) == []
 
 
+# ---------- slow answers ----------
+
+class TrickleResponse:
+    status_code = 200
+
+    def __init__(self, chunks):
+        self.chunks = chunks
+        self.closed = False
+
+    def iter_content(self, size):
+        yield from self.chunks
+
+    def close(self):
+        self.closed = True
+
+
+def test_read_within_stops_a_trickling_answer():
+    from syllabus_scraper import sources
+
+    ticks = iter([0, 1, 2, 500])
+    res = TrickleResponse([b"a", b"b", b"c"])
+    try:
+        sources.read_within(res, 180, clock=lambda: next(ticks))
+        raised = False
+    except sources.SlowResponse:
+        raised = True
+    assert raised and res.closed
+
+    res = TrickleResponse([b"ab", b"c"])
+    sources.read_within(res, 180, clock=lambda: 0)
+    assert res._content == b"abc" and res.closed
+
+
+def test_fetcher_gives_up_on_a_slow_answer_and_retries(monkeypatch):
+    from syllabus_scraper import sources
+
+    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
+
+    class Session:
+        headers = {}
+
+        def __init__(self):
+            self.calls = []
+
+        def get(self, url, timeout=None, stream=False):
+            self.calls.append((timeout, stream))
+            return TrickleResponse([b"x"] * 3)
+
+    session = Session()
+    fetcher = sources.Fetcher(delay=0, session=session, deadline=-1)  # every body is "too slow"
+    assert fetcher.get("https://web.archive.org/cdx/search/cdx?url=x", retries=2) is None
+    assert session.calls == [((15, 30), True), ((15, 30), True)]
+
+
 # ---------- SEOR (live) ----------
 
 SEOR_INDEX = """<html><body>
