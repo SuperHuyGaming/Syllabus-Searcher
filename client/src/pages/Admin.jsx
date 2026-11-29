@@ -746,6 +746,7 @@ const SOURCES = {
   'gmu-ite': 'Scraped (IT/AIT, Internet Archive)',
   'gmu-ist': 'Scraped (IST, Internet Archive)',
   'gmu-schar': 'Scraped (Schar)',
+  'gmu-discover': 'Found on a GMU page (read from the file)',
 };
 
 function OfferingRow({ code, offering, token }) {

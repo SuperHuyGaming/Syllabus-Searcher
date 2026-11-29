@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import unquote
 
-from . import rules, sources
+from . import docx, rules, sources
 from .parse import Row, Term
 from .text import extract_text
 from .topics import (
@@ -184,6 +184,9 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
         return "skipped"
 
     data, _ = sources.fetch_file(fetcher, row.href, item.timestamp)
+    if docx.is_docx(data):
+        # Browsers can't show .docx, so a Word syllabus is kept as a plain web page.
+        data = docx.to_html(data, title=f"{', '.join(row.codes)} {row.term.label} syllabus")
     content_type = store.content_type(data, url) if data else None
     if not content_type or len(data) > MAX_FILE_BYTES:
         log.warning("Skipped %s (%s)", url, "not found" if not data else "unsupported type or over 4 MB")

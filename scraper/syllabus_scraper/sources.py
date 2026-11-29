@@ -48,9 +48,17 @@ class Fetcher:
         self.deadline = deadline
         self.session = session or requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
+        # Responses a source already downloaded to read (discover.py), handed out once instead
+        # of downloading the same file again when it is saved.
+        self.memo = {}
+
+    def remember(self, url, res):
+        self.memo[url] = res
 
     def get(self, url, retries=3):
         """Returns a Response for a 200, None for anything else. Backs off on 429/5xx and slow answers."""
+        if url in self.memo:
+            return self.memo.pop(url)
         for attempt in range(retries):
             time.sleep(self.delay)
             try:
