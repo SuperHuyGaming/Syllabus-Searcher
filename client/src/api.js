@@ -52,6 +52,7 @@ export const api = {
   regenerateSummary: (fileId, token) => post(`/admin/summaries/${fileId}/regenerate`, {}, token),
   adminProfessors: (token, school) => json(`/admin/professors?${withSchool({}, school)}`, { token }),
   adminCoverage: (token, school) => json(`/admin/coverage?${withSchool({}, school)}`, { token }),
+  adminAnalytics: (token, days = 30) => json(`/admin/analytics?${new URLSearchParams({ days })}`, { token }),
   // Without `apply` this is a preview: it lists what would change and writes nothing.
   scrapeStatus: (token) => json('/admin/refresh', { token }),
   startScrape: (token) => post('/admin/refresh', {}, token),

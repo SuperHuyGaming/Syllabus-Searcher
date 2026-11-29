@@ -1,10 +1,11 @@
-import { Link as RouterLink, Outlet } from 'react-router-dom';
+import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AppBar, Box, Button, Container, Link, Toolbar, Typography } from '@mui/material';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 import { api } from '../api';
 import { updatedDetails, updatedLabel } from '../lib/status';
 import { useVisits } from '../lib/visits';
+import { useAnalytics } from '../lib/analytics';
 import { SchoolPicker, SchoolProvider } from './School';
 
 export default function Layout() {
@@ -21,6 +22,7 @@ function Page() {
   const updated = updatedLabel(status?.lastUpdated);
   const details = updatedDetails(status);
   const visits = useVisits('syllabus', 'findmysyllabus.bentruong.dev');
+  useAnalytics(useLocation().pathname);
 
   return (
     <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -87,6 +89,10 @@ function Page() {
           </>
         )}
         Not affiliated with any of the schools listed.{' '}
+        <Link component={RouterLink} to="/privacy" color="inherit">
+          Privacy
+        </Link>
+        {' · '}
         <Link component={RouterLink} to="/admin" color="inherit">
           Admin
         </Link>

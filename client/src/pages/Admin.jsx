@@ -33,6 +33,8 @@ import { scrapeRunMessage, updatedLabel } from '../lib/status';
 import { POLICIES, formToSummary, hasSummary, summaryCredit, summaryToForm } from '../lib/summary';
 import { CourseField, ProfessorField, useCourseLookup } from '../components/CourseFields';
 import CoverageTab from '../components/CoverageTab';
+import AnalyticsTab from '../components/AnalyticsTab';
+import { trackAdminSignin } from '../lib/analytics';
 import ErrorBoundary from '../components/ErrorBoundary';
 
 // Admins may need to fix syllabi older than the upload form's Fall 2022 cutoff.
@@ -64,6 +66,7 @@ function SignIn() {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
     },
+    onSuccess: () => trackAdminSignin(),
   });
   const sendLink = useMutation({
     mutationFn: async () => {
@@ -145,12 +148,14 @@ function Dashboard({ token, email }) {
         <Tab value="published" label="Published syllabi" />
         <Tab value="professors" label="Professors" />
         <Tab value="coverage" label="Coverage" />
+        <Tab value="analytics" label="Analytics" />
         <Tab value="data" label="Site data" />
       </Tabs>
       {tab === 'pending' && <ReviewQueue token={token} />}
       {tab === 'published' && <Published token={token} />}
       {tab === 'professors' && <Professors token={token} />}
       {tab === 'coverage' && <CoverageTab token={token} />}
+      {tab === 'analytics' && <AnalyticsTab token={token} />}
       {tab === 'data' && <SiteData token={token} />}
     </>
   );

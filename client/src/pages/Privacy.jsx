@@ -1,0 +1,69 @@
+import { useState } from 'react';
+import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
+import { browserDeclines, isOptedOut, setOptOut } from '../lib/analytics';
+
+// What the site measures, and a switch to stop it in this browser.
+export default function Privacy() {
+  const [optedOut, setOptedOut] = useState(() => isOptedOut());
+  const declines = browserDeclines();
+
+  const toggle = () => {
+    setOptOut(!optedOut);
+    setOptedOut(!optedOut);
+  };
+
+  return (
+    <Stack spacing={2}>
+      <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
+        Privacy
+      </Typography>
+      <Typography>
+        Syllabus Searcher counts how the site is used so we can see what helps students and show sponsors how
+        many people use it. We only ever share totals (for example, visitors per month or average time on the
+        site), never anything about a single visitor.
+      </Typography>
+      <Box component="ul" sx={{ m: 0, pl: 3, '& li': { mb: 0.5 } }}>
+        <li>
+          <strong>What we count:</strong> pages viewed, visits, how long a page was open on screen, which courses
+          are looked at, and which website sent you here (only its name, like google.com).
+        </li>
+        <li>
+          <strong>How:</strong> your browser keeps a random ID so a return visit isn't counted as a new person. It
+          isn't linked to your name, email or school account. The visitor count in the footer uses the same ID.
+        </li>
+        <li>
+          <strong>What usage counting doesn't record:</strong> names, emails, IP addresses or advertising cookies.
+          We don't sell or share data about individual visitors.
+        </li>
+        <li>
+          <strong>How long:</strong> the records used to count unique visitors are deleted automatically after about
+          40 days; only daily and monthly totals are kept.
+        </li>
+      </Box>
+      <Paper variant="outlined" sx={{ p: 2 }}>
+        <Stack spacing={1.5}>
+          {declines ? (
+            <Alert severity="info">
+              Your browser asks sites not to track it (Global Privacy Control or Do Not Track), so nothing is counted.
+            </Alert>
+          ) : (
+            <Typography>
+              {optedOut ? 'You have turned off usage counting in this browser.' : 'Usage counting is on in this browser.'}
+            </Typography>
+          )}
+          {!declines && (
+            <Box>
+              <Button variant="outlined" onClick={toggle}>
+                {optedOut ? 'Turn counting back on' : 'Turn off counting in this browser'}
+              </Button>
+            </Box>
+          )}
+        </Stack>
+      </Paper>
+      <Typography variant="body2" color="text.secondary">
+        Uploading a syllabus is covered separately: uploads are reviewed by an admin before they appear. Questions
+        or removal requests: use the removal link on any course page.
+      </Typography>
+    </Stack>
+  );
+}
