@@ -82,6 +82,11 @@ def test_parse_ite_reads_folder_term_section_and_instructor():
     row = wayback.parse_ite("http://ite.gmu.edu/ait/syllabi/fall%202007/IT250.pdf")
     assert row.codes == ["IT250"] and row.section == "All" and row.instructors == ["Staff"]
     assert row.term == Term("Fall", 2007)
+    # Course and section run together.
+    row = wayback.parse_ite("http://ite.gmu.edu/ait/syllabi/fall2003/IT214003.html")
+    assert row.codes == ["IT214"] and row.section == "003"
+    row = wayback.parse_ite("http://ite.gmu.edu/ait/syllabi/fall2006/IT108006Fall06Syllabus.htm")
+    assert row.codes == ["IT108"] and row.section == "006" and row.instructors == ["Staff"]
     # Index pages, files outside a term folder and folders are not syllabi.
     assert wayback.parse_ite("http://ite.gmu.edu/ait/syllabi/fall2005/syllabi_fall2005.htm") is None
     assert wayback.parse_ite("http://ite.gmu.edu/ait/syllabi/it103spring.html") is None
@@ -92,6 +97,13 @@ def test_parse_ist_and_schar_from_report_examples():
     row = wayback.parse_ist("https://ist.gmu.edu/wp-content/uploads/2019/08/IT106Fall2019Syllabus.pdf")
     assert row.codes == ["IT106"] and row.term == Term("Fall", 2019) and row.source == "gmu-ist"
     assert wayback.parse_ist("https://ist.gmu.edu/wp-content/uploads/2019/08/logo.png") is None
+    row = wayback.parse_ist("https://ist.gmu.edu/wp-content/uploads/2017/08/IT106JavaFall2017Syllabus.pdf")
+    assert row.codes == ["IT106"] and row.term == Term("Fall", 2017)
+    row = wayback.parse_schar("https://webdocs.gmu.edu/wp-content/uploads/Marks-BIOD-760-B01_SU_25-Accessible.pdf")
+    assert row.codes == ["BIOD760"] and row.section == "B01" and row.term == Term("Summer", 2025)
+    for other in ("John-Warfield_Exhibit_10_Accessible_ATI.pdf", "January-2024-American-Exam-Accessible.pdf",
+                  "Graduate-Internship-Packet-and-Course-Syllabus-Summer-2025-Accessible_ATI.pdf"):
+        assert wayback.parse_schar(f"https://webdocs.gmu.edu/wp-content/uploads/{other}") is None
 
     row = wayback.parse_schar("https://webdocs.gmu.edu/wp-content/uploads/Shark-PUAD-680-FA-25-Accessible.pdf")
     assert row.codes == ["PUAD680"] and row.term == Term("Fall", 2025) and row.instructors == ["Shark"]

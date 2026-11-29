@@ -100,7 +100,8 @@ def parse_ece(url):
 
 
 ITE_FOLDER = re.compile(r"/syllabi/(?P<season>fall|spring|summer)\s*(?P<year>\d{4})/", re.I)
-ITE_COURSE = re.compile(r"(?<![A-Za-z])IT[\s_-]*(?P<num>\d{3})(?!\d)", re.I)
+# "IT214", "IT-108", or course and section run together: "IT214003", "IT108006Fall06Syllabus".
+ITE_COURSE = re.compile(r"(?<![A-Za-z])IT[\s_-]*(?P<num>\d{3})(?P<sec>\d{3})?(?!\d)", re.I)
 ITE_SECTION = re.compile(r"^[\s_-]*(?P<sec>\d{3}|[A-Z]\d{2}|\d{2}[A-Z])(?![A-Za-z0-9])", re.I)
 NOT_NAMES = {"syllabus", "syllabi", "fall", "spring", "summer", "spr", "sum", "fa", "sp", "su", "web", "online",
              "prog", "fund", "java", "lecture", "website", "for", "ait", "it", "new", "final", "draft", "files"}
@@ -129,16 +130,20 @@ def parse_ite(url):
     course = ITE_COURSE.search(stem)
     if not course:
         return None
-    section = ITE_SECTION.match(stem[course.end():])
+    section = course.group("sec")
+    if not section:
+        after = ITE_SECTION.match(stem[course.end():])
+        section = after.group("sec").upper() if after else "All"
     instructor = ite_instructor(stem)
     term = Term(season_of(folder.group("season")), int(folder.group("year")))
-    return Row(codes=[f"IT{course.group('num')}"], section=section.group("sec").upper() if section else "All",
+    return Row(codes=[f"IT{course.group('num')}"], section=section,
                title="", instructors=[instructor] if instructor else ["Staff"], href=canonical(url), term=term,
                source="gmu-ite")
 
 
 IST_FILE = re.compile(
     r"(?P<subj>[A-Z]{2,4})[\s_-]?(?P<num>\d{3})[\s_-]?(?:(?P<sec>\d{3}|[A-Z]\d{2})[\s_-]?)?"
+    r"(?:[A-Za-z]+?[\s_-]?)??"  # a word before the term: "IT106JavaFall2017Syllabus.pdf"
     r"(?P<season>Fall|Spring|Summer)[\s_-]?(?P<year>\d{4})[\s_-]?Syllabus[^/]*\.(?:pdf|docx?)$",
     re.I,
 )
@@ -157,7 +162,7 @@ def parse_ist(url):
 
 SCHAR_FILE = re.compile(
     r"/(?P<name>[A-Za-z][A-Za-z'.-]*?)-(?P<subj>[A-Z]{2,4})-(?P<num>\d{3})(?:-(?P<sec>[A-Z0-9]{3}))?"
-    r"-(?P<season>FA|SP|SU)-?(?P<yy>\d{2})-Accessible(?:-\d+)?\.pdf$",
+    r"[-_](?P<season>FA|SP|SU)[-_]?(?P<yy>\d{2})-Accessible(?:-\d+)?\.pdf$",
 )
 
 
