@@ -43,7 +43,9 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
   const db =
     client ||
     DynamoDBDocumentClient.from(
-      new DynamoDBClient({ region: config.region, endpoint: config.dynamoEndpoint }),
+      // The table is provisioned, so a busy moment (a scrape writing while an admin merges
+      // professors) throttles instead of costing money; back off and retry instead of failing.
+      new DynamoDBClient({ region: config.region, endpoint: config.dynamoEndpoint, maxAttempts: 10, retryMode: 'adaptive' }),
       { marshallOptions: { removeUndefinedValues: true } }
     );
 

@@ -46,12 +46,28 @@ describe('matchProfessors', () => {
 });
 
 describe('likelySpellings', () => {
-  test('groups spellings that share a surname, fullest name first', () => {
-    const names = ['Gonzalez Hernandez, A', 'González, Ana', 'Zhu, Z', 'Chen, J', 'Chen, Songqing', 'Staff', 'All Instructors', 'Kamberi'];
+  test('groups spellings of one person, fullest name first', () => {
+    const names = ['Gonzalez Hernandez, A', 'González, Ana', 'Zhu, Z', 'Chen, S', 'Chen, Songqing', 'Chen, J', 'Staff', 'All Instructors', 'Kamberi'];
     expect(likelySpellings(names)).toEqual([
-      ['Chen, Songqing', 'Chen, J'],
+      ['Chen, Songqing', 'Chen, S'],
       ['González, Ana', 'Gonzalez Hernandez, A'],
     ]);
+  });
+
+  test('different first names are different people (pairs seen on production)', () => {
+    const names = ['Smith, Cynthia', 'Smith, Christine', 'Sun, Ziheng', 'Sun, Donglian', 'Stanley, Jared', 'Stanley, Calvin', "O'Brien, Kristen", "O'Looney, Jennifer"];
+    expect(likelySpellings(names)).toEqual([]);
+  });
+
+  test('nicknames, short forms and initials are the same person', () => {
+    expect(likelySpellings(['Wolf, Mike', 'Wolf, Michael'])).toEqual([['Wolf, Michael', 'Wolf, Mike']]);
+    expect(likelySpellings(['Rice, Matt', 'Rice, Matthew'])).toEqual([['Rice, Matthew', 'Rice, Matt']]);
+    expect(likelySpellings(['Smith, Cindy', 'Smith, Cynthia', 'Smith, Christine'])).toEqual([['Smith, Cynthia', 'Smith, Cindy']]);
+  });
+
+  test('a bare surname joins only when one person has it', () => {
+    expect(likelySpellings(['Rautenberg', 'Rautenberg, Carlos'])).toEqual([['Rautenberg, Carlos', 'Rautenberg']]);
+    expect(likelySpellings(['Yang', 'Yang, Chaowei', 'Yang, Ruixin'])).toEqual([]);
   });
 
   test('a single spelling is not a group', () => {

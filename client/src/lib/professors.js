@@ -50,22 +50,68 @@ const PLACEHOLDERS = /^(staff|all|tba)\b/i;
 // How much of the first name is spelled out: "Ana" beats "A".
 const firstNameLength = (name) => (name.split(',')[1] || '').trim().length;
 
-// Groups stored spellings that may be one person, for the admin's merge tool:
-// names whose surname starts with the same word, ignoring accents ("Gonzalez Hernandez, A"
-// and "González, Ana"). The fullest name comes first as the one to keep.
+// Common short forms, so "Wolf, Mike" can be "Wolf, Michael".
+const NICKNAMES = Object.entries({
+  michael: ['mike', 'mick'], matthew: ['matt'], robert: ['rob', 'bob', 'bobby'], william: ['will', 'bill', 'billy'],
+  james: ['jim', 'jimmy', 'jamie'], thomas: ['tom', 'tommy'], benjamin: ['ben'], daniel: ['dan', 'danny'],
+  david: ['dave'], christopher: ['chris'], christine: ['chris'], christina: ['chris'], steven: ['steve'],
+  stephen: ['steve'], joseph: ['joe', 'joey'], anthony: ['tony'], andrew: ['andy', 'drew'], alexander: ['alex'],
+  alexandra: ['alex'], katherine: ['kate', 'katie', 'kathy', 'kat'], catherine: ['cathy', 'kate', 'cat'],
+  elizabeth: ['liz', 'beth', 'betsy', 'lisa'], jennifer: ['jen', 'jenny'], samuel: ['sam'], samantha: ['sam'],
+  nicholas: ['nick'], timothy: ['tim'], gregory: ['greg'], jeffrey: ['jeff'], kenneth: ['ken'], lawrence: ['larry'],
+  richard: ['rick', 'rich', 'dick'], edward: ['ed', 'ted', 'eddie'], patricia: ['pat', 'patty', 'trish'],
+  susan: ['sue', 'suzy'], cynthia: ['cindy'], deborah: ['deb', 'debbie'], ronald: ['ron'], donald: ['don'],
+  raymond: ['ray'], charles: ['charlie', 'chuck'], margaret: ['meg', 'peggy', 'maggie'], nathan: ['nate'],
+  nathaniel: ['nate'], zachary: ['zach'], joshua: ['josh'], jonathan: ['jon'], frederick: ['fred'],
+  gerald: ['jerry'], jacqueline: ['jackie'], rebecca: ['becky'], victoria: ['vicky'], abigail: ['abby'],
+}).flatMap(([full, shorts]) => shorts.map((short) => [short, full]));
+
+const firstWord = (name) => nameWords(name.split(',').slice(1).join(' '))[0] || '';
+
+// Whether two first names can be the same person: same name, an initial of it ("A" / "Ana"),
+// one starting the other ("Matt" / "Matthew") or a nickname ("Mike" / "Michael").
+// "Cynthia" and "Christine", or "Ziheng" and "Donglian", are different people.
+export function sameFirstName(a, b) {
+  if (!a || !b || a === b) return true;
+  if (a.length === 1 || b.length === 1) return a[0] === b[0];
+  if (a.startsWith(b) || b.startsWith(a)) return true;
+  return NICKNAMES.some(([short, full]) => (a === short && b === full) || (a === full && b === short));
+}
+
+// Groups stored spellings that may be one person, for the admin's merge tool: same first surname
+// word, ignoring accents ("Gonzalez Hernandez, A" and "González, Ana"), and first names that can
+// be the same person. A bare surname ("Kamberi") joins only when one person has that surname.
+// The fullest name comes first as the one to keep.
 export function likelySpellings(names) {
-  const groups = new Map();
+  const bySurname = new Map();
   for (const name of names) {
     if (PLACEHOLDERS.test(name)) continue;
-    const [first] = nameWords(name.split(',')[0]);
-    if (!first) continue;
-    if (!groups.has(first)) groups.set(first, []);
-    groups.get(first).push(name);
+    const [surname] = nameWords(name.split(',')[0]);
+    if (!surname) continue;
+    if (!bySurname.has(surname)) bySurname.set(surname, []);
+    bySurname.get(surname).push(name);
   }
-  return [...groups.values()]
-    .filter((group) => group.length > 1)
-    .map((group) => [...group].sort((a, b) => firstNameLength(b) - firstNameLength(a) || b.length - a.length))
-    .sort((a, b) => a[0].localeCompare(b[0]));
+  const fullestFirst = (a, b) => firstNameLength(b) - firstNameLength(a) || b.length - a.length;
+  const groups = [];
+  for (const spellings of bySurname.values()) {
+    const people = [];
+    const bare = [];
+    for (const name of [...spellings].sort(fullestFirst)) {
+      const first = firstWord(name);
+      if (!first) {
+        bare.push(name);
+        continue;
+      }
+      // Join the first person every member of whose group this first name fits.
+      const person = people.find((group) => group.every((other) => sameFirstName(first, firstWord(other))));
+      if (person) person.push(name);
+      else people.push([name]);
+    }
+    if (people.length === 1) people[0].push(...bare);
+    else if (people.length === 0 && bare.length > 1) people.push(bare);
+    groups.push(...people.filter((group) => group.length > 1));
+  }
+  return groups.map((group) => [...group].sort(fullestFirst)).sort((a, b) => a[0].localeCompare(b[0]));
 }
 
 // A professor's page. Names are per school, so the address says which school's.
