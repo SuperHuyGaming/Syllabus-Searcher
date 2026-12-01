@@ -12,9 +12,11 @@ export default defineConfig({
     baseURL: 'http://localhost:4173',
     trace: 'retain-on-failure',
   },
+  // PW_CHANNEL=chrome (or msedge) runs on the browser already installed on this computer
+  // instead of Playwright's own Chromium, so `npx playwright install` isn't needed locally.
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
-    { name: 'phone', use: { ...devices['Pixel 7'] } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], channel: process.env.PW_CHANNEL || undefined } },
+    { name: 'phone', use: { ...devices['Pixel 7'], channel: process.env.PW_CHANNEL || undefined } },
   ],
   webServer: {
     command: 'npm run build && npm run preview -- --port 4173 --strictPort',

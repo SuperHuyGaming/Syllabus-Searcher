@@ -77,7 +77,7 @@ function Stat({ label, value, hint }) {
       <Typography variant="body2" color="text.secondary">
         {label}
       </Typography>
-      <Typography variant="h5" component="p" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+      <Typography variant="h5" component="p" sx={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
         {value}
       </Typography>
       {hint && (
@@ -92,7 +92,7 @@ function Stat({ label, value, hint }) {
 function TopList({ title, rows, name = (key) => key, empty }) {
   return (
     <Paper variant="outlined" sx={{ p: 2, flex: '1 1 220px', minWidth: 0 }}>
-      <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, mb: 1 }}>
+      <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 500, mb: 1 }}>
         {title}
       </Typography>
       {rows.length === 0 ? (
@@ -172,7 +172,7 @@ export default function AnalyticsTab({ token }) {
       </Box>
 
       <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
-        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, px: 2, pt: 2 }}>
+        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 500, px: 2, pt: 2 }}>
           By month
         </Typography>
         <Table size="small" aria-label="Usage by month">

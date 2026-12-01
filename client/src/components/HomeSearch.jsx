@@ -12,6 +12,7 @@ import { coursePath, displayCourse } from '../lib/courses';
 import { professorPath } from '../lib/professors';
 import { matchSchools, subjectSuggestions } from '../lib/suggest';
 import { schoolHome, useSchool } from './School';
+import { MONO, RADIUS } from '../theme';
 
 // The text once the user stops typing for a moment, so search doesn't run on every key.
 function useDebounced(value, ms = 250) {
@@ -40,7 +41,7 @@ function describe({ kind, item }) {
   return { title: item.name, line: item.courses.map(displayCourse).join(', ') };
 }
 
-const WHITE_LINK = { color: 'inherit', textDecorationColor: 'inherit', font: 'inherit', fontWeight: 800, verticalAlign: 'baseline' };
+const BAND_LINK = { color: 'inherit', textDecorationColor: 'inherit', font: 'inherit', fontWeight: 500, verticalAlign: 'baseline', textAlign: 'left' };
 
 const NON_TEXT_INPUTS = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
 
@@ -55,7 +56,8 @@ function isEditable(el) {
 // The home page's search, modeled on Rate My Professors: one box that first asks for the
 // school, then finds subjects, courses and professors at it. The picked school is a link
 // in the heading, so changing it is one click. `onSubject` lists a picked subject's courses.
-export default function HomeSearch({ departments, onSubject }) {
+// `children` sits between the heading and the search box (the hero's lead line).
+export default function HomeSearch({ departments, onSubject, children }) {
   const { school, schools, chosen, setSchool } = useSchool();
   const navigate = useNavigate();
   const [mode, setMode] = useState(chosen ? 'subject' : 'school');
@@ -130,21 +132,13 @@ export default function HomeSearch({ departments, onSubject }) {
 
   return (
     <Box
-      sx={{
-        background: 'linear-gradient(180deg, #0b3d24 0%, #0f5133 100%)',
-        color: '#fff',
-        borderRadius: 3,
-        px: 2,
-        py: { xs: 4, sm: 5 },
-        mb: 2,
-        textAlign: 'center',
-      }}
+      sx={{ minWidth: 0 }}
     >
-      <Typography component="h1" sx={{ fontSize: { xs: 24, sm: 32 }, lineHeight: 1.25, mb: 2.5, overflowWrap: 'anywhere' }}>
+      <Typography variant="h1" sx={{ mb: 3, maxWidth: '14ch', overflowWrap: 'anywhere', '& b': { fontWeight: 'inherit', color: 'primary.main' } }}>
         {subjectMode ? (
           <>
             Find a <b>syllabus</b> at{' '}
-            <Link component="button" type="button" title="Change school" onClick={() => switchTo('school')} sx={WHITE_LINK}>
+            <Link component="button" type="button" title="Change school" onClick={() => switchTo('school')} sx={{ ...BAND_LINK, color: 'primary.main', textDecorationColor: 'currentColor', textDecorationThickness: '0.06em' }}>
               {school.name}
             </Link>
           </>
@@ -154,8 +148,13 @@ export default function HomeSearch({ departments, onSubject }) {
           </>
         )}
       </Typography>
+      {children}
 
+      <Typography component="label" htmlFor="home-search" sx={{ display: 'block', fontWeight: 600, fontSize: 14, mb: 1 }}>
+        {subjectMode ? `Subject, course or professor at ${school.short}` : 'Your school'}
+      </Typography>
       <Autocomplete
+        id="home-search"
         options={options}
         value={null}
         inputValue={input}
@@ -177,7 +176,7 @@ export default function HomeSearch({ departments, onSubject }) {
             <Box component="li" key={key} {...props} sx={{ gap: 1.5 }}>
               <Icon fontSize="small" color="action" aria-hidden />
               <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-                <Typography sx={{ fontWeight: 700, lineHeight: 1.3 }}>{title}</Typography>
+                <Typography sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
                 <Typography variant="body2" color="text.secondary" noWrap>
                   {line}
                 </Typography>
@@ -187,11 +186,12 @@ export default function HomeSearch({ departments, onSubject }) {
                   variant="caption"
                   sx={{
                     flexShrink: 0,
-                    fontWeight: 600,
+                    fontWeight: 500,
+                    fontFamily: MONO,
                     px: 1,
                     py: 0.25,
-                    borderRadius: 4,
-                    bgcolor: has ? 'rgba(0, 102, 51, 0.12)' : 'action.hover',
+                    borderRadius: `${RADIUS.sm}px`,
+                    bgcolor: has ? 'color-mix(in oklab, var(--mui-palette-primary-main) 12%, transparent)' : 'action.hover',
                     color: has ? 'primary.main' : 'text.secondary',
                   }}
                 >
@@ -213,7 +213,7 @@ export default function HomeSearch({ departments, onSubject }) {
                 ...(params.slotProps?.input ?? params.InputProps),
                 startAdornment: (
                   <InputAdornment position="start">
-                    <SearchIcon sx={{ color: '#17201b' }} />
+                    <SearchIcon sx={{ color: 'text.primary' }} />
                   </InputAdornment>
                 ),
               },
@@ -224,30 +224,32 @@ export default function HomeSearch({ departments, onSubject }) {
             }}
             sx={{
               '& .MuiOutlinedInput-root': {
-                bgcolor: '#fff',
-                color: '#17201b',
-                borderRadius: '28px',
-                pl: 2.5,
-                fontSize: 18,
-                boxShadow: '0 6px 24px rgba(0, 0, 0, 0.25)',
+                bgcolor: 'background.paper',
+                borderRadius: `${RADIUS.lg}px`,
+                pl: 2,
+                minHeight: 60,
+                fontSize: 17,
+                transition: 'box-shadow 160ms ease',
               },
-              '& .MuiOutlinedInput-root.Mui-focused': { boxShadow: '0 0 0 3px #FFCC33, 0 6px 24px rgba(0, 0, 0, 0.25)' },
-              '& .MuiOutlinedInput-notchedOutline, & .Mui-focused .MuiOutlinedInput-notchedOutline': { border: 0 },
-              '& input::placeholder': { color: '#5d6a62', opacity: 1 },
+              '& .MuiOutlinedInput-root.Mui-focused': {
+                boxShadow: '0 0 0 4px color-mix(in oklab, var(--mui-palette-primary-main) 22%, transparent)',
+              },
+              '& .Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: 'primary.main', borderWidth: 2 },
+              '& input::placeholder': { color: 'text.secondary', opacity: 1 },
             }}
           />
         )}
-        sx={{ maxWidth: 560, mx: 'auto', textAlign: 'left' }}
+        sx={{ maxWidth: 560 }}
       />
 
-      <Typography sx={{ mt: 2, fontSize: 15 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
         {subjectMode ? (
-          <Link component="button" type="button" onClick={() => switchTo('school')} sx={{ ...WHITE_LINK, fontWeight: 400 }}>
+          <Link component="button" type="button" onClick={() => switchTo('school')} sx={{ ...BAND_LINK, fontWeight: 400 }}>
             I want a different school
           </Link>
         ) : (
           chosen && (
-            <Link component="button" type="button" onClick={() => switchTo('subject')} sx={{ ...WHITE_LINK, fontWeight: 400 }}>
+            <Link component="button" type="button" onClick={() => switchTo('subject')} sx={{ ...BAND_LINK, fontWeight: 400 }}>
               Back to {school.name}
             </Link>
           )

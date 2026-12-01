@@ -28,7 +28,7 @@ export default function Search() {
 
   return (
     <>
-      <Typography variant="h4" component="h1" sx={{ fontWeight: 800, mb: 1 }}>
+      <Typography variant="h3" component="h1" sx={{ mb: 1 }}>
         Search inside syllabi
       </Typography>
       <Typography color="text.secondary" sx={{ mb: 3 }}>
@@ -75,7 +75,7 @@ export default function Search() {
                 <CardContent sx={{ '&:last-child': { pb: 2 } }}>
                   <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
                     {r.codes.map((code) => (
-                      <Link key={code} component={RouterLink} to={`/courses/${code}`} sx={{ fontWeight: 700 }}>
+                      <Link key={code} component={RouterLink} to={`/courses/${code}`} sx={{ fontWeight: 500 }}>
                         {display(code)}
                       </Link>
                     ))}
