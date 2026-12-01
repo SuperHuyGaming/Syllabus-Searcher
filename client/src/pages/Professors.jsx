@@ -39,7 +39,7 @@ export default function Professors() {
 
   return (
     <>
-      <Typography variant="h4" component="h1" sx={{ fontWeight: 800, mb: 1 }}>
+      <Typography variant="h3" component="h1" sx={{ mb: 1 }}>
         Professors
       </Typography>
       <Typography color="text.secondary" sx={{ mb: 3 }}>
@@ -57,7 +57,7 @@ export default function Professors() {
         onChange={(_, picked) => picked && typeof picked !== 'string' && navigate(professorPath(picked.slug, school.key))}
         renderOption={({ key, ...props }, option) => (
           <Box component="li" key={key} {...props} sx={{ display: 'block !important' }}>
-            <Typography sx={{ fontWeight: 700 }}>{option.name}</Typography>
+            <Typography sx={{ fontWeight: 500 }}>{option.name}</Typography>
             <Typography variant="body2" color="text.secondary" noWrap>
               {option.courses.map(display).join(', ')}
             </Typography>
@@ -97,7 +97,7 @@ export default function Professors() {
           <Grid key={p.slug} size={{ xs: 12, sm: 6, md: 4 }}>
             <Card variant="outlined" sx={{ height: '100%' }}>
               <CardActionArea component={RouterLink} to={professorPath(p.slug, school.key)} sx={{ p: 1.5, height: '100%' }}>
-                <Typography sx={{ fontWeight: 700 }}>{p.name}</Typography>
+                <Typography sx={{ fontWeight: 500 }}>{p.name}</Typography>
                 <Typography variant="body2" color="text.secondary" noWrap>
                   {p.courses.map(display).join(', ')}
                 </Typography>

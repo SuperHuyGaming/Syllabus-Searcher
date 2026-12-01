@@ -11,7 +11,7 @@ const CATALOG_ORIGINS = {
 
 // Rate My Professors school IDs where verified. Other schools fall back to general RMP search.
 const RMP_SCHOOL_IDS = {
-  gmu: '362',
+  gmu: '352',
 };
 
 const PLACEHOLDER_INSTRUCTOR = /^(staff|all|all instructors|all professors|tba)$/i;
@@ -45,7 +45,7 @@ export function rmpSearchQuery(name) {
 }
 
 // Rate My Professors search URL for an instructor at a school.
-// GMU uses school ID 362; other schools use the general RMP professor search.
+// GMU uses school ID 352 (Fairfax); other schools use the general RMP professor search.
 export function rateMyProfessorsUrl(name, schoolKey = DEFAULT_SCHOOL) {
   const q = rmpSearchQuery(name);
   if (!q) return null;

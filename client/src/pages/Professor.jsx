@@ -32,7 +32,7 @@ export default function Professor() {
       <Button component={RouterLink} to={school.key === 'gmu' ? '/professors' : `/professors?school=${school.key}`} startIcon={<ArrowBackIcon />} sx={{ mb: 2 }}>
         All professors
       </Button>
-      <Typography variant="h4" component="h1" sx={{ fontWeight: 800 }}>
+      <Typography variant="h3" component="h1">
         {professor.name}
       </Typography>
       <Stack direction="row" spacing={2} useFlexGap sx={{ mb: 3, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -63,7 +63,7 @@ export default function Professor() {
                 <Card key={o.fileId + o.code + o.section} variant="outlined">
                   <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', '&:last-child': { pb: 2 } }}>
                     <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                      <Link component={RouterLink} to={`/courses/${o.code}`} sx={{ fontWeight: 700 }}>
+                      <Link component={RouterLink} to={`/courses/${o.code}`} sx={{ fontWeight: 500 }}>
                         {o.display}
                       </Link>{' '}
                       <Typography component="span" color="text.secondary">

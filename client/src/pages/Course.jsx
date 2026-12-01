@@ -10,7 +10,9 @@ import {
   Chip,
   Collapse,
   Divider,
+  IconButton,
   Link,
+  Menu,
   MenuItem,
   Skeleton,
   Stack,
@@ -20,6 +22,7 @@ import {
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SummarizeIcon from '@mui/icons-material/Summarize';
 import { api } from '../api';
@@ -30,7 +33,6 @@ import { groupByTerm, instructorsOf } from '../lib/terms';
 import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, formatOfferingLabel, schoolOf, withoutSchool } from '../lib/courses';
 import { useSchool } from '../components/School';
 import { professorPath, professorSlug } from '../lib/professors';
-import { provenanceLabel } from '../lib/provenance';
 import { catalogCourseUrl, rateMyProfessorsUrl, removalRequestUrl } from '../lib/links';
 import { courseJsonLd, courseMeta, usePageMeta } from '../lib/seo';
 
@@ -63,7 +65,7 @@ export default function Course() {
       : { title: `${displayCourse(code)} syllabus · ${school.name}`, canonical: `/courses/${code}` }
   );
 
-  if (isPending) return <Skeleton variant="rounded" height={240} />;
+  if (isPending) return <CourseSkeleton />;
   if (error) {
     return (
       <Stack spacing={2}>
@@ -78,11 +80,11 @@ export default function Course() {
       <Button component={RouterLink} to={deptPath(deptOf(course.code))} startIcon={<ArrowBackIcon />} sx={{ mb: 2 }}>
         All {withoutSchool(deptOf(course.code))} courses
       </Button>
-      <Typography variant="h4" component="h1" sx={{ fontWeight: 800 }}>
+      <Typography variant="h2" component="h1">
         {schoolOf(course.code) !== DEFAULT_SCHOOL && `${school.short} `}
         {course.display}
       </Typography>
-      <Typography variant="h6" component="p" color="text.secondary" sx={{ mb: 2 }}>
+      <Typography variant="h4" component="p" color="text.secondary" sx={{ mt: 0.5, mb: 3 }}>
         {course.title}
       </Typography>
       <CourseDetails course={course} school={school} />
@@ -174,14 +176,21 @@ function CourseSyllabi({ code, display, rollup, term, setTerm, terms, instructor
       <Stack spacing={3}>
         {visible.map((group) => (
           <Box key={group.termKey} component="section">
-            <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-              {group.label}
-            </Typography>
-            <Stack spacing={1}>
-              {group.offerings.map((o) => (
-                <OfferingCard key={o.fileId + o.section} offering={o} courseCode={code} courseDisplay={display} />
-              ))}
+            <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, mb: 1.25 }}>
+              <Box aria-hidden sx={{ width: 4, height: 22, borderRadius: 1, bgcolor: 'secondary.main' }} />
+              <Typography variant="h6" component="h2">
+                {group.label}
+              </Typography>
+              <Chip size="small" variant="outlined" label={`${group.offerings.length} ${group.offerings.length === 1 ? 'syllabus' : 'syllabi'}`} />
             </Stack>
+            <Card sx={{ '&:has(a:hover)': { transform: 'none' } }}>
+              {group.offerings.map((o, i) => (
+                <Box key={o.fileId + o.section}>
+                  {i > 0 && <Divider />}
+                  <OfferingRow offering={o} courseCode={code} courseDisplay={display} />
+                </Box>
+              ))}
+            </Card>
           </Box>
         ))}
         {visible.length === 0 && <Alert severity="info">No syllabi match those filters.</Alert>}
@@ -203,7 +212,7 @@ function CourseRollup({ display, record }) {
   return (
     <Card variant="outlined" component="section" aria-label="Across all syllabi" sx={{ mb: 3 }} data-testid="course-rollup">
       <CardContent sx={{ display: 'grid', gap: 1, '&:last-child': { pb: 2 } }}>
-        <Typography variant="subtitle1" component="p" sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Typography variant="subtitle1" component="p" sx={{ fontWeight: 500, display: 'flex', alignItems: 'center', gap: 1 }}>
           <SummarizeIcon fontSize="small" color="primary" /> Across all syllabi for {display}
         </Typography>
         {overview && <Typography>{overview}</Typography>}
@@ -225,11 +234,14 @@ function CourseRollup({ display, record }) {
   );
 }
 
-function OfferingCard({ offering: o, courseCode, courseDisplay }) {
+// One syllabus as one row: who taught it (the thing people scan for), then the section in
+// plain text, then the actions. Rate My Professors and removal requests sit in the row's menu.
+function OfferingRow({ offering: o, courseCode, courseDisplay }) {
   const { school } = useSchool();
   const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState(null);
   const summarized = hasSummary(o.summary?.summary);
-  const provenance = provenanceLabel(o);
+  const people = o.instructors.filter((name) => !PLACEHOLDER.test(name));
   const removalUrl = removalRequestUrl({
     code: courseCode,
     display: courseDisplay,
@@ -239,90 +251,66 @@ function OfferingCard({ offering: o, courseCode, courseDisplay }) {
     fileId: o.fileId,
     id: o.id,
   });
+  const details = [`Section ${o.section}`, o.source === 'upload' && 'Student upload'].filter(Boolean).join(' · ');
   return (
-    <Card variant="outlined">
-      <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', '&:last-child': { pb: 2 } }}>
-        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-          {o.topic?.trim() && (
-            <Typography variant="subtitle2" color="primary" sx={{ fontWeight: 700, mb: 0.25 }}>
-              {formatOfferingLabel(courseDisplay, o.termLabel, o.topic)}
-            </Typography>
-          )}
-          <Typography sx={{ fontWeight: 600 }}>
-            {o.instructors.map((name, i) => {
-              const rmpUrl = PLACEHOLDER.test(name) ? null : rateMyProfessorsUrl(name, school.key);
-              return (
-                <span key={name}>
-                  {i > 0 && '; '}
-                  {PLACEHOLDER.test(name) ? (
-                    name
-                  ) : (
-                    <>
-                      <Link component={RouterLink} to={professorPath(professorSlug(name), school.key)} color="inherit">
-                        {name}
-                      </Link>
-                      {rmpUrl && (
-                        <>
-                          {' '}
-                          <Link
-                            href={rmpUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            variant="caption"
-                            color="text.secondary"
-                            aria-label={`Search ${name} on Rate My Professors`}
-                            sx={{ fontWeight: 400, whiteSpace: 'nowrap' }}
-                          >
-                            (RMP)
-                          </Link>
-                        </>
-                      )}
-                    </>
-                  )}
-                </span>
-              );
-            })}
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', px: { xs: 2, sm: 2.5 }, py: 2, transition: 'background-color 160ms ease', '&:hover': { bgcolor: 'action.hover' } }}>
+      <Box sx={{ flex: '1 1 0', minWidth: { xs: '100%', sm: 220 } }}>
+        {o.topic?.trim() && (
+          <Typography variant="subtitle2" color="primary" sx={{ mb: 0.25 }}>
+            {formatOfferingLabel(courseDisplay, o.termLabel, o.topic)}
           </Typography>
-          <Stack direction="row" spacing={1} sx={{ mt: 0.5, flexWrap: 'wrap', gap: 0.75 }}>
-            <Chip size="small" label={`Section ${o.section}`} />
-            {o.source === 'upload' && <Chip size="small" color="secondary" label="Student upload" />}
-            {o.source?.endsWith('-filename') && <Chip size="small" variant="outlined" label="Details from file name" />}
-          </Stack>
-          <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
-            {provenance && (
-              <Typography variant="caption" color="text.secondary">
-                {provenance}
-              </Typography>
-            )}
-            {provenance && (
-              <Typography variant="caption" color="text.secondary" aria-hidden>
-                ·
-              </Typography>
-            )}
-            <Link href={removalUrl} variant="caption" color="text.secondary">
-              Are you the instructor? Request removal
-            </Link>
-          </Stack>
-        </Box>
+        )}
+        <Typography sx={{ fontWeight: 600, fontSize: 17 }}>
+          {o.instructors.map((name, i) => (
+            <span key={name}>
+              {i > 0 && '; '}
+              {PLACEHOLDER.test(name) ? (
+                name
+              ) : (
+                <Link component={RouterLink} to={professorPath(professorSlug(name), school.key)} color="inherit">
+                  {name}
+                </Link>
+              )}
+            </span>
+          ))}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          {details}
+        </Typography>
+      </Box>
+      <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexShrink: 0 }}>
         {summarized && (
           <Button
             onClick={() => setOpen(!open)}
             aria-expanded={open}
-            startIcon={<SummarizeIcon />}
             endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
           >
             Summary
           </Button>
         )}
         <SyllabusButtons offering={o} />
-        {summarized && (
-          <Collapse in={open} unmountOnExit sx={{ flexBasis: '100%' }}>
-            <Divider sx={{ mb: 2 }} />
-            <SyllabusSummary record={o.summary} />
-          </Collapse>
-        )}
-      </CardContent>
-    </Card>
+        <IconButton aria-label="More options" aria-haspopup="menu" onClick={(e) => setMenu(e.currentTarget)}>
+          <MoreVertIcon />
+        </IconButton>
+        <Menu anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)}>
+          {people.map((name) => (
+            <MenuItem key={name} component="a" href={rateMyProfessorsUrl(name, school.key)} target="_blank" rel="noopener noreferrer" onClick={() => setMenu(null)}>
+              {name} on Rate My Professors
+              <OpenInNewIcon sx={{ fontSize: 15, ml: 1, color: 'text.secondary' }} aria-hidden />
+            </MenuItem>
+          ))}
+          <MenuItem component="a" href={removalUrl} onClick={() => setMenu(null)}>
+            I&apos;m the instructor: request removal
+          </MenuItem>
+        </Menu>
+      </Stack>
+      {summarized && (
+        <Collapse in={open} unmountOnExit sx={{ flexBasis: '100%' }}>
+          <Divider sx={{ mb: 2 }} />
+          <SyllabusSummary record={o.summary} />
+        </Collapse>
+      )}
+    </Box>
   );
 }
 
@@ -341,10 +329,26 @@ function UploadPrompt({ code, first, hasOnlineHint }) {
         ? 'Took this course? Upload its syllabus so other students can see it.'
         : 'Have a syllabus for this course that’s missing here? Share it.'}
       {first && hasOnlineHint && (
-        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }}>
+        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 500 }}>
           A syllabus for this course was spotted online. Took it? Upload it.
         </Typography>
       )}
     </Alert>
+  );
+}
+
+// The page's outline while the course loads, so nothing jumps when it arrives.
+function CourseSkeleton() {
+  return (
+    <Box aria-busy="true" aria-label="Loading course">
+      <Skeleton width={160} height={36} sx={{ mb: 2 }} />
+      <Skeleton width="40%" height={64} />
+      <Skeleton width="60%" height={40} sx={{ mb: 3 }} />
+      <Skeleton width="100%" />
+      <Skeleton width="100%" />
+      <Skeleton width="70%" sx={{ mb: 4 }} />
+      <Skeleton width={140} height={32} sx={{ mb: 1 }} />
+      <Skeleton variant="rounded" height={260} />
+    </Box>
   );
 }
