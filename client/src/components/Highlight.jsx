@@ -21,7 +21,7 @@ export default function Highlight({ text, terms }) {
   const pattern = new RegExp(`\\b((?:${parts.join('|')})[\\w'-]*)`, 'gi');
   return text.split(pattern).map((part, i) =>
     i % 2 === 1 ? (
-      <Box key={i} component="mark" sx={{ bgcolor: 'secondary.light', color: 'inherit', px: 0.25, borderRadius: 0.5 }}>
+      <Box key={i} component="mark" sx={{ bgcolor: 'secondary.light', color: 'secondary.contrastText', px: 0.25, borderRadius: 0.5 }}>
         {part}
       </Box>
     ) : (

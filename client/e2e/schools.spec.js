@@ -48,7 +48,7 @@ test('a shared link opens the school and department it names, and the school sti
   await expect(page.getByRole('heading', { name: /All Aerospace Studies courses/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: `Find a syllabus at ${UNC}` })).toBeVisible();
 
-  await page.getByRole('banner').getByRole('link', { name: 'Professors' }).click();
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Professors' }).click();
   await expect(page.getByText('Every UNC professor with a syllabus on file')).toBeVisible();
   await expect(schoolPicker(page)).toHaveText('UNC');
   await page.reload();
@@ -107,7 +107,7 @@ test('the header fits the longest school name without clipping it, and a made-up
   await expect(picker).toHaveText('Georgia Tech');
   const clipped = await picker.evaluate((el) => el.scrollWidth > el.clientWidth);
   expect(clipped).toBe(false);
-  await expect(page.getByRole('link', { name: 'Syllabus Searcher home' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'findmysyllabus home' })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 

@@ -107,7 +107,7 @@ export default function CoverageTab({ token }) {
                     sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
                   >
                     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-                      <Typography sx={{ fontWeight: 700, minWidth: 64 }}>{dept.dept}</Typography>
+                      <Typography sx={{ fontWeight: 500, minWidth: 64 }}>{dept.dept}</Typography>
                       <Chip size="small" variant="outlined" label={`${dept.courses} total`} />
                       <Chip size="small" color="success" variant="outlined" label={`${dept.withSyllabi} with syllabi`} />
                       <Chip size="small" color="warning" variant="outlined" label={`${dept.withoutSyllabi} missing`} />
@@ -166,7 +166,7 @@ export default function CoverageTab({ token }) {
                               {deptHints.map((hint, idx) => (
                                 <Paper key={`${hint.code}-${hint.host}-${idx}`} variant="outlined" sx={{ p: 1.25 }}>
                                   <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center', mb: 0.5 }}>
-                                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
                                       {hint.code}
                                     </Typography>
                                     {hint.host && <Chip size="small" label={hint.host} />}
@@ -177,7 +177,7 @@ export default function CoverageTab({ token }) {
                                     )}
                                   </Stack>
                                   {hint.title && (
-                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
                                       {hint.title}
                                     </Typography>
                                   )}

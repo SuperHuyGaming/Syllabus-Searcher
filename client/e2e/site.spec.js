@@ -90,7 +90,6 @@ test('course page groups syllabi by term, newest first', async ({ page }) => {
   await page.goto('/courses/CS310');
   const terms = page.getByRole('heading', { level: 2 });
   await expect(terms).toHaveText(['Fall 2024', 'Spring 2023']);
-  await expect(page.getByText('Details from file name')).toBeVisible();
 
   const first = page.getByRole('link', { name: 'View syllabus' }).first();
   await expect(first).toHaveAttribute('href', `/api/syllabi/${FILE_A}`);

@@ -14,11 +14,11 @@ export default function Privacy() {
 
   return (
     <Stack spacing={2}>
-      <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
+      <Typography variant="h4" component="h1">
         Privacy
       </Typography>
       <Typography>
-        Syllabus Searcher counts how the site is used so we can see what helps students and show sponsors how
+        findmysyllabus counts how the site is used so we can see what helps students and show sponsors how
         many people use it. We only ever share totals (for example, visitors per month or average time on the
         site), never anything about a single visitor.
       </Typography>

@@ -60,7 +60,7 @@ export default function Upload() {
 
   return (
     <Paper variant="outlined" component="form" onSubmit={submit} sx={{ p: { xs: 2, sm: 4 } }}>
-      <Typography variant="h5" component="h1" sx={{ fontWeight: 700, mb: 1 }}>
+      <Typography variant="h4" component="h1" sx={{ mb: 1 }}>
         Upload a syllabus
       </Typography>
       <Typography color="text.secondary" sx={{ mb: 3 }}>

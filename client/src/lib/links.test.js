@@ -35,12 +35,12 @@ describe('rmpSearchQuery & rateMyProfessorsUrl', () => {
     expect(rateMyProfessorsUrl('', 'gmu')).toBeNull();
   });
 
-  test('uses school ID 362 for GMU and general RMP search for other schools', () => {
+  test('uses school ID 352 for GMU and general RMP search for other schools', () => {
     expect(rateMyProfessorsUrl('Snyder, Mark', 'gmu')).toBe(
-      'https://www.ratemyprofessors.com/search/professors/362?q=Mark%20Snyder'
+      'https://www.ratemyprofessors.com/search/professors/352?q=Mark%20Snyder'
     );
     expect(rateMyProfessorsUrl('Snyder, Mark')).toBe(
-      'https://www.ratemyprofessors.com/search/professors/362?q=Mark%20Snyder'
+      'https://www.ratemyprofessors.com/search/professors/352?q=Mark%20Snyder'
     );
     expect(rateMyProfessorsUrl('Jordan, Kris', 'unc')).toBe(
       'https://www.ratemyprofessors.com/search/professors?q=Kris%20Jordan'

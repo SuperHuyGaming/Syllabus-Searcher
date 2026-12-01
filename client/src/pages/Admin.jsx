@@ -89,7 +89,7 @@ function SignIn() {
         signIn.mutate();
       }}
     >
-      <Typography variant="h5" component="h1" sx={{ mb: 2, fontWeight: 700 }}>
+      <Typography variant="h4" component="h1" sx={{ mb: 2 }}>
         Admin sign-in
       </Typography>
       <Stack spacing={2}>
@@ -135,7 +135,7 @@ function Dashboard({ token, email }) {
   return (
     <>
       <Stack direction="row" sx={{ alignItems: 'center', mb: 1 }}>
-        <Typography variant="h5" component="h1" sx={{ fontWeight: 700, flexGrow: 1 }}>
+        <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
           Admin
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mr: 1 }}>
@@ -311,7 +311,7 @@ function UploadCard({ upload, token }) {
   return (
     <Card variant="outlined">
       <CardContent>
-        <Typography sx={{ fontWeight: 700 }}>
+        <Typography sx={{ fontWeight: 500 }}>
           Student entered: {schoolOf(upload.course_code) !== DEFAULT_SCHOOL && `${schoolOf(upload.course_code).toUpperCase()} `}
           {displayCourse(upload.course_code)} · {termLabel(upload.term_key)} · Section {upload.section} ·{' '}
           {upload.instructor}
@@ -417,7 +417,7 @@ function AiCheck({ ai, running, error, onRun }) {
     <>
       {message ? (
         <Alert severity={message.severity} sx={{ mt: 1 }} action={button}>
-          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+          <Typography variant="body2" sx={{ fontWeight: 500 }}>
             {message.title}
           </Typography>
           <ul style={{ margin: '4px 0', paddingLeft: 20 }}>
@@ -699,7 +699,7 @@ function Professors({ token }) {
       )}
       {preview ? (
         <Paper variant="outlined" sx={{ mt: 2, p: 2 }}>
-          <Typography sx={{ fontWeight: 700, mb: 1 }}>
+          <Typography sx={{ fontWeight: 500, mb: 1 }}>
             {preview.length} {preview.length === 1 ? 'syllabus' : 'syllabi'} will change:
           </Typography>
           <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 3 }}>
@@ -790,7 +790,7 @@ function OfferingRow({ code, offering, token }) {
     <Card variant="outlined">
       <CardContent sx={{ pb: 1 }}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-          <Typography sx={{ fontWeight: 700 }}>{offering.instructors.join('; ')}</Typography>
+          <Typography sx={{ fontWeight: 500 }}>{offering.instructors.join('; ')}</Typography>
           <Chip size="small" label={`Section ${offering.section}`} />
           <Chip size="small" variant="outlined" label={SOURCES[offering.source] || offering.source} />
           {offering.linked && <Chip size="small" variant="outlined" label="Linked" />}

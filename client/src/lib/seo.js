@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, schoolOf, withoutSchool } from './courses';
 import { professorPath } from './professors';
 
-export const SITE_NAME = 'GMU Syllabus Searcher';
+export const SITE_NAME = 'findmysyllabus';
 export const DEFAULT_TITLE = SITE_NAME;
 export const DEFAULT_DESCRIPTION =
   'Find past GMU and university course syllabi by course, term, and professor, or search inside syllabi.';

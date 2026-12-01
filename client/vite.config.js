@@ -6,7 +6,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   server: {
-    proxy: { '/api': 'http://localhost:3001' },
+    // API_PROXY points the dev server at another API, e.g. the live site for a look at real data.
+    proxy: { '/api': { target: process.env.API_PROXY || 'http://localhost:3001', changeOrigin: true } },
   },
   test: {
     environment: 'jsdom',

@@ -95,8 +95,9 @@ export function SchoolPicker() {
       slotProps={{ htmlInput: { 'aria-label': 'School' } }}
       sx={{
         flexShrink: 0,
-        '& .MuiInputBase-root': { color: 'inherit', fontWeight: 600 },
-        '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.5)' },
+        '& .MuiInputBase-root': { color: 'inherit', fontWeight: 600, bgcolor: 'transparent', minHeight: 44 },
+        '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.55)' },
+        '&:hover .MuiOutlinedInput-notchedOutline, & .Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#ffffff' },
         '& .MuiSvgIcon-root': { color: 'inherit' },
       }}
     >
