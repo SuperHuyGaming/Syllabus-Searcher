@@ -1,5 +1,6 @@
 import { Box, Chip, Stack, Typography } from '@mui/material';
 import { POLICIES, summaryCredit } from '../lib/summary';
+import ShortText from './ShortText';
 
 // The AI summary of one syllabus, shown under its card on the course page.
 // `record` is { summary, provider, generatedAt, editedAt } from the API.
@@ -11,7 +12,7 @@ export default function SyllabusSummary({ record, hideOverview = false }) {
 
   return (
     <Box sx={{ display: 'grid', gap: 1.5 }} data-testid={record.rollup ? 'course-rollup-details' : 'syllabus-summary'}>
-      {s.overview && !hideOverview && <Typography>{s.overview}</Typography>}
+      {s.overview && !hideOverview && <ShortText text={s.overview} sentences={4} />}
       <Part title={record.rollup ? 'Common topics' : 'Topics'} items={s.topics} chips />
       <Part title="Languages and tools" items={s.tools} chips />
       {s.grading?.length > 0 && (

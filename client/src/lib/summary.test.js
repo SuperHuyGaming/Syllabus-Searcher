@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { formToSummary, hasRollup, hasSummary, summaryCredit, summaryToForm } from './summary';
+import { formToSummary, hasRollup, hasSummary, shortText, summaryCredit, summaryToForm } from './summary';
 
 const SUMMARY = {
   overview: 'Data structures in Java.',
@@ -68,5 +68,22 @@ describe('course rollups', () => {
     expect(hasRollup({ overview: '', topics: [] })).toBe(false);
     expect(hasRollup({ overview: 'Usually trees.' })).toBe(true);
     expect(hasRollup({ differences: ['One uses Python.'] })).toBe(true);
+  });
+});
+
+describe('shortText', () => {
+  test('keeps the first sentences and says when it cut', () => {
+    expect(shortText('One. Two. Three. Four. Five.', 3)).toEqual({ text: 'One. Two. Three.', cut: true });
+    expect(shortText('One. Two.', 3)).toEqual({ text: 'One. Two.', cut: false });
+  });
+
+  test('does not split inside abbreviations or numbers', () => {
+    const text = 'Covers lists, e.g. stacks and queues. Worth 3.5 credits. Uses Java.';
+    expect(shortText(text, 2)).toEqual({ text: 'Covers lists, e.g. stacks and queues. Worth 3.5 credits.', cut: true });
+  });
+
+  test('handles empty text', () => {
+    expect(shortText('', 3)).toEqual({ text: '', cut: false });
+    expect(shortText(null, 3)).toEqual({ text: '', cut: false });
   });
 });

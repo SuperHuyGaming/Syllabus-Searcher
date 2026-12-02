@@ -28,6 +28,7 @@ import SummarizeIcon from '@mui/icons-material/Summarize';
 import { api } from '../api';
 import SyllabusButtons from '../components/SyllabusButtons';
 import SyllabusSummary from '../components/SyllabusSummary';
+import ShortText from '../components/ShortText';
 import { hasRollup, hasSummary } from '../lib/summary';
 import { groupByTerm, instructorsOf } from '../lib/terms';
 import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, formatOfferingLabel, schoolOf, withoutSchool } from '../lib/courses';
@@ -112,29 +113,32 @@ export default function Course() {
   );
 }
 
-// Credits, catalog description, prerequisites and official catalog link.
+// Credits, a short catalog description (3 sentences, "Show more" for the rest),
+// prerequisites and a reference link to the official catalog entry.
 function CourseDetails({ course, school }) {
   const catalogUrl = catalogCourseUrl(course.code);
   if (!course.description && !course.credits && !course.prereqs && !catalogUrl) return null;
+  const catalogLink = catalogUrl && (
+    <Link
+      href={catalogUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      variant="body2"
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, whiteSpace: 'nowrap' }}
+    >
+      Official {school.short} catalog entry <OpenInNewIcon sx={{ fontSize: 15 }} aria-hidden />
+    </Link>
+  );
   return (
     <Box sx={{ mb: 3 }}>
-      <Stack direction="row" spacing={1.5} useFlexGap sx={{ mb: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-        {course.credits && (
-          <Chip size="small" label={`${course.credits} credit${course.credits === '1' ? '' : 's'}`} />
-        )}
-        {catalogUrl && (
-          <Link
-            href={catalogUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="body2"
-            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}
-          >
-            {school.short} Catalog <OpenInNewIcon sx={{ fontSize: 15 }} aria-hidden />
-          </Link>
-        )}
-      </Stack>
-      {course.description && <Typography sx={{ mb: 1 }}>{course.description}</Typography>}
+      {course.credits && (
+        <Chip size="small" sx={{ mb: 1 }} label={`${course.credits} credit${course.credits === '1' ? '' : 's'}`} />
+      )}
+      {course.description ? (
+        <ShortText text={course.description} sentences={3} after={catalogLink} sx={{ mb: 1 }} />
+      ) : (
+        catalogLink && <Typography sx={{ mb: 1 }}>{catalogLink}</Typography>
+      )}
       {course.prereqs && (
         <Typography variant="body2" color="text.secondary">
           <strong>Prerequisites:</strong> {course.prereqs}
@@ -215,7 +219,7 @@ function CourseRollup({ display, record }) {
         <Typography variant="subtitle1" component="p" sx={{ fontWeight: 500, display: 'flex', alignItems: 'center', gap: 1 }}>
           <SummarizeIcon fontSize="small" color="primary" /> Across all syllabi for {display}
         </Typography>
-        {overview && <Typography>{overview}</Typography>}
+        {overview && <ShortText text={overview} sentences={4} />}
         <Box>
           <Button
             size="small"
