@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, schoolOf, withoutSchool } from './courses';
+import { pluralize } from './plural';
 import { professorPath } from './professors';
 
 export const SITE_NAME = 'findmysyllabus';
@@ -123,7 +124,7 @@ export function courseMeta(course, school) {
   const count = Array.isArray(course.offerings) ? course.offerings.length : 0;
   let description;
   if (count > 0) {
-    const lead = `Browse ${count} past ${display} ${count === 1 ? 'syllabus' : 'syllabi'} at ${schoolName}.`;
+    const lead = `Browse ${count} past ${display} ${pluralize(count, 'syllabus', 'syllabi')} at ${schoolName}.`;
     description = course.description ? `${lead} ${course.description}` : `${lead} Filter by term and professor.`;
   } else if (course.description) {
     description = `${display}${course.title ? ` ${course.title}` : ''} at ${schoolName}. ${course.description}`;
@@ -155,8 +156,8 @@ export function professorMeta(professor, school) {
   if (isObj && Array.isArray(professor.offerings)) {
     const syllabi = professor.offerings.length;
     const courses = Array.isArray(professor.courses) ? professor.courses.length : 0;
-    description = `View ${syllabi} past ${syllabi === 1 ? 'syllabus' : 'syllabi'} taught by ${name}${
-      courses > 0 ? ` across ${courses} ${courses === 1 ? 'course' : 'courses'}` : ''
+    description = `View ${syllabi} past ${pluralize(syllabi, 'syllabus', 'syllabi')} taught by ${name}${
+      courses > 0 ? ` across ${courses} ${pluralize(courses, 'course')}` : ''
     } at ${schoolName}.`;
   } else {
     description = `View past course syllabi taught by ${name} at ${schoolName}.`;

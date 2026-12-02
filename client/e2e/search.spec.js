@@ -13,7 +13,7 @@ test('search inside syllabi from the home page', async ({ page }) => {
   await page.getByRole('button', { name: 'Search' }).click();
 
   await expect(page).toHaveURL(/\/search\?q=python$/);
-  await expect(page.getByText('1 syllabi mention python')).toBeVisible();
+  await expect(page.getByText('1 syllabus mentions python')).toBeVisible();
   await expect(page.locator('mark')).toHaveText('Python');
   await expect(page.getByRole('link', { name: 'View syllabus' })).toHaveAttribute('href', `/api/syllabi/${FILE_A}`);
 });
