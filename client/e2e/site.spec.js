@@ -42,7 +42,7 @@ test('search finds courses in other departments', async ({ page }) => {
 
 test('home lists CS by default and switches subject from the search box', async ({ page }) => {
   await page.goto('/?school=gmu');
-  await expect(page.getByRole('heading', { name: /All Computer Science courses/ })).toContainText('2 of 3 have syllabi');
+  await expect(page.getByRole('region', { name: /All Computer Science courses/ })).toContainText('2 of 3 have syllabi');
 
   // Clicking the empty box lists subjects, the ones with syllabi first.
   await box(page).click();
@@ -51,8 +51,9 @@ test('home lists CS by default and switches subject from the search box', async 
   await page.getByRole('option', { name: /^Mathematics/ }).click();
 
   await expect(page).toHaveURL(/\/\?dept=MATH$/);
-  await expect(page.getByRole('heading', { name: /All Mathematics courses/ })).toContainText('0 of 1 have syllabi');
-  await page.getByRole('link', { name: /MATH 113/ }).click();
+  const mathCatalog = page.getByRole('region', { name: /All Mathematics courses/ });
+  await expect(mathCatalog).toContainText('0 of 1 have syllabi');
+  await mathCatalog.getByRole('link', { name: /MATH 113/ }).click();
   await expect(page).toHaveURL(/\/courses\/MATH113$/);
 });
 
@@ -107,7 +108,10 @@ test('a syllabus summary opens under its card', async ({ page }) => {
   const summary = page.getByTestId('syllabus-summary');
   await expect(summary).toContainText('Lists, trees and hash tables');
   await expect(summary.getByText('Binary search trees')).toBeVisible();
-  await expect(summary.getByRole('cell', { name: '40%' })).toBeVisible();
+  await expect(summary.getByTestId('grading-mix')).toContainText('Projects');
+  await expect(summary.getByTestId('grading-mix')).toContainText('40%');
+  await expect(summary.getByTestId('grading-mix')).toContainText('Not listed');
+  await expect(summary.getByTestId('grading-mix')).toContainText('60%');
   await expect(summary).toContainText('AI tools: Not allowed on projects.');
   await expect(summary).toContainText('AI summary by Gemini, Nov 2, 2026');
 
@@ -216,11 +220,12 @@ test('course page shows credits and prerequisites', async ({ page }) => {
 
 test('home lists every course and can hide ones without syllabi', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('2 of 3 have syllabi')).toBeVisible();
-  await expect(page.getByRole('link', { name: /CS 105/ })).toContainText('No syllabi yet');
+  const catalog = page.getByRole('region', { name: /All Computer Science courses/ });
+  await expect(catalog.getByText('2 of 3 have syllabi')).toBeVisible();
+  await expect(catalog.getByRole('link', { name: /CS 105/ })).toContainText('No syllabi yet');
   await page.getByLabel('Only with syllabi').check();
-  await expect(page.getByRole('link', { name: /CS 105/ })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /CS 310/ })).toBeVisible();
+  await expect(catalog.getByRole('link', { name: /CS 105/ })).toHaveCount(0);
+  await expect(catalog.getByRole('link', { name: /CS 310/ })).toBeVisible();
 });
 
 test('unknown pages show not found', async ({ page }) => {

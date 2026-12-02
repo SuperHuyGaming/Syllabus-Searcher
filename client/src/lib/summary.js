@@ -1,3 +1,5 @@
+import { countLabel } from './plural';
+
 // AI summaries of syllabi (see api/src/lib/ai.js): what the course page shows,
 // and the admin form that edits one. Lists are edited one item per line, and the
 // grading breakdown as "Projects: 40%" lines.
@@ -31,7 +33,7 @@ export function summaryCredit(record) {
     return `${kind}, checked by an admin ${date(record.editedAt)}`.trim();
   }
   if (record?.provider === 'rules') return `Picked out of the syllabus text automatically (no AI)${record.generatedAt ? `, ${date(record.generatedAt)}` : ''}`;
-  const of = record?.fileIds?.length ? ` of ${record.fileIds.length} syllabi` : '';
+  const of = record?.fileIds?.length ? ` of ${countLabel(record.fileIds.length, 'syllabus', 'syllabi')}` : '';
   const by = record?.provider ? ` by ${record.provider}` : '';
   return `AI summary${of}${by}${record?.generatedAt ? `, ${date(record.generatedAt)}` : ''}`;
 }

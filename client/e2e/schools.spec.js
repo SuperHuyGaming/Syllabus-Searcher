@@ -19,9 +19,10 @@ test('the home page search picks a school and lists that school', async ({ page 
   await expect(page.getByRole('heading', { name: `Find a syllabus at ${UNC}` })).toBeVisible();
   await expect(page.getByText('UNC syllabi come from students')).toBeVisible();
   // UNC has no syllabi yet, so the list starts on its computer science department.
-  await expect(page.getByRole('heading', { name: /All Computer Science courses/ })).toContainText('0 of 1 have syllabi');
+  const catalog = page.getByRole('region', { name: /All Computer Science courses/ });
+  await expect(catalog).toContainText('0 of 1 have syllabi');
 
-  await page.getByRole('link', { name: /COMP 110/ }).click();
+  await catalog.getByRole('link', { name: /COMP 110/ }).click();
   await expect(page).toHaveURL(/\/courses\/unc:COMP110$/);
   await expect(page.getByRole('heading', { name: 'UNC COMP 110' })).toBeVisible();
   await expect(page.getByText('No syllabi for COMP 110 yet.')).toBeVisible();
@@ -97,7 +98,7 @@ test('the school in the heading changes it, and GMU addresses stay as they were'
   await page.getByLabel('Your school').fill('gmu');
   await page.getByRole('option', { name: /George Mason/ }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole('heading', { name: /All Computer Science courses/ })).toContainText('2 of 3 have syllabi');
+  await expect(page.getByRole('region', { name: /All Computer Science courses/ })).toContainText('2 of 3 have syllabi');
 });
 
 test('the header fits the longest school name without clipping it, and a made-up school falls back to GMU', async ({ page }) => {

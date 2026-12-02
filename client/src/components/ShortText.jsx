@@ -11,7 +11,22 @@ export default function ShortText({ text, sentences = 4, after = null, ...typogr
     <Typography {...typography}>
       {open ? String(text).trim() : short.text}
       {short.cut && (
-        <Button size="small" onClick={() => setOpen(!open)} aria-expanded={open} sx={{ ml: 0.5, py: 0, minWidth: 0, verticalAlign: 'baseline' }}>
+        <Button
+          size="small"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          sx={{
+            ml: 0.75,
+            py: 0,
+            px: 0.5,
+            minWidth: 0,
+            minHeight: 0,
+            textTransform: 'none',
+            letterSpacing: 0,
+            fontWeight: 500,
+            verticalAlign: 'baseline',
+          }}
+        >
           {open ? 'Show less' : 'Show more'}
         </Button>
       )}
