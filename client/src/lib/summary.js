@@ -73,3 +73,14 @@ export function formToSummary(form) {
   for (const { field } of POLICIES) summary.policies[field] = form[field].trim();
   return summary;
 }
+
+// Cuts long text to its first few sentences so a summary stays brief:
+// shortText("A. B. C. D. E.", 3) -> { text: "A. B. C.", cut: true }.
+// A sentence ends at ".", "!" or "?" followed by a space and a capital letter, so
+// "e.g. data" or "3.5 credits" never split. Text with no more sentences comes back whole.
+export function shortText(text, maxSentences = 4) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  const sentences = clean.split(/(?<=[.!?])\s+(?=[A-Z"(])/);
+  if (sentences.length <= maxSentences) return { text: clean, cut: false };
+  return { text: sentences.slice(0, maxSentences).join(' '), cut: true };
+}
