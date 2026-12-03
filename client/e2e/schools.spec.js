@@ -2,15 +2,14 @@ import { expect, test } from '@playwright/test';
 import { mockApi } from './mockApi';
 
 const pdf = { name: 'syllabus.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 test') };
-const schoolPicker = (page) => page.getByRole('banner').getByRole('combobox', { name: 'School' });
 const box = (page, school) => page.getByLabel(`Subject, course or professor at ${school}`);
 const UNC = 'University of North Carolina at Chapel Hill';
 
 test('the home page search picks a school and lists that school', async ({ page }) => {
   await mockApi(page);
   await page.goto('/');
-  // When no school is chosen, the header school picker shows a neutral "Choose school" state.
-  await expect(schoolPicker(page)).toHaveText('Choose school');
+  // The header has no school picker; the school is picked here.
+  await expect(page.getByRole('banner').getByRole('combobox')).toHaveCount(0);
 
   await page.getByLabel('Your school').fill('chapel hill');
   await page.getByRole('option', { name: new RegExp(UNC) }).click();
@@ -56,9 +55,8 @@ test('a shared link opens the school and department it names, and the school sti
   await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Professors' })).toHaveCount(0);
   await page.goto('/professors?school=unc');
   await expect(page.getByText('Every UNC professor with a syllabus on file')).toBeVisible();
-  await expect(schoolPicker(page)).toHaveText('UNC');
-  await page.reload();
-  await expect(schoolPicker(page)).toHaveText('UNC');
+  await page.goto('/professors');
+  await expect(page.getByText('Every UNC professor with a syllabus on file')).toBeVisible();
 });
 
 test("switching departments keeps the school in the address", async ({ page }) => {
@@ -114,20 +112,16 @@ test('the school in the heading changes it, and the subject panel hides while ch
   await expect(page.getByRole('heading', { name: 'At a glance: Computer Science' })).toBeVisible();
 });
 
-test('the header fits the longest school name without clipping it, and a made-up school sends to landing without defaulting to GMU', async ({ page }) => {
+test('the header fits without sideways scrolling, and a made-up school sends to landing without defaulting to GMU', async ({ page }) => {
   await mockApi(page);
   await page.goto('/professors?school=gatech');
-  const picker = schoolPicker(page);
-  await expect(picker).toHaveText('Georgia Tech');
-  const clipped = await picker.evaluate((el) => el.scrollWidth > el.clientWidth);
-  expect(clipped).toBe(false);
   await expect(page.getByRole('link', { name: 'findmysyllabus home' })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 
   await page.goto('/professors?school=nope');
   await expect(page).toHaveURL(/\/$/);
-  await expect(picker).toHaveText('Choose school');
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeVisible();
 });
 
 test('the home page search fits a phone screen', async ({ page }) => {

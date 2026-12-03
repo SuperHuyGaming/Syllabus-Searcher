@@ -363,3 +363,32 @@ test("an upload for another school shows its school, and the course field reads 
   await expect(page.getByText(/Student entered: UNC COMP 110/)).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Course code' })).toHaveValue('COMP 110');
 });
+
+test('approving answers at once, then writes the summary in the background', async ({ page }) => {
+  await signIn(page);
+  await mockAdminApi(page);
+  const FILE_ID = 'cccccccccccccccccccccccc';
+  let approved = false;
+  let finishSummary;
+  const summaryDone = new Promise((resolve) => (finishSummary = resolve));
+  // Registered after mockAdminApi, so these win for the two routes they match.
+  await page.route(`**/api/admin/uploads/${UPLOAD_ID}/approve`, (route) => {
+    approved = true;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: UPLOAD_ID, status: 'approved', course_code: 'CS310', file_id: FILE_ID, summary: 'pending' }),
+    });
+  });
+  await page.route(`**/api/admin/summaries/${FILE_ID}/regenerate`, async (route) => {
+    await summaryDone;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+  });
+
+  await page.goto('/admin');
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => approved).toBe(true);
+  await expect(page.getByRole('status').filter({ hasText: 'Approved CS310. Writing its summary…' })).toBeVisible();
+  finishSummary();
+  await expect(page.getByRole('status').filter({ hasText: 'Approved CS310. Summary saved.' })).toBeVisible();
+});

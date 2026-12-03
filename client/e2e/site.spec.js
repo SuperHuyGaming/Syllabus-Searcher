@@ -263,11 +263,7 @@ test('the footer says when the data was last updated, and home links to uploads'
 test('landing page Browse George Mason University link selects GMU', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByLabel('Your school')).toBeVisible();
-  const preview = page.getByTestId('landing-course-preview');
-  await expect(preview).toBeVisible();
-  await expect(preview).toHaveAttribute('aria-hidden', 'true');
-  await expect(preview).toContainText('CS 310');
-  await expect(preview.getByTestId('grading-mix')).toBeVisible();
+  await expect(page.getByTestId('landing-course-preview')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Browse George Mason University' }).click();
   await expect(page).toHaveURL(/\/\?school=gmu$/);

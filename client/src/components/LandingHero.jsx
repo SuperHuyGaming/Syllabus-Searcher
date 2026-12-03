@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import {
   Autocomplete,
   Box,
@@ -14,43 +13,20 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { keyframes } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
 import { NO_SCHOOLS_TEXT, describeOption, renderSearchOption, toSchoolOption, useSlashFocus } from './HomeSearch';
-import OfferingRow from './OfferingRow';
 import { schoolHome, useSchool } from './School';
-import { api } from '../api';
 import { DEFAULT_SCHOOL } from '../lib/courses';
-import { countLabel } from '../lib/plural';
 import { matchSchools } from '../lib/suggest';
-import { hasSummary } from '../lib/summary';
-import { groupByTerm } from '../lib/terms';
-import { RADIUS, SERIF, goldDotSx, pillSearchButtonSx } from '../theme';
-
-const previewRise = keyframes`
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-`;
+import { RADIUS, SERIF, pillSearchButtonSx } from '../theme';
 
 // Focused first-visit landing on a calm plain ground: one serif headline, one school
-// search pill, a quiet GMU link, and a live read-only slice of CS 310 peeking below.
+// search pill, a quiet GMU link.
 export default function LandingHero() {
   const { schools, setSchool } = useSchool();
   const navigate = useNavigate();
   const [input, setInput] = useState('');
   const inputRef = useRef(null);
-
-  const { data: previewCourse, isError } = useQuery({
-    queryKey: ['course', 'CS310'],
-    queryFn: () => (api.course ? api.course('CS310') : null),
-    retry: false,
-  });
 
   useSlashFocus(inputRef);
 
@@ -233,111 +209,6 @@ export default function LandingHero() {
         </Link>
       </Box>
 
-      {!isError && previewCourse?.offerings?.length > 0 && <CoursePreview course={previewCourse} />}
-    </Box>
-  );
-}
-
-// Decorative peek of a real course page using the actual OfferingRow + SyllabusSummary + GradingMix.
-function CoursePreview({ course }) {
-  const offerings = course.offerings || [];
-  const featured =
-    offerings.find((o) => hasSummary(o.summary?.summary) && o.summary.summary.grading?.length > 0) ||
-    offerings.find((o) => hasSummary(o.summary?.summary)) ||
-    offerings[0];
-
-  if (!featured) return null;
-
-  const terms = groupByTerm(offerings);
-  const featuredGroup = terms.find((t) => t.offerings.includes(featured)) || terms[0];
-  if (!featuredGroup) return null;
-
-  // Put the featured (expanded) offering first inside its term slice, followed by a sibling row if present.
-  const rows = [featured, ...featuredGroup.offerings.filter((o) => o !== featured)].slice(0, 2);
-
-  return (
-    <Box
-      aria-hidden="true"
-      inert
-      data-testid="landing-course-preview"
-      sx={{
-        width: '100%',
-        maxWidth: 1040,
-        mt: { xs: 5, sm: 6 },
-        textAlign: 'left',
-        pointerEvents: 'none',
-        userSelect: 'none',
-        borderRadius: '16px',
-        border: 1,
-        borderColor: 'surface.line',
-        bgcolor: 'background.paper',
-        boxShadow: 'var(--mui-palette-shadow-card)',
-        maxHeight: { xs: 560, sm: 620 },
-        overflow: 'hidden',
-        maskImage: 'linear-gradient(to bottom, #000 72%, transparent 100%)',
-        WebkitMaskImage: 'linear-gradient(to bottom, #000 72%, transparent 100%)',
-        animation: `${previewRise} 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both`,
-        '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-      }}
-    >
-      <Box sx={{ p: { xs: 2, sm: 3 } }}>
-        <Stack
-          direction="row"
-          sx={{
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 1.5,
-            pb: 1.5,
-            mb: 2,
-            borderBottom: 1,
-            borderColor: 'divider',
-          }}
-        >
-          <Box>
-            <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
-              <Typography component="p" sx={{ fontWeight: 700, fontSize: { xs: '1.35rem', sm: '1.6rem' }, letterSpacing: '-0.02em' }}>
-                {course.display}
-              </Typography>
-              {course.credits && (
-                <Chip
-                  size="small"
-                  label={countLabel(course.credits, 'credit')}
-                  sx={{ bgcolor: 'surface.soft', color: 'primary.main', borderColor: 'transparent' }}
-                />
-              )}
-            </Stack>
-            <Typography component="p" color="text.secondary" sx={{ fontSize: { xs: '1rem', sm: '1.125rem' }, fontWeight: 500, mt: 0.25 }}>
-              {course.title}
-            </Typography>
-          </Box>
-          <Typography variant="body2" color="text.secondary">
-            George Mason University · CS
-          </Typography>
-        </Stack>
-
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, mb: 1.25 }}>
-          <Box aria-hidden sx={goldDotSx} />
-          <Typography component="p" variant="h6">
-            {featuredGroup.label}
-          </Typography>
-          <Chip size="small" variant="outlined" label={countLabel(featuredGroup.offerings.length, 'syllabus', 'syllabi')} />
-        </Stack>
-
-        <Card variant="outlined" sx={{ boxShadow: 'none' }}>
-          {rows.map((o, i) => (
-            <Box key={o.fileId + o.section}>
-              {i > 0 && <Divider />}
-              <OfferingRow
-                offering={o}
-                courseCode={course.code}
-                courseDisplay={course.display}
-                defaultOpen={o === featured}
-              />
-            </Box>
-          ))}
-        </Card>
-      </Box>
     </Box>
   );
 }

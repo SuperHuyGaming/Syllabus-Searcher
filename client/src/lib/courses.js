@@ -1,6 +1,9 @@
 // Same rules as the API (api/src/lib/terms.js). Codes carry their school: GMU's stay
 // bare ("CS310", department "CS"), every other school's are prefixed ("unc:COMP110").
 export const DEFAULT_SCHOOL = 'gmu';
+// Schools whose syllabi are in. The others are listed as "Coming soon" until their key is added here.
+export const LIVE_SCHOOLS = ['gmu'];
+export const isLiveSchool = (key) => LIVE_SCHOOLS.includes(key);
 
 // "cs 310", "CS-310", "cs310" -> "CS310"; at school "unc", "comp 110" -> "unc:COMP110".
 // A typed prefix wins over the school given: "unc:COMP 110" -> "unc:COMP110".

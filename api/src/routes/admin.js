@@ -18,9 +18,6 @@ const { createScrapeTrigger } = require('../lib/github');
 
 const UUID = '([0-9a-f-]{36})';
 const FILE_ID = '([a-f0-9]{24})';
-// Lambda stops after 20 seconds, so the summary made while approving gets a short
-// wait; if it runs out, the admin can press "Regenerate" or the weekly job fills it in.
-const APPROVE_SUMMARY_MS = 7000;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 // Uploaded HTML is untrusted: if it's ever opened directly, its scripts can't run.
 const HTML_SANDBOX = { 'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:" };
@@ -201,8 +198,9 @@ module.exports = ({
           reviewer,
           ...(corrected && { changes }),
         });
-        const summary = await trySummary(upload.file_id, APPROVE_SUMMARY_MS);
-        return json(200, { ...reviewed, summary: summary.unavailable ? { unavailable: summary.unavailable } : 'saved' }, NO_STORE);
+        // The summary is not made here: waiting for the AI made approving take 10+ seconds.
+        // The admin page asks for it next (the regenerate route); if that fails, the weekly job fills it in.
+        return json(200, { ...reviewed, file_id: upload.file_id, summary: 'pending' }, NO_STORE);
       },
     },
     {
