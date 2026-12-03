@@ -542,10 +542,9 @@ describe('admin', () => {
     );
     expect(deps.uploads.review).toHaveBeenCalledWith(UPLOAD_ID, { status: 'approved', reviewer: 'admin@gmu.edu' });
     expect(deps.catalog.markUploaded).toHaveBeenCalledTimes(1);
-    expect(deps.files.read).toHaveBeenCalledWith('syllabi', FILE_ID);
-    expect(deps.summarize).toHaveBeenCalledWith('CS 310 syllabus text', { timeoutMs: 7000 });
-    expect(deps.catalog.putSummary).toHaveBeenCalledWith(FILE_ID, SUMMARY_RESULT);
-    expect(parse(res).summary).toBe('saved');
+    // Approving answers without waiting for the AI; the admin page asks for the summary next.
+    expect(deps.summarize).not.toHaveBeenCalled();
+    expect(parse(res)).toMatchObject({ summary: 'pending', file_id: FILE_ID });
   });
 
   test('an upload the virus scan flagged cannot be approved', async () => {
@@ -559,18 +558,13 @@ describe('admin', () => {
     expect(deps.files.move).not.toHaveBeenCalled();
   });
 
-  test('approving still works when the summary fails', async () => {
+  test('approving works even when the AI is down, since it no longer waits for a summary', async () => {
     const deps = fakes();
-    deps.summarize.mockResolvedValue({ unavailable: 'Gemini timed out.' });
-    deps.catalog.putSummary.mockRejectedValue(new Error('not called'));
+    deps.summarize.mockRejectedValue(new Error('boom'));
     const res = await createApp(deps)(event('POST', `/api/admin/uploads/${UPLOAD_ID}/approve`, { headers: auth('good') }));
     expect(res.statusCode).toBe(200);
-    expect(parse(res).summary).toEqual({ unavailable: 'Gemini timed out.' });
+    expect(deps.summarize).not.toHaveBeenCalled();
     expect(deps.catalog.putSummary).not.toHaveBeenCalled();
-
-    deps.summarize.mockRejectedValue(new Error('boom'));
-    const again = await createApp(deps)(event('POST', `/api/admin/uploads/${UPLOAD_ID}/approve`, { headers: auth('good') }));
-    expect(again.statusCode).toBe(200);
   });
 
   test('approving can correct the details the student entered', async () => {

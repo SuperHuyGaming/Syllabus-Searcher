@@ -8,7 +8,7 @@ import ListIcon from '@mui/icons-material/ViewList';
 import CourseIcon from '@mui/icons-material/Description';
 import PersonIcon from '@mui/icons-material/Person';
 import { api } from '../api';
-import { coursePath, displayCourse } from '../lib/courses';
+import { coursePath, displayCourse, isLiveSchool } from '../lib/courses';
 import { countLabel } from '../lib/plural';
 import { professorPath } from '../lib/professors';
 import { matchSchools, subjectSuggestions } from '../lib/suggest';
@@ -33,7 +33,7 @@ export const toSchoolOption = (s) => ({ kind: 'Schools', key: `s:${s.key}`, item
 
 // What each suggestion says: a title, a second line, and a count on the right.
 export function describeOption({ kind, item }) {
-  if (kind === 'Schools') return { title: item.name, line: item.city || item.short };
+  if (kind === 'Schools') return { title: item.name, line: item.city || item.short, ...(!isLiveSchool(item.key) && { count: 'Coming soon', has: false }) };
   if (kind === 'Subjects')
     return {
       title: item.name,

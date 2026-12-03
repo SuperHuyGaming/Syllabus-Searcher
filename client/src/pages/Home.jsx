@@ -29,7 +29,7 @@ import LandingHero from '../components/LandingHero';
 import Wrap from '../components/Wrap';
 import { MONO, RADIUS, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 import { useSchool } from '../components/School';
-import { DEFAULT_SCHOOL, coursePath } from '../lib/courses';
+import { DEFAULT_SCHOOL, coursePath, isLiveSchool } from '../lib/courses';
 import { pickDepartment, sortDepartments } from '../lib/departments';
 import { countLabel, syllabusCoverageLabel } from '../lib/plural';
 import { SITE_NAME, usePageMeta } from '../lib/seo';
@@ -161,6 +161,16 @@ export default function Home() {
                     ? 'See who taught a course each term, open their syllabus, and compare grading and workload before you register.'
                     : `Browse ${school.short}'s course catalog and the syllabi students have shared.`}
                 </Typography>
+                {!isLiveSchool(school.key) && (
+                  <Alert severity="info" variant="outlined" sx={{ mb: 2.5, maxWidth: '42rem' }}>
+                    <strong>{school.short} is coming soon.</strong> We&apos;re still adding {school.name}&apos;s syllabi. Stay tuned!
+                    Have one from a class you took?{' '}
+                    <Link component={RouterLink} to={`/upload${schoolQuery}`} sx={{ fontWeight: 500 }}>
+                      Upload it
+                    </Link>{' '}
+                    and it&apos;ll be among the first.
+                  </Alert>
+                )}
               </HomeSearch>
             </Grid>
 

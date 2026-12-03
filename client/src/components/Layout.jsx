@@ -28,7 +28,7 @@ import { updatedDetails, updatedLabel } from '../lib/status';
 import { useVisits } from '../lib/visits';
 import { useAnalytics } from '../lib/analytics';
 import { GMU, RADIUS } from '../theme';
-import { SchoolPicker, SchoolProvider, useSchool } from './School';
+import { SchoolProvider, useSchool } from './School';
 
 export default function Layout() {
   return (
@@ -168,7 +168,6 @@ function Page() {
             )}
 
             <Box sx={{ flexGrow: 1 }} />
-            <SchoolPicker />
             <ThemeMenu />
             <Button
               component={RouterLink}
