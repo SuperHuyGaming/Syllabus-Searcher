@@ -118,11 +118,10 @@ describe('Theme menu', () => {
 });
 
 describe('Header and footer navigation', () => {
-  test('shows neutral "Choose school" in header when no school is selected and hides Search/Professors/Courses links', async () => {
+  test('the header has no school picker (the school is chosen on the home page) and hides Search/Professors/Courses links', async () => {
     renderLayout();
-    const picker = await screen.findByRole('combobox', { name: 'School' });
-    expect(picker).toHaveTextContent('Choose school');
-    expect(picker).not.toHaveTextContent('GMU');
+    expect(await screen.findByRole('link', { name: 'findmysyllabus home' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'School' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Search' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Professors' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Courses' })).not.toBeInTheDocument();

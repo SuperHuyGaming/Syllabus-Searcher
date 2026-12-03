@@ -81,7 +81,6 @@ test('visiting /upload without a school asks for your school at the top and then
   await expect(page).toHaveURL(/\/upload\?school=unc$/);
   await expect(schoolPicker).toHaveCount(0);
   await expect(page.getByText(/This one is for University of North Carolina at Chapel Hill/)).toBeVisible();
-  await expect(page.getByRole('banner').getByRole('combobox', { name: 'School' })).toHaveText('UNC');
 
   const course = page.getByRole('combobox', { name: 'Course code' });
   await course.fill('COMP 110');

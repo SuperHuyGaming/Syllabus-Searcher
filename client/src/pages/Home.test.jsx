@@ -87,26 +87,16 @@ afterEach(() => {
 });
 
 describe('Home landing state', () => {
-  test('renders the focused landing with "Your school" field, CS 310 preview, and no catalog when no school is selected', async () => {
+  test('renders the focused landing with "Your school" field, no course preview, and no catalog when no school is selected', async () => {
     renderHome('/');
     expect(screen.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeInTheDocument();
     expect(screen.getByLabelText('Your school')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Browse George Mason University' })).toBeInTheDocument();
-    const preview = await screen.findByTestId('landing-course-preview');
-    expect(preview).toHaveAttribute('aria-hidden', 'true');
-    expect(preview).toHaveTextContent('CS 310');
-    expect(preview).toHaveTextContent('Data Structures');
-    expect(screen.getByTestId('grading-mix')).toBeInTheDocument();
+    // The landing is for every school, so it shows no GMU course.
+    expect(screen.queryByTestId('landing-course-preview')).not.toBeInTheDocument();
+    expect(api.course).not.toHaveBeenCalled();
     expect(screen.queryByText(/At a glance/)).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: /All .* courses/ })).not.toBeInTheDocument();
-  });
-
-  test('renders no preview when CS 310 fetch fails', async () => {
-    api.course.mockRejectedValue(new Error('network error'));
-    renderHome('/');
-    expect(screen.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeInTheDocument();
-    await vi.waitFor(() => expect(api.course).toHaveBeenCalledWith('CS310'));
-    expect(screen.queryByTestId('landing-course-preview')).not.toBeInTheDocument();
   });
 
   test('picking GMU shows only the search; the At a glance panel waits for a subject', async () => {
@@ -134,6 +124,25 @@ describe('Home landing state', () => {
     await vi.waitFor(() => expect(screen.queryByText(/At a glance/)).not.toBeInTheDocument());
     expect(screen.queryByRole('link', { name: /CS 310.*Data Structures/ })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByLabelText('Subject, course or professor at GMU'));
+  });
+
+  test('the landing school search tags schools that are not live yet as Coming soon', async () => {
+    renderHome('/');
+    fireEvent.change(screen.getByLabelText('Your school'), { target: { value: 'u' } });
+    const unc = await screen.findByRole('option', { name: /University of North Carolina/ });
+    expect(unc).toHaveTextContent('Coming soon');
+    fireEvent.change(screen.getByLabelText('Your school'), { target: { value: 'mason' } });
+    expect(await screen.findByRole('option', { name: /George Mason University/ })).not.toHaveTextContent('Coming soon');
+  });
+
+  test('a school that is not live yet says it is coming soon and invites an upload; GMU does not', async () => {
+    renderHome('/?school=unc');
+    expect(await screen.findByText('UNC is coming soon.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Upload it' })).toHaveAttribute('href', '/upload?school=unc');
+    cleanup();
+    renderHome('/?school=gmu');
+    expect(await screen.findByRole('heading', { name: /Find a syllabus at George Mason University/ })).toBeInTheDocument();
+    expect(screen.queryByText(/is coming soon/)).not.toBeInTheDocument();
   });
 
   test('choosing a different school hides the subject panel', async () => {
