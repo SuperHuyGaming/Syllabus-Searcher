@@ -13,10 +13,11 @@ export function useCourseLookup(text, school = DEFAULT_SCHOOL) {
   const { data: depts } = useQuery({
     queryKey: ['departments', school],
     queryFn: () => api.departments(school),
+    enabled: Boolean(school),
     staleTime: FIVE_MINUTES,
   });
   const typed = deptOfText(text);
-  const key = typed && deptKey(typed, school);
+  const key = school && typed ? deptKey(typed, school) : null;
   // GMU's CS is always on the site, even before the catalog of other departments is loaded.
   const dept = key && (key === 'CS' || depts?.departments.some((d) => d.code === key)) ? key : null;
   const { data } = useQuery({
@@ -26,9 +27,9 @@ export function useCourseLookup(text, school = DEFAULT_SCHOOL) {
     staleTime: FIVE_MINUTES,
   });
   const courses = useMemo(() => (dept && data?.courses) || [], [dept, data]);
-  const code = normalizeCourse(text, school);
+  const code = school ? normalizeCourse(text, school) : null;
   const known = code ? courses.find((c) => c.code === code) : null;
-  return { courses, code, known, loaded: dept ? Boolean(data) : Boolean(depts) };
+  return { courses, code, known, loaded: school ? (dept ? Boolean(data) : Boolean(depts)) : false };
 }
 
 // Course code input that suggests known courses and shows the title of the one typed,

@@ -1,4 +1,4 @@
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Navigate, Link as RouterLink, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Box, Button, Card, CardContent, Chip, Link, Skeleton, Stack, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -11,17 +11,23 @@ import { rateMyProfessorsUrl } from '../lib/links';
 import { countLabel } from '../lib/plural';
 import { professorMeta, usePageMeta } from '../lib/seo';
 import { useSchool } from '../components/School';
-import { GMU, MONO, SERIF, eyebrowSx } from '../theme';
+import { MONO, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
 export default function Professor() {
   const { slug } = useParams();
-  const { school } = useSchool();
+  const { school, chosen } = useSchool();
+  const ready = Boolean(chosen && school);
   const { data, isPending, error } = useQuery({
-    queryKey: ['professors', school.key],
+    queryKey: ['professors', school?.key],
     queryFn: () => api.professors(school.key),
+    enabled: ready,
   });
   const professor = data ? findProfessor(data.professors, slug) : null;
-  usePageMeta(professor ? professorMeta(professor, school) : { title: `Professor · ${school.name}` });
+  usePageMeta(
+    ready ? (professor ? professorMeta(professor, school) : { title: `Professor · ${school.name}` }) : {}
+  );
+
+  if (!ready) return <Navigate to="/" replace />;
 
   if (isPending) return <Skeleton variant="rounded" height={240} />;
   if (error) return <Alert severity="error">{error.message}</Alert>;
@@ -35,13 +41,14 @@ export default function Professor() {
         component={RouterLink}
         to={school.key === 'gmu' ? '/professors' : `/professors?school=${school.key}`}
         startIcon={<ArrowBackIcon />}
-        sx={{ mb: 2 }}
+        sx={{ mb: 2, ml: -1 }}
       >
         All professors
       </Button>
 
-      <Box sx={{ borderTop: '3px solid', borderColor: 'text.primary', pt: 2, mb: 3.5 }}>
+      <Box sx={{ mb: 3.5 }}>
         <Typography sx={{ ...eyebrowSx, mb: 1 }}>{school.name} · professor</Typography>
+        <Box aria-hidden sx={eyebrowAccentSx} />
         <Typography variant="h2" component="h1" sx={{ mb: 1 }}>
           {professor.name}
         </Typography>
@@ -68,14 +75,14 @@ export default function Professor() {
         {groupByTerm(professor.offerings).map((group) => (
           <Box key={group.termKey} component="section">
             <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, mb: 1.25 }}>
-              <Box aria-hidden sx={{ width: 4, height: 22, bgcolor: 'secondary.main' }} />
+              <Box aria-hidden sx={goldDotSx} />
               <Typography variant="h6" component="h2">
                 {group.label}
               </Typography>
             </Stack>
             <Stack spacing={1.25}>
               {group.offerings.map((o) => (
-                <Card key={o.fileId + o.code + o.section} variant="outlined" sx={{ borderLeft: `3px solid ${GMU.gold}` }}>
+                <Card key={o.fileId + o.code + o.section} variant="outlined">
                   <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', '&:last-child': { pb: 2.5 } }}>
                     <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                       <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap', mb: 0.5 }}>
@@ -86,7 +93,7 @@ export default function Professor() {
                         >
                           {o.display}
                         </Link>
-                        <Typography component="span" sx={{ fontFamily: SERIF, fontWeight: 600, fontSize: '1.05rem' }}>
+                        <Typography component="span" sx={{ fontWeight: 600, fontSize: '1.02rem' }}>
                           {o.title}
                         </Typography>
                       </Stack>

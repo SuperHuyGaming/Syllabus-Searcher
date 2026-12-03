@@ -36,7 +36,6 @@ import { CourseField, ProfessorField, useCourseLookup } from '../components/Cour
 import CoverageTab from '../components/CoverageTab';
 import AnalyticsTab from '../components/AnalyticsTab';
 import { trackAdminSignin } from '../lib/analytics';
-import { GMU } from '../theme';
 import ErrorBoundary from '../components/ErrorBoundary';
 
 // Admins may need to fix syllabi older than the upload form's Fall 2022 cutoff.
@@ -85,7 +84,7 @@ function SignIn() {
     <Paper
       variant="outlined"
       component="form"
-      sx={{ p: 4, maxWidth: 420, mx: 'auto', borderTop: `4px solid ${GMU.gold}` }}
+      sx={{ p: 4, maxWidth: 420, mx: 'auto' }}
       onSubmit={(e) => {
         e.preventDefault();
         signIn.mutate();
@@ -138,7 +137,7 @@ function Dashboard({ token, email }) {
     <>
       <Stack
         direction="row"
-        sx={{ alignItems: 'center', mb: 1, pt: 2, borderTop: '3px solid', borderColor: 'text.primary' }}
+        sx={{ alignItems: 'center', mb: 1.5 }}
       >
         <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
           Admin
@@ -471,7 +470,8 @@ function AiCheck({ ai, running, error, onRun }) {
 
 // Pick a course, then fix or remove any syllabus listed under it (scraped or uploaded).
 function Published({ token }) {
-  const { school } = useSchool();
+  const { school: picked } = useSchool();
+  const school = picked || { key: DEFAULT_SCHOOL, name: 'George Mason University', short: 'GMU' };
   const [course, setCourse] = useState('');
   const { known } = useCourseLookup(course, school.key);
   const { data, isFetching, error } = useQuery({
@@ -595,7 +595,8 @@ function Professors({ token }) {
   const [preview, setPreview] = useState(null);
   const [merged, setMerged] = useState(null);
   // Names are per school: the header's school picks whose professors are listed and merged.
-  const { school } = useSchool();
+  const { school: picked } = useSchool();
+  const school = picked || { key: DEFAULT_SCHOOL, name: 'George Mason University', short: 'GMU' };
   const { data, error } = useQuery({
     queryKey: ['admin-professors', school.key],
     queryFn: () => api.adminProfessors(token, school.key),

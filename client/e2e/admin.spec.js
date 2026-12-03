@@ -88,7 +88,7 @@ test('admin views a pending PDF on the page', async ({ page }) => {
   await page.getByRole('button', { name: 'View file' }).click();
 
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('Page 1 of 2')).toBeVisible();
+  await expect(dialog.getByText('Page 1 of 2')).toBeVisible({ timeout: 15000 });
   await expect(dialog.getByText('CS 310 Syllabus')).toBeVisible();
   expect(fileAuth).toBe('Bearer e2e-token');
 

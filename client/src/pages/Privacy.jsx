@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { browserDeclines, isOptedOut, setOptOut } from '../lib/analytics';
-import { GMU, eyebrowSx } from '../theme';
+import { eyebrowAccentSx, eyebrowSx } from '../theme';
 
 // What the site measures, and a switch to stop it in this browser.
 export default function Privacy() {
@@ -15,8 +15,9 @@ export default function Privacy() {
 
   return (
     <Box sx={{ maxWidth: 740, mx: 'auto' }}>
-      <Box sx={{ borderTop: '3px solid', borderColor: 'text.primary', pt: 2, mb: 3 }}>
+      <Box sx={{ mb: 3 }}>
         <Typography sx={{ ...eyebrowSx, mb: 1 }}>Site analytics · transparency</Typography>
+        <Box aria-hidden sx={eyebrowAccentSx} />
         <Typography variant="h2" component="h1">
           Privacy
         </Typography>
@@ -46,7 +47,7 @@ export default function Privacy() {
             40 days; only daily and monthly totals are kept.
           </li>
         </Box>
-        <Paper variant="outlined" sx={{ p: 2.5, borderLeft: `3px solid ${GMU.gold}` }}>
+        <Paper variant="outlined" sx={{ p: 2.5 }}>
           <Stack spacing={1.5}>
             {declines ? (
               <Alert severity="info">

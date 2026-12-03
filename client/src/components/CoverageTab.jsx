@@ -18,7 +18,7 @@ import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { api } from '../api';
 import { useSchool } from './School';
-import { normalizeCourse } from '../lib/courses';
+import { DEFAULT_SCHOOL, normalizeCourse } from '../lib/courses';
 import { pluralize } from '../lib/plural';
 
 function courseKey(code, schoolKey) {
@@ -33,7 +33,8 @@ function formatTimestamp(iso) {
 }
 
 export default function CoverageTab({ token }) {
-  const { school } = useSchool();
+  const { school: picked } = useSchool();
+  const school = picked || { key: DEFAULT_SCHOOL, name: 'George Mason University', short: 'GMU' };
   const { data, isPending, error } = useQuery({
     queryKey: ['admin-coverage', school.key],
     queryFn: () => api.adminCoverage(token, school.key),

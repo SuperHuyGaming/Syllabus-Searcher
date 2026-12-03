@@ -1,0 +1,130 @@
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ThemeProvider } from '@mui/material';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import Layout from './Layout';
+import { theme } from '../theme';
+
+globalThis.React = React;
+
+vi.mock('../api', () => ({
+  api: {
+    schools: vi.fn().mockResolvedValue({
+      schools: [
+        { key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA' },
+        { key: 'unc', name: 'University of North Carolina at Chapel Hill', short: 'UNC', city: 'Chapel Hill, NC' },
+      ],
+    }),
+    status: vi.fn().mockResolvedValue({ lastUpdated: null }),
+  },
+}));
+
+vi.mock('../lib/visits', () => ({
+  useVisits: () => null,
+}));
+
+vi.mock('../lib/analytics', () => ({
+  useAnalytics: () => {},
+}));
+
+function installMatchMedia(initialDark = false) {
+  let dark = initialDark;
+  const listeners = new Set();
+  const mql = {
+    media: '(prefers-color-scheme: dark)',
+    get matches() {
+      return dark;
+    },
+    addListener: (fn) => listeners.add(fn),
+    removeListener: (fn) => listeners.delete(fn),
+    addEventListener: (_, fn) => listeners.add(fn),
+    removeEventListener: (_, fn) => listeners.delete(fn),
+  };
+  window.matchMedia = vi.fn().mockReturnValue(mql);
+  return {
+    setDark(next) {
+      dark = next;
+      const event = { matches: next, media: mql.media };
+      for (const fn of listeners) fn(event);
+    },
+  };
+}
+
+function renderLayout() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <ThemeProvider theme={theme} defaultMode="system">
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route index element={<div>Home stub</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ThemeProvider>
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  document.documentElement.classList.remove('light', 'dark');
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('Theme menu', () => {
+  test('defaults to System, updates live with OS preference, and persists Dark choice', () => {
+    const media = installMatchMedia(false);
+    const view = renderLayout();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Theme' }));
+    expect(screen.getByRole('menuitemradio', { name: 'System' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('menuitemradio', { name: 'Light' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'false');
+
+    // Follow OS preference live while on System.
+    act(() => media.setDark(true));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    act(() => media.setDark(false));
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+
+    // Choose Dark and verify persistence in localStorage across remounts.
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Dark' }));
+    expect(localStorage.getItem('mui-mode')).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    view.unmount();
+    renderLayout();
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Theme' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('reads an existing stored mode from localStorage on load', () => {
+    installMatchMedia(false);
+    localStorage.setItem('mui-mode', 'dark');
+    renderLayout();
+
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Theme' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+  });
+});
+
+describe('Header and footer navigation', () => {
+  test('shows neutral "Choose school" in header when no school is selected and hides Search/Professors/Courses links', async () => {
+    renderLayout();
+    const picker = await screen.findByRole('combobox', { name: 'School' });
+    expect(picker).toHaveTextContent('Choose school');
+    expect(picker).not.toHaveTextContent('GMU');
+    expect(screen.queryByRole('link', { name: 'Search' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Professors' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Courses' })).not.toBeInTheDocument();
+  });
+});
