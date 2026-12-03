@@ -18,6 +18,7 @@ import {
 } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import { api } from '../api';
+import { countLabel } from '../lib/plural';
 
 const RANGES = [7, 30, 90];
 const PAGE_NAMES = {
@@ -74,10 +75,10 @@ function download(report) {
 function Stat({ label, value, hint }) {
   return (
     <Paper variant="outlined" sx={{ p: 2, flex: '1 1 150px', minWidth: 0 }}>
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
         {label}
       </Typography>
-      <Typography variant="h5" component="p" sx={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
+      <Typography variant="h5" component="p" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', mt: 0.5 }}>
         {value}
       </Typography>
       {hint && (
@@ -142,7 +143,7 @@ export default function AnalyticsTab({ token }) {
         >
           {RANGES.map((r) => (
             <ToggleButton key={r} value={r}>
-              Last {r} days
+              Last {countLabel(r, 'day')}
             </ToggleButton>
           ))}
         </ToggleButtonGroup>

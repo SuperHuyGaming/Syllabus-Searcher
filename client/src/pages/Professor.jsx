@@ -1,4 +1,4 @@
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Navigate, Link as RouterLink, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Box, Button, Card, CardContent, Chip, Link, Skeleton, Stack, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -8,18 +8,26 @@ import SyllabusButtons from '../components/SyllabusButtons';
 import { groupByTerm } from '../lib/terms';
 import { findProfessor } from '../lib/professors';
 import { rateMyProfessorsUrl } from '../lib/links';
+import { countLabel } from '../lib/plural';
 import { professorMeta, usePageMeta } from '../lib/seo';
 import { useSchool } from '../components/School';
+import { MONO, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
 export default function Professor() {
   const { slug } = useParams();
-  const { school } = useSchool();
+  const { school, chosen } = useSchool();
+  const ready = Boolean(chosen && school);
   const { data, isPending, error } = useQuery({
-    queryKey: ['professors', school.key],
+    queryKey: ['professors', school?.key],
     queryFn: () => api.professors(school.key),
+    enabled: ready,
   });
   const professor = data ? findProfessor(data.professors, slug) : null;
-  usePageMeta(professor ? professorMeta(professor, school) : { title: `Professor · ${school.name}` });
+  usePageMeta(
+    ready ? (professor ? professorMeta(professor, school) : { title: `Professor · ${school.name}` }) : {}
+  );
+
+  if (!ready) return <Navigate to="/" replace />;
 
   if (isPending) return <Skeleton variant="rounded" height={240} />;
   if (error) return <Alert severity="error">{error.message}</Alert>;
@@ -29,46 +37,66 @@ export default function Professor() {
 
   return (
     <>
-      <Button component={RouterLink} to={school.key === 'gmu' ? '/professors' : `/professors?school=${school.key}`} startIcon={<ArrowBackIcon />} sx={{ mb: 2 }}>
+      <Button
+        component={RouterLink}
+        to={school.key === 'gmu' ? '/professors' : `/professors?school=${school.key}`}
+        startIcon={<ArrowBackIcon />}
+        sx={{ mb: 2, ml: -1 }}
+      >
         All professors
       </Button>
-      <Typography variant="h3" component="h1">
-        {professor.name}
-      </Typography>
-      <Stack direction="row" spacing={2} useFlexGap sx={{ mb: 3, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Typography color="text.secondary">
-          {professor.offerings.length} syllabi across {professor.courses.length} courses
+
+      <Box sx={{ mb: 3.5 }}>
+        <Typography sx={{ ...eyebrowSx, mb: 1 }}>{school.name} · professor</Typography>
+        <Box aria-hidden sx={eyebrowAccentSx} />
+        <Typography variant="h2" component="h1" sx={{ mb: 1 }}>
+          {professor.name}
         </Typography>
-        {rmpUrl && (
-          <Link
-            href={rmpUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="body2"
-            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}
-          >
-            Rate My Professors <OpenInNewIcon sx={{ fontSize: 15 }} aria-hidden />
-          </Link>
-        )}
-      </Stack>
+        <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          <Typography variant="body2" color="text.secondary">
+            {countLabel(professor.offerings.length, 'syllabus', 'syllabi')} across{' '}
+            {countLabel(professor.courses.length, 'course')}
+          </Typography>
+          {rmpUrl && (
+            <Link
+              href={rmpUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="body2"
+              sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontWeight: 500 }}
+            >
+              Rate My Professors <OpenInNewIcon sx={{ fontSize: 15 }} aria-hidden />
+            </Link>
+          )}
+        </Stack>
+      </Box>
 
       <Stack spacing={3}>
         {groupByTerm(professor.offerings).map((group) => (
           <Box key={group.termKey} component="section">
-            <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-              {group.label}
-            </Typography>
-            <Stack spacing={1}>
+            <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, mb: 1.25 }}>
+              <Box aria-hidden sx={goldDotSx} />
+              <Typography variant="h6" component="h2">
+                {group.label}
+              </Typography>
+            </Stack>
+            <Stack spacing={1.25}>
               {group.offerings.map((o) => (
                 <Card key={o.fileId + o.code + o.section} variant="outlined">
-                  <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', '&:last-child': { pb: 2 } }}>
+                  <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', '&:last-child': { pb: 2.5 } }}>
                     <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                      <Link component={RouterLink} to={`/courses/${o.code}`} sx={{ fontWeight: 500 }}>
-                        {o.display}
-                      </Link>{' '}
-                      <Typography component="span" color="text.secondary">
-                        {o.title}
-                      </Typography>
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap', mb: 0.5 }}>
+                        <Link
+                          component={RouterLink}
+                          to={`/courses/${o.code}`}
+                          sx={{ fontFamily: MONO, fontWeight: 600, fontSize: '0.98rem' }}
+                        >
+                          {o.display}
+                        </Link>
+                        <Typography component="span" sx={{ fontWeight: 600, fontSize: '1.02rem' }}>
+                          {o.title}
+                        </Typography>
+                      </Stack>
                       <Stack direction="row" spacing={1} sx={{ mt: 0.5, flexWrap: 'wrap', gap: 1 }}>
                         <Chip size="small" label={`Section ${o.section}`} />
                         {o.coInstructors.length > 0 && (

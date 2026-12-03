@@ -1,15 +1,34 @@
+import { useState } from 'react';
 import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AppBar, Box, Button, IconButton, Link, Stack, Toolbar, Tooltip, Typography } from '@mui/material';
+import {
+  AppBar,
+  Box,
+  Button,
+  IconButton,
+  Link,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Stack,
+  Toolbar,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import { useColorScheme } from '@mui/material/styles';
+import CheckIcon from '@mui/icons-material/Check';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import SettingsBrightnessOutlinedIcon from '@mui/icons-material/SettingsBrightnessOutlined';
 import Wrap from './Wrap';
 import { api } from '../api';
+import { DEFAULT_SCHOOL } from '../lib/courses';
 import { updatedDetails, updatedLabel } from '../lib/status';
 import { useVisits } from '../lib/visits';
 import { useAnalytics } from '../lib/analytics';
-import { SchoolPicker, SchoolProvider } from './School';
+import { GMU, RADIUS } from '../theme';
+import { SchoolPicker, SchoolProvider, useSchool } from './School';
 
 export default function Layout() {
   return (
@@ -26,30 +45,149 @@ function Page() {
   const details = updatedDetails(status);
   const visits = useVisits('syllabus', 'findmysyllabus.bentruong.dev');
   const { pathname } = useLocation();
+  const { school, chosen } = useSchool();
   useAnalytics(pathname);
 
   const home = pathname === '/';
+  const schoolQuery = chosen && school && school.key !== DEFAULT_SCHOOL ? `?school=${school.key}` : '';
+
+  // Only Courses would remain while Search is removed and Professors is hidden; the wordmark
+  // links home, so omit a lone tab pill to keep the header balanced.
+  const navItems = [
+    // { label: 'Courses', to: schoolHome(school?.key), active: pathname === '/' || pathname.startsWith('/courses') },
+    // Professors tab hidden for now; re-enable by uncommenting
+    // { label: 'Professors', to: `/professors${schoolQuery}`, active: pathname.startsWith('/professors') },
+  ];
 
   return (
     <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <Link
+        href="#top"
+        sx={{
+          position: 'absolute',
+          left: -9999,
+          top: 8,
+          bgcolor: 'background.paper',
+          color: 'text.primary',
+          borderRadius: `${RADIUS.sm}px`,
+          boxShadow: 3,
+          px: 2,
+          py: 1,
+          zIndex: 1300,
+          '&:focus': { left: 8 },
+        }}
+      >
+        Skip to content
+      </Link>
+
       <AppBar position="sticky">
         <Wrap>
-          <Toolbar disableGutters sx={{ gap: { xs: 1, sm: 2 } }}>
+          <Toolbar
+            disableGutters
+            sx={{
+              flexWrap: { xs: 'wrap', md: 'nowrap' },
+              columnGap: { xs: 0.75, sm: 2 },
+              rowGap: 0,
+              pt: { xs: 0.75, md: 0 },
+              pb: { xs: 0.25, md: 0 },
+              alignItems: 'center',
+            }}
+          >
             <Box
               component={RouterLink}
               to="/"
               aria-label="findmysyllabus home"
-              sx={{ display: 'flex', alignItems: 'center', gap: 1.25, color: 'inherit', textDecoration: 'none', flexShrink: 0 }}
+              sx={{
+                display: 'flex',
+                alignItems: 'baseline',
+                gap: 0.75,
+                color: 'primary.main',
+                textDecoration: 'none',
+                flexShrink: 0,
+                mr: { md: 1 },
+              }}
             >
-              <Typography component="span" noWrap sx={{ fontWeight: 800, fontSize: { xs: 17, sm: 19 }, letterSpacing: '-0.02em' }}>
+              <Typography
+                component="span"
+                noWrap
+                sx={{ fontWeight: 700, fontSize: { xs: '1.05rem', sm: '1.15rem' }, letterSpacing: '-0.02em' }}
+              >
                 findmysyllabus
               </Typography>
             </Box>
-            {/* Professors lives in the footer; the home search already finds them by name. */}
+
+            {navItems.length > 0 && (
+              <Box
+                component="nav"
+                aria-label="Main"
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  order: { xs: 3, md: 0 },
+                  width: { xs: '100%', md: 'auto' },
+                  gap: 0.5,
+                  py: { xs: 0.75, md: 0 },
+                  mt: { xs: 0.75, md: 0 },
+                  overflowX: 'auto',
+                  borderTop: { xs: 1, md: 0 },
+                  borderColor: { xs: 'divider', md: 'transparent' },
+                }}
+              >
+                {navItems.map((item) => (
+                  <Box
+                    key={item.label}
+                    component={RouterLink}
+                    to={item.to}
+                    aria-current={item.active ? 'page' : undefined}
+                    sx={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flex: { xs: '1 0 auto', md: '0 0 auto' },
+                      minHeight: { xs: 44, md: 36 },
+                      px: { xs: 1.5, sm: 1.75 },
+                      py: 0.5,
+                      borderRadius: `${RADIUS.pill}px`,
+                      fontSize: '0.875rem',
+                      fontWeight: item.active ? 600 : 500,
+                      whiteSpace: 'nowrap',
+                      textDecoration: 'none',
+                      color: item.active ? 'primary.main' : 'text.secondary',
+                      bgcolor: item.active ? 'surface.soft' : 'transparent',
+                      transition: 'color 160ms ease, background-color 160ms ease',
+                      '&:hover': {
+                        color: item.active ? 'primary.main' : 'text.primary',
+                        bgcolor: item.active ? 'surface.soft' : 'surface.hover',
+                      },
+                    }}
+                  >
+                    {item.label}
+                  </Box>
+                ))}
+              </Box>
+            )}
+
             <Box sx={{ flexGrow: 1 }} />
             <SchoolPicker />
-            <ThemeToggle />
-            <Button component={RouterLink} to="/upload" variant="contained" color="secondary" sx={{ whiteSpace: 'nowrap', flexShrink: 0, minHeight: 44 }}>
+            <ThemeMenu />
+            <Button
+              component={RouterLink}
+              to={`/upload${schoolQuery}`}
+              variant="contained"
+              size="small"
+              sx={{
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+                minHeight: { xs: 40, sm: 38 },
+                px: { xs: 1.5, sm: 1.75 },
+                borderRadius: '10px',
+                fontSize: { xs: '0.8rem', sm: '0.84rem' },
+                fontWeight: 600,
+                bgcolor: GMU.green,
+                color: '#ffffff',
+                '&:hover': { bgcolor: GMU.greenDeep },
+              }}
+            >
               Upload
               <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
                 &nbsp;a syllabus
@@ -63,42 +201,65 @@ function Page() {
         {home ? (
           <Outlet />
         ) : (
-          <Wrap sx={{ py: { xs: 4, md: 6 } }}>
-            <Box sx={{ maxWidth: 900, mx: 'auto' }}>
-              <Outlet />
-            </Box>
+          <Wrap sx={{ py: { xs: 3, md: 4 } }}>
+            <Outlet />
           </Wrap>
         )}
       </Box>
 
-      <Box component="footer" sx={{ bgcolor: '#07170e', color: '#c3cec6' }}>
-        <Wrap sx={{ py: { xs: 6, md: 8 } }}>
-          <Stack direction={{ xs: 'column', md: 'row' }} sx={{ gap: 4, justifyContent: 'space-between', alignItems: { md: 'flex-end' } }}>
-            <Box>
-              <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, color: '#ffffff', mb: 2 }}>
-                                <Typography sx={{ fontWeight: 800, fontSize: 19, letterSpacing: '-0.02em' }}>findmysyllabus</Typography>
-              </Stack>
-              <Typography variant="body2" sx={{ maxWidth: '52ch' }}>
-                {updated && (
-                  <Box component="span" title={details || undefined} data-testid="data-last-updated">
-                    Data last updated <time dateTime={status.lastUpdated}>{updated}</time>.{' '}
-                  </Box>
-                )}
-                {visits && (
-                  <>
-                    {visits.live} here now, {visits.total.toLocaleString()} visitors.{' '}
-                  </>
-                )}
-                Not affiliated with any of the schools listed.
-              </Typography>
-            </Box>
-            <Stack direction="row" component="nav" aria-label="Footer" sx={{ gap: 3, flexWrap: 'wrap' }}>
+      <Box
+        component="footer"
+        sx={{
+          bgcolor: 'surface.footerBg',
+          color: 'surface.footerInk',
+          borderTop: 1,
+          borderColor: 'divider',
+        }}
+      >
+        <Wrap sx={{ py: 2 }}>
+          <Stack
+            direction={{ xs: 'column', md: 'row' }}
+            sx={{ gap: { xs: 1.25, md: 3 }, justifyContent: 'space-between', alignItems: { md: 'center' } }}
+          >
+            <Typography variant="body2" sx={{ color: 'inherit' }}>
+              <Box
+                component="strong"
+                sx={{ fontWeight: 700, fontSize: '0.95rem', color: 'primary.main', letterSpacing: '-0.02em', mr: 1.5 }}
+              >
+                findmysyllabus
+              </Box>
+              {updated && (
+                <Box component="span" title={details || undefined} data-testid="data-last-updated">
+                  Data last updated <time dateTime={status.lastUpdated}>{updated}</time>.{' '}
+                </Box>
+              )}
+              {visits && (
+                <>
+                  {visits.live} here now, {visits.total.toLocaleString()} visitors.{' '}
+                </>
+              )}
+              Not affiliated with any of the schools listed.
+            </Typography>
+            <Stack direction="row" component="nav" aria-label="Footer" sx={{ gap: 2.5, flexWrap: 'wrap', flexShrink: 0 }}>
               {[
-                ['/professors', 'Professors'],
+                // Professors tab hidden for now; re-enable by uncommenting
+                // [`/professors${schoolQuery}`, 'Professors'],
                 ['/privacy', 'Privacy'],
                 ['/admin', 'Admin'],
               ].map(([to, label]) => (
-                <Link key={to} component={RouterLink} to={to} sx={{ color: '#ffffff', fontSize: 15, minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>
+                <Link
+                  key={to}
+                  component={RouterLink}
+                  to={to}
+                  sx={{
+                    color: 'primary.main',
+                    fontWeight: 500,
+                    fontSize: '0.875rem',
+                    minHeight: 36,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                  }}
+                >
                   {label}
                 </Link>
               ))}
@@ -110,17 +271,72 @@ function Page() {
   );
 }
 
+const THEME_OPTIONS = [
+  { value: 'light', label: 'Light', Icon: LightModeOutlinedIcon },
+  { value: 'dark', label: 'Dark', Icon: DarkModeOutlinedIcon },
+  { value: 'system', label: 'System', Icon: SettingsBrightnessOutlinedIcon },
+];
 
-// Switches between light and dark; the first visit follows the device's setting.
-function ThemeToggle() {
-  const { mode, systemMode, setMode } = useColorScheme();
-  const current = (mode === 'system' ? systemMode : mode) || 'light';
-  const next = current === 'dark' ? 'light' : 'dark';
+// Theme selector offering Light, Dark, and System (persisted by MUI in localStorage).
+function ThemeMenu() {
+  const { mode, setMode } = useColorScheme();
+  const [anchorEl, setAnchorEl] = useState(null);
+  const open = Boolean(anchorEl);
+  const activeMode = mode || 'system';
+  const ActiveIcon = THEME_OPTIONS.find((opt) => opt.value === activeMode)?.Icon || SettingsBrightnessOutlinedIcon;
+
   return (
-    <Tooltip title={`Switch to ${next} mode`}>
-      <IconButton onClick={() => setMode(next)} color="inherit" aria-label={`Switch to ${next} mode`} sx={{ flexShrink: 0, width: 44, height: 44 }}>
-        {current === 'dark' ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />}
-      </IconButton>
-    </Tooltip>
+    <>
+      <Tooltip title="Theme">
+        <IconButton
+          onClick={(e) => setAnchorEl(e.currentTarget)}
+          color="inherit"
+          aria-label="Theme"
+          aria-haspopup="menu"
+          aria-expanded={open ? 'true' : undefined}
+          aria-controls={open ? 'theme-menu' : undefined}
+          sx={{
+            flexShrink: 0,
+            width: { xs: 44, sm: 40 },
+            height: { xs: 44, sm: 40 },
+            color: 'text.secondary',
+            '&:hover': { color: 'text.primary', bgcolor: 'surface.soft' },
+          }}
+        >
+          <ActiveIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+      <Menu
+        id="theme-menu"
+        anchorEl={anchorEl}
+        open={open}
+        onClose={() => setAnchorEl(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ list: { 'aria-label': 'Theme', dense: true } }}
+      >
+        {THEME_OPTIONS.map(({ value, label, Icon }) => {
+          const selected = activeMode === value;
+          return (
+            <MenuItem
+              key={value}
+              role="menuitemradio"
+              aria-checked={selected}
+              selected={selected}
+              onClick={() => {
+                setMode(value);
+                setAnchorEl(null);
+              }}
+            >
+              <ListItemIcon>
+                <Icon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText>{label}</ListItemText>
+              <CheckIcon fontSize="small" aria-hidden sx={{ ml: 2, opacity: selected ? 1 : 0, color: 'primary.main' }} />
+            </MenuItem>
+          );
+        })}
+      </Menu>
+    </>
   );
 }

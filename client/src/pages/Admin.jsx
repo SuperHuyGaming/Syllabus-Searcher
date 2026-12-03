@@ -26,6 +26,7 @@ import { supabase } from '../supabase';
 import { groupByTerm, recentTerms, termLabel } from '../lib/terms';
 import { DEFAULT_SCHOOL, displayCourse, schoolOf } from '../lib/courses';
 import { useSchool } from '../components/School';
+import { countLabel, pluralize } from '../lib/plural';
 import { likelySpellings } from '../lib/professors';
 import { fileCheckMessage, virusScanMessage } from '../lib/filecheck';
 import { aiCheckMessage } from '../lib/aicheck';
@@ -134,7 +135,10 @@ function Dashboard({ token, email }) {
 
   return (
     <>
-      <Stack direction="row" sx={{ alignItems: 'center', mb: 1 }}>
+      <Stack
+        direction="row"
+        sx={{ alignItems: 'center', mb: 1.5 }}
+      >
         <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
           Admin
         </Typography>
@@ -143,7 +147,7 @@ function Dashboard({ token, email }) {
         </Typography>
         <Button onClick={() => supabase.auth.signOut()}>Sign out</Button>
       </Stack>
-      <Tabs value={tab} onChange={(_, next) => setTab(next)} sx={{ mb: 3 }}>
+      <Tabs value={tab} onChange={(_, next) => setTab(next)} variant="scrollable" scrollButtons="auto" sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}>
         <Tab value="pending" label={count ? `Pending uploads (${count})` : 'Pending uploads'} />
         <Tab value="published" label="Published syllabi" />
         <Tab value="professors" label="Professors" />
@@ -466,7 +470,8 @@ function AiCheck({ ai, running, error, onRun }) {
 
 // Pick a course, then fix or remove any syllabus listed under it (scraped or uploaded).
 function Published({ token }) {
-  const { school } = useSchool();
+  const { school: picked } = useSchool();
+  const school = picked || { key: DEFAULT_SCHOOL, name: 'George Mason University', short: 'GMU' };
   const [course, setCourse] = useState('');
   const { known } = useCourseLookup(course, school.key);
   const { data, isFetching, error } = useQuery({
@@ -590,7 +595,8 @@ function Professors({ token }) {
   const [preview, setPreview] = useState(null);
   const [merged, setMerged] = useState(null);
   // Names are per school: the header's school picks whose professors are listed and merged.
-  const { school } = useSchool();
+  const { school: picked } = useSchool();
+  const school = picked || { key: DEFAULT_SCHOOL, name: 'George Mason University', short: 'GMU' };
   const { data, error } = useQuery({
     queryKey: ['admin-professors', school.key],
     queryFn: () => api.adminProfessors(token, school.key),
@@ -625,7 +631,7 @@ function Professors({ token }) {
   });
   const describe = (name) => {
     const p = byName.get(name);
-    return p ? `${p.count} ${p.count === 1 ? 'syllabus' : 'syllabi'} · ${p.courses.join(', ')}` : 'New spelling';
+    return p ? `${countLabel(p.count, 'syllabus', 'syllabi')} · ${p.courses.join(', ')}` : 'New spelling';
   };
   const failure = error || check.error || merge.error;
 
@@ -694,13 +700,13 @@ function Professors({ token }) {
       {merged && (
         <Alert severity="success" sx={{ mt: 2 }}>
           Merged &quot;{merged.from}&quot; into &quot;{merged.into}&quot; on {merged.count}{' '}
-          {merged.count === 1 ? 'syllabus' : 'syllabi'}.
+          {pluralize(merged.count, 'syllabus', 'syllabi')}.
         </Alert>
       )}
       {preview ? (
         <Paper variant="outlined" sx={{ mt: 2, p: 2 }}>
           <Typography sx={{ fontWeight: 500, mb: 1 }}>
-            {preview.length} {preview.length === 1 ? 'syllabus' : 'syllabi'} will change:
+            {countLabel(preview.length, 'syllabus', 'syllabi')} will change:
           </Typography>
           <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 3 }}>
             {preview.map((c) => (

@@ -1,7 +1,7 @@
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import Search from './Search';
 import { SchoolProvider } from '../components/School';
@@ -19,13 +19,16 @@ vi.mock('../api', () => ({
   syllabusUrl: (id) => `/api/syllabi/${id}`,
 }));
 
-function renderSearch(query = 'AI') {
+function renderSearch(query = 'AI', entry = `/search?school=gmu&q=${encodeURIComponent(query)}`) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/search?q=${encodeURIComponent(query)}`]}>
+      <MemoryRouter initialEntries={[entry]}>
         <SchoolProvider>
-          <Search />
+          <Routes>
+            <Route path="/search" element={<Search />} />
+            <Route path="/" element={<div>Landing stub</div>} />
+          </Routes>
         </SchoolProvider>
       </MemoryRouter>
     </QueryClientProvider>
@@ -77,5 +80,10 @@ describe('Search page special-topics formatting', () => {
       await screen.findByText('CS 399 · Fall 2026 · AI, Technology & Society · Section 001 · Ada Lovelace')
     ).toBeInTheDocument();
     expect(screen.getByText('CS 580 · Fall 2025 · Section 002 · Grace Hopper')).toBeInTheDocument();
+  });
+
+  test('redirects to landing when no school is chosen', () => {
+    renderSearch('AI', '/search?q=AI');
+    expect(screen.getByText('Landing stub')).toBeInTheDocument();
   });
 });

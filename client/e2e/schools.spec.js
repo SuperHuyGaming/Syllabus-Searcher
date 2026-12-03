@@ -9,19 +9,23 @@ const UNC = 'University of North Carolina at Chapel Hill';
 test('the home page search picks a school and lists that school', async ({ page }) => {
   await mockApi(page);
   await page.goto('/');
-  // Home picks the school in its search box, so the header has no picker there.
-  await expect(schoolPicker(page)).toHaveCount(0);
+  // When no school is chosen, the header school picker shows a neutral "Choose school" state.
+  await expect(schoolPicker(page)).toHaveText('Choose school');
 
   await page.getByLabel('Your school').fill('chapel hill');
   await page.getByRole('option', { name: new RegExp(UNC) }).click();
 
   await expect(page).toHaveURL(/\/\?school=unc$/);
   await expect(page.getByRole('heading', { name: `Find a syllabus at ${UNC}` })).toBeVisible();
+  // Nothing but the search until a subject is picked.
+  await expect(page.getByText(/At a glance/)).toHaveCount(0);
+  await box(page, 'UNC').fill('computer');
+  await page.getByRole('option', { name: /^Computer Science/ }).click();
   await expect(page.getByText('UNC syllabi come from students')).toBeVisible();
-  // UNC has no syllabi yet, so the list starts on its computer science department.
-  await expect(page.getByRole('heading', { name: /All Computer Science courses/ })).toContainText('0 of 1 have syllabi');
+  const catalog = page.getByRole('region', { name: /All Computer Science courses/ });
+  await expect(catalog).toContainText('0 of 1 have syllabi');
 
-  await page.getByRole('link', { name: /COMP 110/ }).click();
+  await catalog.getByRole('link', { name: /COMP 110/ }).click();
   await expect(page).toHaveURL(/\/courses\/unc:COMP110$/);
   await expect(page.getByRole('heading', { name: 'UNC COMP 110' })).toBeVisible();
   await expect(page.getByText('No syllabi for COMP 110 yet.')).toBeVisible();
@@ -48,7 +52,9 @@ test('a shared link opens the school and department it names, and the school sti
   await expect(page.getByRole('heading', { name: /All Aerospace Studies courses/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: `Find a syllabus at ${UNC}` })).toBeVisible();
 
-  await page.getByRole('contentinfo').getByRole('link', { name: 'Professors' }).click();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Professors' })).toHaveCount(0);
+  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Professors' })).toHaveCount(0);
+  await page.goto('/professors?school=unc');
   await expect(page.getByText('Every UNC professor with a syllabus on file')).toBeVisible();
   await expect(schoolPicker(page)).toHaveText('UNC');
   await page.reload();
@@ -84,7 +90,7 @@ test("an upload from another school's course page is sent for that school", asyn
   expect(sent.get('school')).toBe('unc');
 });
 
-test('the school in the heading changes it, and GMU addresses stay as they were', async ({ page }) => {
+test('the school in the heading changes it, and the subject panel hides while choosing', async ({ page }) => {
   await mockApi(page);
   await page.goto('/?school=unc');
   await page.getByRole('button', { name: UNC }).click();
@@ -96,11 +102,19 @@ test('the school in the heading changes it, and GMU addresses stay as they were'
   await page.getByRole('button', { name: 'I want a different school' }).click();
   await page.getByLabel('Your school').fill('gmu');
   await page.getByRole('option', { name: /George Mason/ }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole('heading', { name: /All Computer Science courses/ })).toContainText('2 of 3 have syllabi');
+  await expect(page).toHaveURL(/\/\?school=gmu$/);
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
+
+  // With a subject open, switching school puts the panel away; coming back restores it.
+  await page.goto('/?school=gmu&dept=CS');
+  await expect(page.getByRole('heading', { name: 'At a glance: Computer Science' })).toBeVisible();
+  await page.getByRole('button', { name: 'I want a different school' }).click();
+  await expect(page.getByText(/At a glance/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to George Mason University' }).click();
+  await expect(page.getByRole('heading', { name: 'At a glance: Computer Science' })).toBeVisible();
 });
 
-test('the header fits the longest school name without clipping it, and a made-up school falls back to GMU', async ({ page }) => {
+test('the header fits the longest school name without clipping it, and a made-up school sends to landing without defaulting to GMU', async ({ page }) => {
   await mockApi(page);
   await page.goto('/professors?school=gatech');
   const picker = schoolPicker(page);
@@ -112,7 +126,8 @@ test('the header fits the longest school name without clipping it, and a made-up
   expect(overflow).toBeLessThanOrEqual(0);
 
   await page.goto('/professors?school=nope');
-  await expect(picker).toHaveText('GMU');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(picker).toHaveText('Choose school');
 });
 
 test('the home page search fits a phone screen', async ({ page }) => {

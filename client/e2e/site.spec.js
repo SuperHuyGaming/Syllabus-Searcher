@@ -9,7 +9,9 @@ const box = (page, school = 'GMU') => page.getByLabel(`Subject, course or profes
 
 test('a first visit asks for the school, then searches courses there', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Enter your school to find a syllabus' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeVisible();
+  await expect(page.getByText('At a glance', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: /All .* courses/ })).toHaveCount(0);
 
   await page.getByLabel('Your school').fill('mason');
   await expect(page.getByRole('option')).toHaveText([/George Mason University.*Fairfax, VA/]);
@@ -24,8 +26,10 @@ test('a first visit asks for the school, then searches courses there', async ({ 
   await expect(page.getByRole('heading', { name: 'CS 310' })).toBeVisible();
 
   // The school is remembered, so the next visit starts on the subject search.
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
+  // The logo always goes back to the landing, where you pick a school (like Rate My Professors).
+  await page.getByRole('link', { name: 'findmysyllabus home' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeVisible();
 });
 
 test('search matches course titles too', async ({ page }) => {
@@ -40,9 +44,11 @@ test('search finds courses in other departments', async ({ page }) => {
   await expect(page.getByRole('option')).toHaveText([/MATH 113.*no syllabi yet/]);
 });
 
-test('home lists CS by default and switches subject from the search box', async ({ page }) => {
+test('a school page shows only the search until a subject is picked', async ({ page }) => {
   await page.goto('/?school=gmu');
-  await expect(page.getByRole('heading', { name: /All Computer Science courses/ })).toContainText('2 of 3 have syllabi');
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
+  await expect(page.getByText(/At a glance/)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: /All .* courses/ })).toHaveCount(0);
 
   // Clicking the empty box lists subjects, the ones with syllabi first.
   await box(page).click();
@@ -50,9 +56,11 @@ test('home lists CS by default and switches subject from the search box', async 
   await box(page).fill('math');
   await page.getByRole('option', { name: /^Mathematics/ }).click();
 
-  await expect(page).toHaveURL(/\/\?dept=MATH$/);
-  await expect(page.getByRole('heading', { name: /All Mathematics courses/ })).toContainText('0 of 1 have syllabi');
-  await page.getByRole('link', { name: /MATH 113/ }).click();
+  await expect(page).toHaveURL(/\/\?school=gmu&dept=MATH$/);
+  await expect(page.getByRole('heading', { name: 'At a glance: Mathematics' })).toBeVisible();
+  const mathCatalog = page.getByRole('region', { name: /All Mathematics courses/ });
+  await expect(mathCatalog).toContainText('0 of 1 have syllabi');
+  await mathCatalog.getByRole('link', { name: /MATH 113/ }).click();
   await expect(page).toHaveURL(/\/courses\/MATH113$/);
 });
 
@@ -66,7 +74,7 @@ test('the search box finds professors by name', async ({ page }) => {
 
 test('pressing / focuses the home search box and accepts compact or hyphenated course codes', async ({ page }) => {
   await page.goto('/?school=gmu');
-  await page.getByRole('heading', { name: /All Computer Science courses/ }).click();
+  await page.getByText(/See who taught a course each term/).click();
   await expect(box(page)).not.toBeFocused();
   await page.keyboard.press('/');
   await expect(box(page)).toBeFocused();
@@ -107,7 +115,10 @@ test('a syllabus summary opens under its card', async ({ page }) => {
   const summary = page.getByTestId('syllabus-summary');
   await expect(summary).toContainText('Lists, trees and hash tables');
   await expect(summary.getByText('Binary search trees')).toBeVisible();
-  await expect(summary.getByRole('cell', { name: '40%' })).toBeVisible();
+  await expect(summary.getByTestId('grading-mix')).toContainText('Projects');
+  await expect(summary.getByTestId('grading-mix')).toContainText('40%');
+  await expect(summary.getByTestId('grading-mix')).toContainText('Not listed');
+  await expect(summary.getByTestId('grading-mix')).toContainText('60%');
   await expect(summary).toContainText('AI tools: Not allowed on projects.');
   await expect(summary).toContainText('AI summary by Gemini, Nov 2, 2026');
 
@@ -162,14 +173,14 @@ test('professor name on a course links to their page', async ({ page }) => {
 });
 
 test('search professors by name', async ({ page }) => {
-  await page.goto('/professors');
+  await page.goto('/professors?school=gmu');
   await page.getByRole('combobox', { name: 'Search by first or last name' }).fill('mas');
   await expect(page.getByRole('link', { name: /Masri, W/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /Russell, K/ })).toHaveCount(0);
 });
 
 test('find a professor by first name and open them from the suggestions', async ({ page }) => {
-  await page.goto('/professors');
+  await page.goto('/professors?school=gmu');
   const search = page.getByRole('combobox', { name: 'Search by first or last name' });
   await search.fill('david');
   const option = page.getByRole('option', { name: /Gonzalez Samudio, David/ });
@@ -181,7 +192,7 @@ test('find a professor by first name and open them from the suggestions', async 
 });
 
 test('search by second surname and pick with the keyboard', async ({ page }) => {
-  await page.goto('/professors');
+  await page.goto('/professors?school=gmu');
   const search = page.getByRole('combobox', { name: 'Search by first or last name' });
   await search.fill('samudio');
   await search.press('ArrowDown');
@@ -214,13 +225,14 @@ test('course page shows credits and prerequisites', async ({ page }) => {
   await expect(page.getByText('CS 211 (C) and MATH 113 (C)')).toBeVisible();
 });
 
-test('home lists every course and can hide ones without syllabi', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByText('2 of 3 have syllabi')).toBeVisible();
-  await expect(page.getByRole('link', { name: /CS 105/ })).toContainText('No syllabi yet');
+test('a subject lists every course and can hide ones without syllabi', async ({ page }) => {
+  await page.goto('/?school=gmu&dept=CS');
+  const catalog = page.getByRole('region', { name: /All Computer Science courses/ });
+  await expect(catalog.getByText('2 of 3 have syllabi')).toBeVisible();
+  await expect(catalog.getByRole('link', { name: /CS 105/ })).toContainText('No syllabi yet');
   await page.getByLabel('Only with syllabi').check();
-  await expect(page.getByRole('link', { name: /CS 105/ })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /CS 310/ })).toBeVisible();
+  await expect(catalog.getByRole('link', { name: /CS 105/ })).toHaveCount(0);
+  await expect(catalog.getByRole('link', { name: /CS 310/ })).toBeVisible();
 });
 
 test('unknown pages show not found', async ({ page }) => {
@@ -229,7 +241,7 @@ test('unknown pages show not found', async ({ page }) => {
 });
 
 test('no horizontal scrolling', async ({ page }) => {
-  for (const path of ['/', '/courses/CS310', '/professors', '/upload']) {
+  for (const path of ['/', '/?school=gmu', '/courses/CS310', '/professors?school=gmu', '/upload?school=gmu']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -240,6 +252,56 @@ test('no horizontal scrolling', async ({ page }) => {
 test('the footer says when the data was last updated, and home links to uploads', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('contentinfo')).toContainText('Data last updated Nov 1, 2026.');
+  await page.goto('/?school=gmu&dept=CS');
   await page.getByRole('link', { name: "Upload one that's missing" }).click();
   await expect(page).toHaveURL(/\/upload$/);
+  await page.goto('/?school=gmu&dept=CS');
+  await page.getByRole('link', { name: "Upload a syllabus that's missing" }).click();
+  await expect(page).toHaveURL(/\/upload$/);
+});
+
+test('landing page Browse George Mason University link selects GMU', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByLabel('Your school')).toBeVisible();
+  const preview = page.getByTestId('landing-course-preview');
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveAttribute('aria-hidden', 'true');
+  await expect(preview).toContainText('CS 310');
+  await expect(preview.getByTestId('grading-mix')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Browse George Mason University' }).click();
+  await expect(page).toHaveURL(/\/\?school=gmu$/);
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
+  await expect(page.getByText(/At a glance/)).toHaveCount(0);
+  await expect(page.getByText('Try:')).toHaveCount(0);
+
+  // Picking a subject brings in its panel and list; Change subject puts them away again.
+  await box(page).fill('computer');
+  await page.getByRole('option', { name: /^Computer Science/ }).click();
+  await expect(page.getByRole('heading', { name: 'At a glance: Computer Science' })).toBeVisible();
+  await expect(page.getByRole('region', { name: /All Computer Science courses/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Change subject' }).click();
+  await expect(page.getByText(/At a glance/)).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+});
+
+test('theme menu persists Dark across reload and System follows OS preference', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Theme' }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'System' })).toHaveAttribute('aria-checked', 'true');
+
+  await page.getByRole('menuitemradio', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+
+  await page.getByRole('button', { name: 'Theme' }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('menuitemradio', { name: 'System' }).click();
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
 });

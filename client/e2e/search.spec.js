@@ -5,26 +5,34 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page);
 });
 
-test('search inside syllabi from the home page', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Search inside syllabi' }).click();
+test('home no longer links to /search, while the /search route still works directly', async ({ page }) => {
+  await page.goto('/?school=gmu');
+  await expect(page.getByRole('link', { name: 'Search inside syllabi' })).toHaveCount(0);
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Search' })).toHaveCount(0);
 
+  await page.goto('/search?school=gmu');
   await page.getByLabel('Search syllabus text').fill('python');
   await page.getByRole('button', { name: 'Search' }).click();
 
   await expect(page).toHaveURL(/\/search\?q=python$/);
-  await expect(page.getByText('1 syllabi mention python')).toBeVisible();
+  await expect(page.getByText('1 syllabus mentions python')).toBeVisible();
   await expect(page.locator('mark')).toHaveText('Python');
   await expect(page.getByRole('link', { name: 'View syllabus' })).toHaveAttribute('href', `/api/syllabi/${FILE_A}`);
 });
 
 test('search results link to the course', async ({ page }) => {
-  await page.goto('/search?q=python');
+  await page.goto('/search?school=gmu&q=python');
   await page.getByRole('link', { name: 'CS 310' }).click();
   await expect(page.getByRole('heading', { name: 'CS 310' })).toBeVisible();
 });
 
 test('says when nothing matches', async ({ page }) => {
-  await page.goto('/search?q=cobol');
+  await page.goto('/search?school=gmu&q=cobol');
   await expect(page.getByText('No syllabi mention cobol')).toBeVisible();
+});
+
+test('visiting /search without a school sends the user to landing', async ({ page }) => {
+  await page.goto('/search?q=python');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeVisible();
 });
