@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useSearchParams, Link as RouterLink } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -25,8 +25,9 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import { api } from '../api';
 import HomeSearch from '../components/HomeSearch';
+import LandingHero from '../components/LandingHero';
 import Wrap from '../components/Wrap';
-import { GMU, MONO, SERIF, eyebrowSx } from '../theme';
+import { MONO, RADIUS, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 import { useSchool } from '../components/School';
 import { DEFAULT_SCHOOL, coursePath } from '../lib/courses';
 import { pickDepartment, sortDepartments } from '../lib/departments';
@@ -37,22 +38,30 @@ const FIRST_PAGE = 24;
 
 export default function Home() {
   const [params, setParams] = useSearchParams();
-  const { school } = useSchool();
+  const { school, chosen } = useSchool();
+  // Plain "/" is always the landing that asks for the school (the logo goes there);
+  // a school's page is "/?school=gmu", and "/?dept=CS" still means GMU's CS for old links.
+  const onLanding = !params.get('school') && !params.get('dept');
+  const ready = Boolean(chosen && school) && !onLanding;
   const { data: deptData } = useQuery({
-    queryKey: ['departments', school.key],
+    queryKey: ['departments', school?.key],
     queryFn: () => api.departments(school.key),
+    enabled: ready,
   });
   const departments = useMemo(() => sortDepartments(deptData?.departments || []), [deptData]);
-  const dept = pickDepartment(departments, school.key, params.get('dept'));
+  const dept = pickDepartment(departments, school?.key, params.get('dept'));
   const { data, isPending, error } = useQuery({
     queryKey: ['courses', dept],
     queryFn: () => api.courses(dept),
-    enabled: Boolean(dept),
+    enabled: ready && Boolean(dept) && Boolean(params.get('dept')),
   });
   const courses = useMemo(() => data?.courses || [], [data]);
   const [onlyWithSyllabi, setOnlyWithSyllabi] = useState(false);
   const [filterText, setFilterText] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [focusTrigger, setFocusTrigger] = useState(0);
+  const [searchMode, setSearchMode] = useState('subject');
+  const searchInputRef = useRef(null);
 
   const normalizedFilter = filterText.trim().toLowerCase();
   const compactFilter = normalizedFilter.replace(/\s+/g, '');
@@ -83,55 +92,62 @@ export default function Home() {
     name: data?.name || '',
     withSyllabi,
   };
-  const gmu = school.key === DEFAULT_SCHOOL;
+  const gmu = school?.key === DEFAULT_SCHOOL;
   const deptParam = params.get('dept');
   const canonicalParams = new URLSearchParams({
-    ...(!gmu && { school: school.key }),
-    ...(deptParam && !(gmu && current.display === 'CS') && { dept: current.display || deptParam }),
+    ...(ready && { school: school.key }),
+    ...(deptParam && { dept: current.display || deptParam }),
   });
   const canonical = canonicalParams.size ? `/?${canonicalParams}` : '/';
   usePageMeta({
-    title:
-      deptParam && current.name
+    title: !ready
+      ? `${SITE_NAME} · Find a syllabus at your school`
+      : deptParam && current.name
         ? `${current.display} (${current.name}) syllabi · ${school.name}`
         : gmu
           ? `${SITE_NAME} · Past GMU Course Syllabi`
           : `${school.name} Syllabi · ${SITE_NAME}`,
-    description:
-      deptParam && current.name
+    description: !ready
+      ? 'Find past university course syllabi by course, department, term, and professor.'
+      : deptParam && current.name
         ? `Browse ${current.name} (${current.display}) courses and past syllabi at ${school.name}.`
-        : `Find past ${school.name} course syllabi by course, department, term, and professor, or search inside syllabi.`,
-    canonical,
+        : `Find past ${school.name} course syllabi by course, department, term, and professor.`,
+    canonical: ready ? canonical : '/',
   });
+
+  if (!ready) {
+    return <LandingHero />;
+  }
 
   // The address keeps the school and a department other than the default, so links can be shared.
   const pick = (d) => {
     setFilterText('');
     setShowAll(false);
-    setParams({ ...(!gmu && { school: school.key }), ...(!(gmu && d.code === 'CS') && { dept: d.display }) });
+    setParams({ school: school.key, dept: d.display });
+  };
+
+  // The panel and the course list belong to a picked subject: they show once one is picked,
+  // and step aside while the visitor is choosing a different school (Rate My Professors style).
+  const showSubject = Boolean(deptParam) && searchMode === 'subject';
+  const changeSubject = () => {
+    setParams({ school: school.key });
+    setFocusTrigger((n) => n + 1);
   };
 
   const schoolQuery = !gmu ? `?school=${school.key}` : '';
-  const searchBase = (q) => `/search?${new URLSearchParams({ ...(gmu ? {} : { school: school.key }), q })}`;
-  const featuredCourse = gmu ? { code: 'CS310', display: 'CS 310' } : syllabiCourses[0] || courses[0];
-  const quickPicks = [
-    ...(featuredCourse ? [{ label: featuredCourse.display, to: coursePath(featuredCourse.code), mono: true }] : []),
-    { label: 'Python', to: searchBase('Python') },
-    { label: 'Java', to: searchBase('Java') },
-    { label: 'Attendance policy', to: searchBase('attendance policy') },
-  ];
 
   return (
     <>
       <Wrap component="section" aria-label="Find a syllabus" sx={{ pt: { xs: 2.5, md: 3.5 }, pb: { xs: 3, md: 4 } }}>
-        <Box sx={{ borderTop: '3px solid', borderColor: 'text.primary', pt: 2 }}>
+        <Box>
           <Grid container columnSpacing={{ xs: 3, md: 4 }} rowSpacing={3} sx={{ alignItems: 'stretch' }}>
-            <Grid size={{ xs: 12, md: 7 }} sx={{ display: 'flex', flexDirection: 'column' }}>
-              <Typography sx={{ ...eyebrowSx, mb: 1.25, minHeight: '1.5em', color: 'text.primary' }}>
+            <Grid size={{ xs: 12, md: showSubject ? 7 : 9 }} sx={{ display: 'flex', flexDirection: 'column' }}>
+              <Typography sx={{ ...eyebrowSx, mb: 1, minHeight: '1.5em', color: 'text.primary' }}>
                 {school.name}
-                {current.name ? ` · ${current.name}` : ''}
+                {showSubject && current.name ? ` · ${current.name}` : ''}
               </Typography>
-              <HomeSearch departments={departments} onSubject={pick} quickPicks={quickPicks}>
+              <Box aria-hidden sx={eyebrowAccentSx} />
+              <HomeSearch departments={departments} onSubject={pick} onModeChange={setSearchMode} inputRef={searchInputRef} focusTrigger={focusTrigger}>
                 <Typography
                   sx={{
                     fontSize: { xs: '1.02rem', md: '1.1rem' },
@@ -148,30 +164,35 @@ export default function Home() {
               </HomeSearch>
             </Grid>
 
+            {showSubject && (
             <Grid size={{ xs: 12, md: 5 }} sx={{ display: 'flex' }}>
               <Paper
                 variant="outlined"
                 sx={{
                   width: '100%',
                   p: { xs: 2.5, sm: 3 },
-                  borderTop: `4px solid ${GMU.gold}`,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 2,
                 }}
               >
-                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="overline" color="text.secondary" sx={{ display: 'block' }}>
-                      At a glance
+                <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0, flexWrap: 'wrap' }}>
+                    <Typography variant="h6" component="h2">
+                      At a glance: {current.name || 'Department'}
                     </Typography>
-                    <Typography variant="h6" component="h2" noWrap>
-                      {current.name || 'Department overview'}
-                    </Typography>
-                  </Box>
-                  {(current.display || dept) && (
-                    <Chip size="small" variant="outlined" label={current.display || dept} sx={{ fontFamily: MONO }} />
-                  )}
+                    {(current.display || dept) && (
+                      <Chip size="small" variant="outlined" label={current.display || dept} sx={{ fontFamily: MONO }} />
+                    )}
+                  </Stack>
+                  <Button
+                    size="small"
+                    variant="text"
+                    onClick={changeSubject}
+                    sx={{ px: 0.75, ml: { xs: -0.75, sm: 0 }, py: 0.25, minHeight: { xs: 36, sm: 30 }, minWidth: 'auto', fontWeight: 500, flexShrink: 0 }}
+                  >
+                    Change subject
+                  </Button>
                 </Stack>
 
                 {isPending ? (
@@ -183,19 +204,37 @@ export default function Home() {
                 ) : (
                   <>
                     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.5 }}>
-                      <Box sx={{ p: 1.25, border: 1, borderColor: 'divider', borderRadius: '2px', bgcolor: 'background.default' }}>
+                      <Box
+                        sx={(t) => ({
+                          p: 1.25,
+                          border: 1,
+                          borderColor: 'surface.cardBorder',
+                          borderRadius: `${RADIUS.sm}px`,
+                          bgcolor: 'surface.subtle',
+                          ...t.applyStyles('dark', { bgcolor: 'background.default' }),
+                        })}
+                      >
                         <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                           Courses in catalog
                         </Typography>
-                        <Typography sx={{ fontFamily: SERIF, fontSize: '1.35rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                        <Typography sx={{ fontSize: '1.35rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                           {courses.length}
                         </Typography>
                       </Box>
-                      <Box sx={{ p: 1.25, border: 1, borderColor: 'divider', borderRadius: '2px', bgcolor: 'background.default' }}>
+                      <Box
+                        sx={(t) => ({
+                          p: 1.25,
+                          border: 1,
+                          borderColor: 'surface.cardBorder',
+                          borderRadius: `${RADIUS.sm}px`,
+                          bgcolor: 'surface.subtle',
+                          ...t.applyStyles('dark', { bgcolor: 'background.default' }),
+                        })}
+                      >
                         <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                           With syllabi
                         </Typography>
-                        <Typography sx={{ fontFamily: SERIF, fontSize: '1.35rem', fontWeight: 600, color: 'primary.main', fontVariantNumeric: 'tabular-nums' }}>
+                        <Typography sx={{ fontSize: '1.35rem', fontWeight: 600, color: 'primary.main', fontVariantNumeric: 'tabular-nums' }}>
                           {withSyllabi}
                         </Typography>
                       </Box>
@@ -213,7 +252,7 @@ export default function Home() {
                       <LinearProgress variant="determinate" value={coveragePct} aria-label="Syllabus coverage" />
                     </Box>
 
-                    <Box sx={{ flexGrow: 1 }}>
+                    <Box>
                       {syllabiCourses.length > 0 ? (
                         <>
                           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
@@ -253,28 +292,21 @@ export default function Home() {
                   </>
                 )}
 
-                <Box sx={{ mt: 'auto', pt: 2, borderTop: 1, borderColor: 'divider' }}>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
-                    Search across languages, textbooks, tools, and policies in every {school.short} syllabus.
-                  </Typography>
-                  <Button
-                    component={RouterLink}
-                    to={`/search${schoolQuery}`}
-                    variant="contained"
-                    startIcon={<SearchIcon />}
-                    fullWidth
-                  >
-                    Search inside syllabi
-                  </Button>
+                <Box sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
+                  <Link component={RouterLink} to={`/upload${schoolQuery}`} variant="body2" sx={{ fontWeight: 500 }}>
+                    Upload a syllabus that&apos;s missing
+                  </Link>
                 </Box>
               </Paper>
             </Grid>
+            )}
           </Grid>
         </Box>
       </Wrap>
 
+      {showSubject && (
       <Wrap component="section" aria-labelledby="courses-heading" sx={{ pb: { xs: 4, md: 6 } }}>
-        <Box sx={{ borderTop: '3px solid', borderColor: 'text.primary', pt: 2.5 }}>
+        <Box sx={{ pt: 1 }}>
           <Typography variant="overline" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
             {school.short} catalog · {current.display || dept || 'Department'}
           </Typography>
@@ -290,7 +322,7 @@ export default function Home() {
             </Link>
           </Typography>
 
-          <Paper variant="outlined" sx={{ px: 2, py: 1.25, mb: 2.5 }}>
+          <Paper variant="outlined" sx={{ px: 2, py: 1.5, mb: 2.5 }}>
             <Toolbar
               disableGutters
               sx={{
@@ -350,7 +382,7 @@ export default function Home() {
                   <Card
                     sx={{
                       height: '100%',
-                      borderLeft: course.hasSyllabi ? `3px solid ${GMU.gold}` : undefined,
+                      bgcolor: course.hasSyllabi ? 'surface.cardTint' : undefined,
                     }}
                   >
                     <CardActionArea
@@ -362,7 +394,7 @@ export default function Home() {
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'flex-start',
-                        justifyContent: 'space-between',
+                        justifyContent: 'flex-start',
                         gap: 1.5,
                       }}
                     >
@@ -370,17 +402,20 @@ export default function Home() {
                         direction="row"
                         sx={{ width: '100%', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}
                       >
-                        <Typography
-                          sx={{
-                            fontFamily: MONO,
-                            fontWeight: 600,
-                            fontSize: '0.95rem',
-                            color: course.hasSyllabi ? 'primary.main' : 'text.secondary',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {course.display}
-                        </Typography>
+                        <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                          {course.hasSyllabi && <Box aria-hidden sx={goldDotSx} />}
+                          <Typography
+                            sx={{
+                              fontFamily: MONO,
+                              fontWeight: 600,
+                              fontSize: '0.95rem',
+                              color: course.hasSyllabi ? 'primary.main' : 'text.secondary',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {course.display}
+                          </Typography>
+                        </Stack>
                         <Chip
                           size="small"
                           variant={course.hasSyllabi ? 'filled' : 'outlined'}
@@ -393,17 +428,16 @@ export default function Home() {
                           }
                           sx={
                             course.hasSyllabi
-                              ? { bgcolor: 'surface.soft', color: 'primary.main' }
+                              ? { bgcolor: 'surface.goldSoft', color: 'surface.goldInk' }
                               : { color: 'text.secondary' }
                           }
                         />
                       </Stack>
                       <Typography
                         sx={{
-                          fontFamily: SERIF,
                           fontWeight: 600,
-                          fontSize: '1.08rem',
-                          lineHeight: 1.3,
+                          fontSize: '1.05rem',
+                          lineHeight: 1.35,
                         }}
                       >
                         {course.title}
@@ -441,6 +475,7 @@ export default function Home() {
           )}
         </Box>
       </Wrap>
+      )}
     </>
   );
 }

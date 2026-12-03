@@ -1,5 +1,6 @@
 import { Box, Chip, Stack, Typography } from '@mui/material';
 import { POLICIES, summaryCredit } from '../lib/summary';
+import { RADIUS } from '../theme';
 import GradingMix, { isGradingRedundant } from './GradingMix';
 import ShortText from './ShortText';
 
@@ -25,8 +26,8 @@ export default function SyllabusSummary({ record, hideOverview = false }) {
                 mt: 1,
                 overflowX: 'auto',
                 border: 1,
-                borderColor: 'divider',
-                borderRadius: '2px',
+                borderColor: 'surface.cardBorder',
+                borderRadius: `${RADIUS.sm}px`,
                 bgcolor: 'background.paper',
               }}
             >

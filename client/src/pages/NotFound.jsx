@@ -1,7 +1,7 @@
 import { Link as RouterLink } from 'react-router-dom';
 import { Button, Paper, Stack, Typography } from '@mui/material';
 import { SITE_NAME, usePageMeta } from '../lib/seo';
-import { GMU, eyebrowSx } from '../theme';
+import { eyebrowSx } from '../theme';
 
 export default function NotFound() {
   usePageMeta({
@@ -11,7 +11,7 @@ export default function NotFound() {
   return (
     <Paper
       variant="outlined"
-      sx={{ maxWidth: 520, mx: 'auto', p: { xs: 3, sm: 5 }, textAlign: 'center', borderTop: `4px solid ${GMU.gold}` }}
+      sx={{ maxWidth: 520, mx: 'auto', p: { xs: 3, sm: 5 }, textAlign: 'center' }}
     >
       <Stack spacing={2} sx={{ alignItems: 'center' }}>
         <Typography sx={eyebrowSx}>404 · missing page</Typography>

@@ -10,9 +10,7 @@ import {
   Chip,
   Collapse,
   Divider,
-  IconButton,
   Link,
-  Menu,
   MenuItem,
   Paper,
   Skeleton,
@@ -23,25 +21,22 @@ import {
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SummarizeIcon from '@mui/icons-material/Summarize';
 import { api } from '../api';
-import SyllabusButtons from '../components/SyllabusButtons';
+import OfferingRow from '../components/OfferingRow';
 import SyllabusSummary from '../components/SyllabusSummary';
 import ShortText from '../components/ShortText';
-import { hasRollup, hasSummary } from '../lib/summary';
+import { hasRollup } from '../lib/summary';
 import { groupByTerm, instructorsOf } from '../lib/terms';
-import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, formatOfferingLabel, schoolOf, withoutSchool } from '../lib/courses';
+import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, schoolOf, withoutSchool } from '../lib/courses';
 import { useSchool } from '../components/School';
-import { professorPath, professorSlug } from '../lib/professors';
-import { catalogCourseUrl, rateMyProfessorsUrl, removalRequestUrl } from '../lib/links';
+import { catalogCourseUrl } from '../lib/links';
 import { countLabel } from '../lib/plural';
 import { courseJsonLd, courseMeta, usePageMeta } from '../lib/seo';
-import { GMU, MONO, SERIF, eyebrowSx } from '../theme';
+import { eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
 const ALL = 'all';
-const PLACEHOLDER = /^(staff|all|all instructors|all professors|tba)$/i;
 
 export default function Course() {
   const { code } = useParams();
@@ -81,16 +76,17 @@ export default function Course() {
 
   return (
     <>
-      <Button component={RouterLink} to={deptPath(deptOf(course.code))} startIcon={<ArrowBackIcon />} sx={{ mb: 2 }}>
+      <Button component={RouterLink} to={deptPath(deptOf(course.code))} startIcon={<ArrowBackIcon />} sx={{ mb: 2, ml: -1 }}>
         All {withoutSchool(deptOf(course.code))} courses
       </Button>
 
-      <Box sx={{ borderTop: '3px solid', borderColor: 'text.primary', pt: 2, mb: 3 }}>
+      <Box sx={{ mb: 3 }}>
         <Typography sx={{ ...eyebrowSx, mb: 1 }}>
-          {school.name} · {withoutSchool(deptOf(course.code))}
+          {school?.name || 'Course'} · {withoutSchool(deptOf(course.code))}
         </Typography>
+        <Box aria-hidden sx={eyebrowAccentSx} />
         <Typography variant="h2" component="h1" sx={{ mb: 0.5 }}>
-          {schoolOf(course.code) !== DEFAULT_SCHOOL && `${school.short} `}
+          {schoolOf(course.code) !== DEFAULT_SCHOOL && `${school?.short || schoolOf(course.code).toUpperCase()} `}
           {course.display}
         </Typography>
         <Typography variant="h4" component="p" color="text.secondary" sx={{ mb: 2 }}>
@@ -135,7 +131,7 @@ function CourseDetails({ course, school }) {
       variant="body2"
       sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, whiteSpace: 'nowrap', fontWeight: 500 }}
     >
-      Official {school.short} catalog entry <OpenInNewIcon sx={{ fontSize: 15 }} aria-hidden />
+      Official {school?.short || schoolOf(course.code).toUpperCase()} catalog entry <OpenInNewIcon sx={{ fontSize: 15 }} aria-hidden />
     </Link>
   );
   return (
@@ -173,7 +169,7 @@ function CourseSyllabi({ code, display, rollup, term, setTerm, terms, instructor
         variant="outlined"
         sx={{
           px: 2,
-          py: 1.25,
+          py: 1.5,
           mb: 3,
           display: 'flex',
           flexDirection: { xs: 'column', sm: 'row' },
@@ -231,13 +227,13 @@ function CourseSyllabi({ code, display, rollup, term, setTerm, terms, instructor
         {visible.map((group) => (
           <Box key={group.termKey} component="section">
             <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, mb: 1.25 }}>
-              <Box aria-hidden sx={{ width: 4, height: 22, bgcolor: 'secondary.main' }} />
+              <Box aria-hidden sx={goldDotSx} />
               <Typography variant="h6" component="h2">
                 {group.label}
               </Typography>
               <Chip size="small" variant="outlined" label={countLabel(group.offerings.length, 'syllabus', 'syllabi')} />
             </Stack>
-            <Card sx={{ borderLeft: `3px solid ${GMU.gold}`, '&:has(a:hover)': { transform: 'none' } }}>
+            <Card sx={{ '&:has(a:hover)': { transform: 'none' } }}>
               {group.offerings.map((o, i) => (
                 <Box key={o.fileId + o.section}>
                   {i > 0 && <Divider />}
@@ -268,14 +264,14 @@ function CourseRollup({ display, record }) {
       variant="outlined"
       component="section"
       aria-label="Across all syllabi"
-      sx={{ mb: 3, borderTop: `4px solid ${GMU.gold}` }}
+      sx={{ mb: 3, bgcolor: 'surface.cardTint' }}
       data-testid="course-rollup"
     >
       <CardContent sx={{ display: 'grid', gap: 1.25, '&:last-child': { pb: 2.5 } }}>
         <Typography
           variant="subtitle1"
           component="p"
-          sx={{ fontFamily: SERIF, fontWeight: 600, fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: 1 }}
+          sx={{ fontWeight: 600, fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 1 }}
         >
           <SummarizeIcon fontSize="small" color="primary" /> Across all syllabi for {display}
         </Typography>
@@ -297,104 +293,6 @@ function CourseRollup({ display, record }) {
         </Collapse>
       </CardContent>
     </Card>
-  );
-}
-
-// One syllabus as one row: who taught it (the thing people scan for), then the section in
-// plain text, then the actions. Rate My Professors and removal requests sit in the row's menu.
-function OfferingRow({ offering: o, courseCode, courseDisplay }) {
-  const { school } = useSchool();
-  const [open, setOpen] = useState(false);
-  const [menu, setMenu] = useState(null);
-  const summarized = hasSummary(o.summary?.summary);
-  const people = o.instructors.filter((name) => !PLACEHOLDER.test(name));
-  const removalUrl = removalRequestUrl({
-    code: courseCode,
-    display: courseDisplay,
-    termLabel: o.termLabel,
-    section: o.section,
-    instructors: o.instructors,
-    fileId: o.fileId,
-    id: o.id,
-  });
-  const details = [`Section ${o.section}`, o.source === 'upload' && 'Student upload'].filter(Boolean).join(' · ');
-  return (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 2,
-        flexWrap: 'wrap',
-        px: { xs: 2, sm: 2.5 },
-        py: 2,
-        transition: 'background-color 160ms ease',
-        '&:hover': { bgcolor: 'surface.hover' },
-      }}
-    >
-      <Box sx={{ flex: '1 1 0', minWidth: { xs: '100%', sm: 220 } }}>
-        {o.topic?.trim() && (
-          <Typography variant="subtitle2" color="primary" sx={{ mb: 0.35 }}>
-            {formatOfferingLabel(courseDisplay, o.termLabel, o.topic)}
-          </Typography>
-        )}
-        <Typography sx={{ fontFamily: SERIF, fontWeight: 600, fontSize: '1.08rem' }}>
-          {o.instructors.map((name, i) => (
-            <span key={name}>
-              {i > 0 && '; '}
-              {PLACEHOLDER.test(name) ? (
-                name
-              ) : (
-                <Link component={RouterLink} to={professorPath(professorSlug(name), school.key)} color="inherit">
-                  {name}
-                </Link>
-              )}
-            </span>
-          ))}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-          {details}
-        </Typography>
-      </Box>
-      <Stack direction="row" sx={{ gap: { xs: 0.5, sm: 1 }, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
-        {summarized && (
-          <Button
-            onClick={() => setOpen(!open)}
-            aria-expanded={open}
-            endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-          >
-            Summary
-          </Button>
-        )}
-        <SyllabusButtons offering={o} />
-        <IconButton aria-label="More options" aria-haspopup="menu" onClick={(e) => setMenu(e.currentTarget)}>
-          <MoreVertIcon />
-        </IconButton>
-        <Menu anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)}>
-          {people.map((name) => (
-            <MenuItem
-              key={name}
-              component="a"
-              href={rateMyProfessorsUrl(name, school.key)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => setMenu(null)}
-            >
-              {name} on Rate My Professors
-              <OpenInNewIcon sx={{ fontSize: 15, ml: 1, color: 'text.secondary' }} aria-hidden />
-            </MenuItem>
-          ))}
-          <MenuItem component="a" href={removalUrl} onClick={() => setMenu(null)}>
-            I&apos;m the instructor: request removal
-          </MenuItem>
-        </Menu>
-      </Stack>
-      {summarized && (
-        <Collapse in={open} unmountOnExit sx={{ flexBasis: '100%' }}>
-          <Divider sx={{ my: 2 }} />
-          <SyllabusSummary record={o.summary} />
-        </Collapse>
-      )}
-    </Box>
   );
 }
 

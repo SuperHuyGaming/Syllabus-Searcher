@@ -24,7 +24,7 @@ export default function Highlight({ text, terms }) {
       <Box
         key={i}
         component="mark"
-        sx={{ bgcolor: 'surface.markBg', color: 'surface.markInk', px: 0.25, borderRadius: '2px' }}
+        sx={{ bgcolor: 'surface.markBg', color: 'surface.markInk', px: 0.4, borderRadius: '6px' }}
       >
         {part}
       </Box>

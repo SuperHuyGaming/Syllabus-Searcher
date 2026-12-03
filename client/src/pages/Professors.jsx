@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Navigate, Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Alert,
@@ -23,21 +23,29 @@ import { DEFAULT_SCHOOL, displayCourse as display } from '../lib/courses';
 import { countLabel } from '../lib/plural';
 import { usePageMeta } from '../lib/seo';
 import { useSchool } from '../components/School';
-import { GMU, MONO, SERIF, eyebrowSx } from '../theme';
+import { MONO, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
 export default function Professors() {
-  const { school } = useSchool();
-  usePageMeta({
-    title: `Professors · ${school.name}`,
-    description: `Browse every ${school.short} professor with a syllabus on file and the courses they have taught.`,
-    canonical: school.key === DEFAULT_SCHOOL ? '/professors' : `/professors?school=${school.key}`,
-  });
+  const { school, chosen } = useSchool();
+  const ready = Boolean(chosen && school);
+  usePageMeta(
+    ready
+      ? {
+          title: `Professors · ${school.name}`,
+          description: `Browse every ${school.short} professor with a syllabus on file and the courses they have taught.`,
+          canonical: school.key === DEFAULT_SCHOOL ? '/professors' : `/professors?school=${school.key}`,
+        }
+      : {}
+  );
   const { data, isPending, error } = useQuery({
-    queryKey: ['professors', school.key],
+    queryKey: ['professors', school?.key],
     queryFn: () => api.professors(school.key),
+    enabled: ready,
   });
   const [query, setQuery] = useState('');
   const navigate = useNavigate();
+
+  if (!ready) return <Navigate to="/" replace />;
 
   const all = data?.professors || [];
   const professors = matchProfessors(all, query);
@@ -45,8 +53,9 @@ export default function Professors() {
 
   return (
     <>
-      <Box sx={{ borderTop: '3px solid', borderColor: 'text.primary', pt: 2, mb: 3 }}>
+      <Box sx={{ mb: 3 }}>
         <Typography sx={{ ...eyebrowSx, mb: 1 }}>{school.name} · directory</Typography>
+        <Box aria-hidden sx={eyebrowAccentSx} />
         <Typography variant="h2" component="h1" sx={{ mb: 1 }}>
           Professors
         </Typography>
@@ -62,7 +71,6 @@ export default function Professors() {
           px: 2,
           py: 1.5,
           mb: 3,
-          borderTop: `3px solid ${GMU.gold}`,
           display: 'flex',
           flexDirection: { xs: 'column', sm: 'row' },
           alignItems: { sm: 'center' },
@@ -80,7 +88,7 @@ export default function Professors() {
           onChange={(_, picked) => picked && typeof picked !== 'string' && navigate(professorPath(picked.slug, school.key))}
           renderOption={({ key, ...props }, option) => (
             <Box component="li" key={key} {...props} sx={{ display: 'block !important', borderBottom: 1, borderColor: 'divider' }}>
-              <Typography sx={{ fontFamily: SERIF, fontWeight: 600 }}>{option.name}</Typography>
+              <Typography sx={{ fontWeight: 600 }}>{option.name}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ fontFamily: MONO, fontSize: '0.78rem' }} noWrap>
                 {option.courses.map(display).join(', ')}
               </Typography>
@@ -127,7 +135,7 @@ export default function Professors() {
           ))}
         {professors.map((p) => (
           <Grid key={p.slug} size={{ xs: 12, sm: 6, md: 4 }}>
-            <Card variant="outlined" sx={{ height: '100%', borderLeft: `3px solid ${GMU.gold}` }}>
+            <Card variant="outlined" sx={{ height: '100%' }}>
               <CardActionArea
                 component={RouterLink}
                 to={professorPath(p.slug, school.key)}
@@ -142,9 +150,12 @@ export default function Professors() {
                 }}
               >
                 <Stack direction="row" sx={{ width: '100%', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
-                  <Typography sx={{ fontFamily: SERIF, fontWeight: 600, fontSize: '1.05rem', minWidth: 0 }}>
-                    {p.name}
-                  </Typography>
+                  <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                    <Box aria-hidden sx={goldDotSx} />
+                    <Typography sx={{ fontWeight: 600, fontSize: '1.02rem', minWidth: 0 }}>
+                      {p.name}
+                    </Typography>
+                  </Stack>
                   {p.offerings && (
                     <Chip
                       size="small"

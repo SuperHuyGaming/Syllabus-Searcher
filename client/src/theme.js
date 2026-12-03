@@ -1,18 +1,17 @@
 import { createTheme } from '@mui/material/styles';
 
-// Visual language adapted from Syllabus Search Lite ("syllabus pages on a paper desk"):
-// warm paper surfaces on a desk ground, Mason green and gold accents, Roboto + Roboto Serif +
-// Roboto Mono, crisp 2px sheet corners, ruled dividers, and soft layered paper shadows.
+// Visual language: calm plain ground (#FFFFFF / #0E1411), crisp surfaces, ink and muted greens,
+// Roboto Serif for the display headline only, Roboto for everything else.
 const FONT = '"Roboto", system-ui, -apple-system, "Segoe UI", sans-serif';
 export const SERIF = '"Roboto Serif", Georgia, "Times New Roman", serif';
 export const MONO = '"Roboto Mono", ui-monospace, Consolas, monospace';
-export const RADIUS = { sm: 2, md: 2, lg: 2 };
+export const RADIUS = { sm: 10, md: 12, lg: 16, pill: 999 };
 export const GMU = {
   green: '#006633',
   greenDeep: '#004d26',
-  greenSoft: '#e4eee6',
+  greenSoft: '#eaf2ed',
   gold: '#ffcc33',
-  goldDeep: '#e0a800',
+  goldDeep: '#b88600',
 };
 
 // One colour per assessment kind for the stacked grading-mix bar and legend (matching Lite).
@@ -28,45 +27,59 @@ export const GRADING_COLORS = {
 };
 
 const light = {
-  bg: '#ebe8e1',
-  paper: '#fffdf8',
-  paperHover: '#fbf7ec',
-  ink: '#1d1b16',
-  muted: '#46433b',
-  line: '#d9d4c7',
-  lineStrong: '#7d776a',
+  bg: '#ffffff',
+  paper: '#ffffff',
+  surface: '#f6f8f7',
+  paperHover: '#f6f8f7',
+  ink: '#10201a',
+  muted: '#5b6b63',
+  line: '#e3e8e5',
+  lineStrong: '#b9c5be',
+  cardBorder: '#e3e8e5',
+  cardTint: '#f6f8f7',
+  goldSoft: 'rgba(255, 204, 51, 0.20)',
+  goldInk: '#5c4300',
   action: GMU.green,
   actionDeep: GMU.greenDeep,
-  actionSoft: '#e4eee6',
+  actionSoft: 'rgba(0, 102, 51, 0.08)',
   actionInk: '#ffffff',
-  header: GMU.greenDeep,
-  footerBg: '#fffdf8',
-  footerInk: '#46433b',
-  markBg: '#ffe9a3',
-  markInk: '#1d1b16',
-  shadow: '0 1px 2px rgba(40, 32, 12, 0.14), 0 2px 6px rgba(40, 32, 12, 0.08)',
-  lift: '0 2px 3px rgba(40, 32, 12, 0.16), 0 8px 18px rgba(40, 32, 12, 0.11)',
+  header: '#ffffff',
+  headerInk: '#10201a',
+  footerBg: '#f6f8f7',
+  footerInk: '#5b6b63',
+  markBg: 'rgba(255, 204, 51, 0.34)',
+  markInk: '#10201a',
+  shadow: '0 1px 2px rgba(16, 32, 26, 0.06), 0 8px 24px rgba(16, 32, 26, 0.08)',
+  lift: '0 2px 4px rgba(16, 32, 26, 0.06), 0 12px 28px rgba(16, 32, 26, 0.10)',
+  menuShadow: '0 4px 12px rgba(16, 32, 26, 0.08), 0 16px 36px rgba(16, 32, 26, 0.12)',
 };
 
 const dark = {
-  bg: '#131411',
-  paper: '#1b1d18',
-  paperHover: '#23261f',
-  ink: '#edeae1',
-  muted: '#aba79c',
-  line: '#2e3129',
-  lineStrong: '#69665b',
+  bg: '#0e1411',
+  paper: '#151d18',
+  surface: '#151d18',
+  paperHover: '#1b2620',
+  ink: '#e8eeea',
+  muted: '#9aa89f',
+  line: '#24302a',
+  lineStrong: '#3b4d44',
+  cardBorder: '#24302a',
+  cardTint: '#151d18',
+  goldSoft: 'rgba(255, 204, 51, 0.16)',
+  goldInk: '#ffe08a',
   action: '#4cc38a',
   actionDeep: '#6ad19f',
   actionSoft: 'rgba(76, 195, 138, 0.14)',
   actionInk: '#05170d',
-  header: '#00381b',
-  footerBg: '#1b1d18',
-  footerInk: '#aba79c',
+  header: '#151d18',
+  headerInk: '#e8eeea',
+  footerBg: '#151d18',
+  footerInk: '#9aa89f',
   markBg: 'rgba(255, 204, 51, 0.28)',
   markInk: '#fff4cf',
-  shadow: '0 1px 3px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.32)',
-  lift: '0 2px 4px rgba(0, 0, 0, 0.55), 0 8px 20px rgba(0, 0, 0, 0.42)',
+  shadow: '0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px rgba(0, 0, 0, 0.32)',
+  lift: '0 4px 16px rgba(0, 0, 0, 0.42)',
+  menuShadow: '0 8px 28px rgba(0, 0, 0, 0.52)',
 };
 
 const scheme = (c) => ({
@@ -76,37 +89,93 @@ const scheme = (c) => ({
     background: { default: c.bg, paper: c.paper },
     text: { primary: c.ink, secondary: c.muted },
     divider: c.line,
-    header: { main: c.header, contrastText: '#ffffff' },
+    header: { main: c.header, contrastText: c.headerInk },
     surface: {
+      subtle: c.surface,
       hover: c.paperHover,
       soft: c.actionSoft,
       line: c.line,
       lineStrong: c.lineStrong,
+      cardBorder: c.cardBorder,
+      cardTint: c.cardTint,
+      goldSoft: c.goldSoft,
+      goldInk: c.goldInk,
       footerBg: c.footerBg,
       footerInk: c.footerInk,
       markBg: c.markBg,
       markInk: c.markInk,
     },
-    shadow: { card: c.shadow, lift: c.lift },
+    shadow: { card: c.shadow, lift: c.lift, menu: c.menuShadow },
   },
 });
 
-const serifHeading = (size, lh, weight = 600) => ({
-  fontFamily: SERIF,
+const sansHeading = (size, lh, weight = 600) => ({
+  fontFamily: FONT,
   fontWeight: weight,
   fontSize: size,
   lineHeight: lh,
   letterSpacing: '-0.015em',
 });
 
-// Shared eyebrow style: typed monospace header line above page titles.
+// Shared section context line above page titles (sentence case Roboto, no all-caps tracking).
 export const eyebrowSx = {
-  fontFamily: MONO,
-  fontSize: '0.75rem',
+  fontFamily: FONT,
+  fontSize: '0.875rem',
   fontWeight: 500,
-  letterSpacing: '0.08em',
-  textTransform: 'uppercase',
   color: 'text.secondary',
+};
+
+// Short rounded green bar placed under a page's top context line.
+export const eyebrowAccentSx = {
+  width: 32,
+  height: 2,
+  borderRadius: `${RADIUS.pill}px`,
+  bgcolor: 'primary.main',
+  mb: 1.5,
+};
+
+// Soft 6px gold indicator dot for term headings and syllabus-backed items.
+export const goldDotSx = {
+  width: 6,
+  height: 6,
+  borderRadius: '50%',
+  bgcolor: 'secondary.main',
+  flexShrink: 0,
+};
+
+// Pill-shaped primary search field with room on the right for an inset rounded Search button.
+export const pillSearchSx = {
+  '& .MuiOutlinedInput-root': {
+    bgcolor: 'background.paper',
+    borderRadius: `${RADIUS.pill}px`,
+    boxShadow: 'var(--mui-palette-shadow-card)',
+    pl: { xs: 1.25, sm: 2.25 },
+    pr: '6px !important',
+    minHeight: 54,
+    fontSize: { xs: '0.95rem', sm: '1.05rem' },
+    transition: 'box-shadow 180ms ease, border-color 180ms ease',
+  },
+  '& .MuiOutlinedInput-notchedOutline': {
+    borderColor: 'var(--mui-palette-surface-line)',
+  },
+  '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': {
+    borderColor: 'var(--mui-palette-surface-lineStrong)',
+  },
+  '& .MuiOutlinedInput-root.Mui-focused': {
+    boxShadow: '0 0 0 3px color-mix(in oklab, var(--mui-palette-primary-main) 20%, transparent), var(--mui-palette-shadow-lift)',
+  },
+  '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
+    borderColor: 'primary.main',
+    borderWidth: 2,
+  },
+  '& input::placeholder': { color: 'text.secondary', opacity: 0.85 },
+};
+
+export const pillSearchButtonSx = {
+  borderRadius: `${RADIUS.pill}px`,
+  px: { xs: 2, sm: 2.75 },
+  minHeight: 42,
+  flexShrink: 0,
 };
 
 const focusRing = ({ theme: t }) => ({
@@ -123,31 +192,44 @@ export const theme = createTheme({
   typography: {
     fontFamily: FONT,
     fontWeightBold: 600,
-    h1: serifHeading('clamp(2.2rem, 3.4vw, 3.75rem)', 1.07, 600),
-    h2: serifHeading('clamp(1.65rem, 1.35rem + 1.1vw, 2.25rem)', 1.15, 600),
-    h3: serifHeading('clamp(1.4rem, 1.2rem + 0.8vw, 1.85rem)', 1.18, 600),
-    h4: serifHeading('1.45rem', 1.2, 600),
-    h5: serifHeading('1.25rem', 1.25, 600),
-    h6: { fontFamily: SERIF, fontWeight: 600, fontSize: '1.125rem', lineHeight: 1.3, letterSpacing: '-0.01em' },
+    h1: {
+      fontFamily: SERIF,
+      fontWeight: 600,
+      fontSize: 'clamp(2.2rem, 3.4vw, 3.75rem)',
+      lineHeight: 1.07,
+      letterSpacing: '-0.02em',
+      textWrap: 'balance',
+    },
+    h2: sansHeading('clamp(1.6rem, 1.3rem + 1vw, 2.15rem)', 1.15, 600),
+    h3: sansHeading('clamp(1.35rem, 1.15rem + 0.7vw, 1.75rem)', 1.2, 600),
+    h4: sansHeading('1.35rem', 1.25, 600),
+    h5: sansHeading('1.15rem', 1.28, 600),
+    h6: sansHeading('1.0625rem', 1.3, 600),
     subtitle1: { fontWeight: 500, fontSize: '1rem', lineHeight: 1.45 },
     subtitle2: { fontWeight: 500, fontSize: '0.875rem', lineHeight: 1.45 },
     body1: { fontSize: '1rem', lineHeight: 1.55 },
     body2: { fontSize: '0.875rem', lineHeight: 1.55 },
-    button: { fontWeight: 600, textTransform: 'none', letterSpacing: '0.015em', fontSize: '0.875rem' },
+    button: { fontWeight: 600, textTransform: 'none', letterSpacing: '0.01em', fontSize: '0.875rem' },
     caption: { fontSize: '0.8125rem', lineHeight: 1.45 },
-    overline: { fontSize: '0.78rem', fontWeight: 500, letterSpacing: '0.01em', textTransform: 'none' },
+    overline: { fontSize: '0.8125rem', fontWeight: 500, letterSpacing: '0', textTransform: 'none' },
   },
   components: {
     MuiCssBaseline: {
       styleOverrides: (t) => ({
+        'html.light': { colorScheme: 'light' },
+        'html.dark': { colorScheme: 'dark' },
         body: {
           WebkitFontSmoothing: 'antialiased',
+          '& ::selection': {
+            backgroundColor: t.vars.palette.surface.soft,
+            color: t.vars.palette.text.primary,
+          },
           '& code': {
             fontFamily: MONO,
             fontSize: '0.88em',
             backgroundColor: t.vars.palette.surface.soft,
-            padding: '0.05em 0.35em',
-            borderRadius: RADIUS.sm,
+            padding: '0.05em 0.4em',
+            borderRadius: 6,
           },
         },
       }),
@@ -166,7 +248,7 @@ export const theme = createTheme({
         sizeSmall: {
           minHeight: 34,
           paddingInline: 12,
-          fontSize: '0.78rem',
+          fontSize: '0.8125rem',
         },
         containedSecondary: {
           backgroundColor: GMU.gold,
@@ -196,9 +278,9 @@ export const theme = createTheme({
     MuiPaper: {
       defaultProps: { elevation: 0 },
       styleOverrides: {
-        root: { backgroundImage: 'none', borderRadius: RADIUS.sm },
+        root: { backgroundImage: 'none', borderRadius: RADIUS.md },
         outlined: ({ theme: t }) => ({
-          borderColor: t.vars.palette.divider,
+          borderColor: t.vars.palette.surface.cardBorder,
           boxShadow: t.vars.palette.shadow.card,
         }),
       },
@@ -207,13 +289,15 @@ export const theme = createTheme({
       defaultProps: { variant: 'outlined' },
       styleOverrides: {
         root: ({ theme: t }) => ({
-          borderRadius: RADIUS.sm,
-          borderColor: t.vars.palette.divider,
+          borderRadius: RADIUS.md,
+          borderColor: t.vars.palette.surface.cardBorder,
           boxShadow: t.vars.palette.shadow.card,
-          transition: 'transform 200ms cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 200ms cubic-bezier(0.2, 0.7, 0.2, 1)',
-          '&:has(.MuiCardActionArea-root:hover), &:has(a:hover)': {
-            transform: 'translateY(-2px)',
-            boxShadow: t.vars.palette.shadow.lift,
+          transition: 'transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease',
+          '@media (hover: hover)': {
+            '&:has(.MuiCardActionArea-root:hover), &:has(a:hover)': {
+              transform: 'translateY(-2px)',
+              boxShadow: t.vars.palette.shadow.lift,
+            },
           },
         }),
       },
@@ -221,7 +305,7 @@ export const theme = createTheme({
     MuiCardActionArea: {
       styleOverrides: {
         root: ({ theme: t }) => ({
-          borderRadius: RADIUS.sm,
+          borderRadius: RADIUS.md,
           '&.Mui-focusVisible': {
             outline: `2px solid ${t.vars.palette.primary.main}`,
             outlineOffset: -2,
@@ -231,38 +315,74 @@ export const theme = createTheme({
     },
     MuiCardContent: { styleOverrides: { root: { padding: 20, '&:last-child': { paddingBottom: 20 } } } },
     MuiAppBar: {
-      defaultProps: { elevation: 0, color: 'inherit' },
+      defaultProps: { elevation: 0, color: 'inherit', square: true },
       styleOverrides: {
         root: ({ theme: t }) => ({
+          borderRadius: 0,
           backgroundColor: t.vars.palette.header.main,
           color: t.vars.palette.header.contrastText,
-          borderBottom: `3px solid ${GMU.gold}`,
+          borderBottom: `1px solid ${t.vars.palette.divider}`,
+          boxShadow: 'none',
           backgroundImage: 'none',
-          '& .Mui-focusVisible, & :focus-visible': { outlineColor: GMU.gold },
         }),
       },
     },
     MuiToolbar: {
       styleOverrides: {
-        root: { minHeight: 56, '@media (min-width:600px)': { minHeight: 56 } },
+        root: { minHeight: 60, '@media (min-width:600px)': { minHeight: 60 } },
       },
     },
     MuiDialog: {
       styleOverrides: {
         paper: ({ theme: t }) => ({
-          borderRadius: RADIUS.sm,
-          borderTop: `4px solid ${GMU.gold}`,
+          borderRadius: RADIUS.lg,
+          border: `1px solid ${t.vars.palette.surface.cardBorder}`,
           backgroundColor: t.vars.palette.background.paper,
-          boxShadow: '0 24px 64px rgba(29, 27, 22, 0.35)',
+          boxShadow: '0 24px 64px rgba(16, 32, 26, 0.24)',
         }),
+      },
+    },
+    MuiMenu: {
+      styleOverrides: {
+        paper: ({ theme: t }) => ({
+          borderRadius: RADIUS.md,
+          border: `1px solid ${t.vars.palette.surface.cardBorder}`,
+          boxShadow: t.vars.palette.shadow.menu,
+          marginTop: 6,
+        }),
+      },
+    },
+    MuiMenuItem: {
+      styleOverrides: {
+        root: {
+          borderRadius: 8,
+          marginInline: 6,
+          marginBlock: 2,
+        },
+      },
+    },
+    MuiAutocomplete: {
+      styleOverrides: {
+        paper: ({ theme: t }) => ({
+          borderRadius: RADIUS.lg,
+          border: `1px solid ${t.vars.palette.surface.cardBorder}`,
+          boxShadow: t.vars.palette.shadow.menu,
+          marginTop: 8,
+        }),
+        listbox: {
+          padding: 6,
+        },
+        option: {
+          borderRadius: 10,
+        },
       },
     },
     MuiChip: {
       styleOverrides: {
         root: {
-          borderRadius: RADIUS.sm,
+          borderRadius: RADIUS.pill,
           fontWeight: 500,
-          fontSize: '0.78rem',
+          fontSize: '0.8125rem',
         },
         outlined: ({ theme: t }) => ({ borderColor: t.vars.palette.divider }),
       },
@@ -271,21 +391,42 @@ export const theme = createTheme({
       styleOverrides: {
         root: ({ theme: t }) => ({
           height: 8,
-          borderRadius: RADIUS.sm,
+          borderRadius: RADIUS.pill,
           backgroundColor: t.vars.palette.surface.soft,
-          border: `1px solid ${t.vars.palette.divider}`,
+          border: `1px solid ${t.vars.palette.surface.cardBorder}`,
         }),
-        bar: { borderRadius: RADIUS.sm },
+        bar: { borderRadius: RADIUS.pill },
       },
     },
     MuiToggleButtonGroup: {
       styleOverrides: {
-        root: { borderRadius: RADIUS.sm },
+        root: ({ theme: t }) => ({
+          borderRadius: RADIUS.pill,
+          padding: 3,
+          gap: 4,
+          border: `1px solid ${t.vars.palette.surface.cardBorder}`,
+          backgroundColor: t.vars.palette.background.paper,
+        }),
+        grouped: {
+          border: 0,
+          borderRadius: `${RADIUS.pill}px !important`,
+          '&:not(:first-of-type)': { borderLeft: 0, marginLeft: 0 },
+        },
       },
     },
     MuiToggleButton: {
       styleOverrides: {
-        root: { textTransform: 'none', fontWeight: 500, borderRadius: RADIUS.sm },
+        root: ({ theme: t }) => ({
+          textTransform: 'none',
+          fontWeight: 500,
+          borderRadius: RADIUS.pill,
+          paddingInline: 14,
+          '&.Mui-selected': {
+            backgroundColor: t.vars.palette.surface.soft,
+            color: t.vars.palette.primary.main,
+            '&:hover': { backgroundColor: t.vars.palette.surface.soft },
+          },
+        }),
       },
     },
     MuiOutlinedInput: {
@@ -300,48 +441,48 @@ export const theme = createTheme({
       },
     },
     MuiSwitch: { styleOverrides: { switchBase: focusRing } },
-    MuiTooltip: { styleOverrides: { tooltip: { borderRadius: RADIUS.sm, fontSize: '0.8125rem' } } },
+    MuiTooltip: { styleOverrides: { tooltip: { borderRadius: 10, fontSize: '0.8125rem' } } },
     MuiDivider: { styleOverrides: { root: ({ theme: t }) => ({ borderColor: t.vars.palette.divider }) } },
     MuiLink: {
       defaultProps: { underline: 'hover' },
       styleOverrides: {
         root: ({ theme: t }) => ({
           textUnderlineOffset: '3px',
-          '&:focus-visible': { outline: `2px solid ${t.vars.palette.primary.main}`, outlineOffset: 2, borderRadius: 2 },
+          '&:focus-visible': { outline: `2px solid ${t.vars.palette.primary.main}`, outlineOffset: 2, borderRadius: 6 },
         }),
       },
     },
     MuiTabs: {
       styleOverrides: {
-        indicator: { backgroundColor: GMU.gold, height: 3 },
+        indicator: ({ theme: t }) => ({
+          backgroundColor: t.vars.palette.primary.main,
+          height: 2,
+          borderRadius: RADIUS.pill,
+        }),
       },
     },
-    MuiTab: { styleOverrides: { root: { textTransform: 'none', fontWeight: 500 } } },
+    MuiTab: { styleOverrides: { root: { textTransform: 'none', fontWeight: 500, borderRadius: RADIUS.sm } } },
     MuiTableCell: {
       styleOverrides: {
         head: ({ theme: t }) => ({
-          fontFamily: MONO,
-          fontSize: '0.72rem',
-          fontWeight: 500,
-          textTransform: 'uppercase',
-          letterSpacing: '0.08em',
+          fontFamily: FONT,
+          fontSize: '0.8125rem',
+          fontWeight: 600,
           color: t.vars.palette.text.secondary,
-          borderBottom: `2px solid ${t.vars.palette.text.primary}`,
+          borderBottom: `1px solid ${t.vars.palette.divider}`,
         }),
       },
     },
     MuiAlert: {
       styleOverrides: {
-        root: { borderRadius: RADIUS.sm, borderLeftWidth: 4, borderLeftStyle: 'solid' },
+        root: { borderRadius: RADIUS.md, borderWidth: 1, borderStyle: 'solid' },
         outlinedSuccess: ({ theme: t }) => ({
           backgroundColor: t.vars.palette.surface.soft,
-          borderColor: t.vars.palette.divider,
-          borderLeftColor: t.vars.palette.primary.main,
+          borderColor: t.vars.palette.surface.cardBorder,
         }),
         outlinedInfo: ({ theme: t }) => ({
           backgroundColor: t.vars.palette.background.paper,
-          borderColor: t.vars.palette.divider,
-          borderLeftColor: GMU.gold,
+          borderColor: t.vars.palette.surface.cardBorder,
         }),
       },
     },

@@ -108,7 +108,7 @@ export default function GradingMix({ grading }) {
       <Box
         role="img"
         aria-label={`Grading: ${summary}`}
-        sx={{ display: 'flex', gap: '2px', height: 8, width: '100%' }}
+        sx={{ display: 'flex', gap: '2px', height: 8, width: '100%', borderRadius: 999, overflow: 'hidden' }}
       >
         {segments.map((m) => (
           <Box
@@ -149,6 +149,7 @@ export default function GradingMix({ grading }) {
                 display: 'inline-block',
                 width: 9,
                 height: 9,
+                borderRadius: '50%',
                 flexShrink: 0,
                 ...(m.kind === 'unlisted' ? UNLISTED_SX : { bgcolor: GRADING_COLORS[m.kind] || GRADING_COLORS.other }),
               }}

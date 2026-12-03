@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import { Navigate, Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Box, Button, Card, CardContent, Chip, Grid, Link, Paper, Skeleton, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, Chip, Grid, InputAdornment, Link, Paper, Skeleton, Stack, TextField, Typography } from '@mui/material';
 import DescriptionIcon from '@mui/icons-material/Description';
 import SearchIcon from '@mui/icons-material/Search';
 import { api, syllabusUrl } from '../api';
@@ -10,7 +10,7 @@ import { useSchool } from '../components/School';
 import { DEFAULT_SCHOOL, displayCourse as display, formatOfferingLabel } from '../lib/courses';
 import { syllabiMentionPrefix } from '../lib/plural';
 import { usePageMeta } from '../lib/seo';
-import { GMU, MONO, SERIF, eyebrowSx } from '../theme';
+import { MONO, eyebrowAccentSx, eyebrowSx, goldDotSx, pillSearchButtonSx, pillSearchSx } from '../theme';
 
 const SAMPLE_QUERIES = ['Python', 'Java', 'Gradescope', '"late policy"', 'attendance', 'midterm'];
 
@@ -30,18 +30,25 @@ export default function Search() {
     setSeenQ(q);
     setDraft(q);
   }
-  const { school } = useSchool();
-  usePageMeta({
-    title: q ? `Search "${q}" in syllabi · ${school.name}` : `Search inside syllabi · ${school.name}`,
-    description: `Full-text search across ${school.short} course syllabi for languages, textbooks, tools, and policies.`,
-    canonical: school.key === DEFAULT_SCHOOL ? '/search' : `/search?school=${school.key}`,
-  });
+  const { school, chosen } = useSchool();
+  const ready = Boolean(chosen && school);
+  usePageMeta(
+    ready
+      ? {
+          title: q ? `Search "${q}" in syllabi · ${school.name}` : `Search inside syllabi · ${school.name}`,
+          description: `Full-text search across ${school.short} course syllabi for languages, textbooks, tools, and policies.`,
+          canonical: school.key === DEFAULT_SCHOOL ? '/search' : `/search?school=${school.key}`,
+        }
+      : {}
+  );
   const { data, isFetching, error } = useQuery({
-    queryKey: ['search', school.key, q],
+    queryKey: ['search', school?.key, q],
     queryFn: () => api.search(q, school.key),
-    enabled: q.trim().length >= 2,
+    enabled: ready && q.trim().length >= 2,
   });
   const terms = searchTerms(q);
+
+  if (!ready) return <Navigate to="/" replace />;
 
   const runQuery = (value) => {
     const trimmed = value.trim();
@@ -51,8 +58,9 @@ export default function Search() {
 
   return (
     <>
-      <Box sx={{ borderTop: '3px solid', borderColor: 'text.primary', pt: 2, mb: 3 }}>
+      <Box sx={{ mb: 3 }}>
         <Typography sx={{ ...eyebrowSx, mb: 1 }}>{school.name} · full-text search</Typography>
+        <Box aria-hidden sx={eyebrowAccentSx} />
         <Typography variant="h2" component="h1" sx={{ mb: 1 }}>
           Search inside syllabi
         </Typography>
@@ -61,36 +69,41 @@ export default function Search() {
         </Typography>
       </Box>
 
-      <Paper
-        variant="outlined"
+      <Box
         component="form"
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
           runQuery(draft);
         }}
-        sx={{
-          p: { xs: 2, sm: 2.5 },
-          mb: 3,
-          borderTop: `3px solid ${GMU.gold}`,
-          display: 'flex',
-          flexDirection: { xs: 'column', sm: 'row' },
-          gap: 1.5,
-          alignItems: { sm: 'stretch' },
-        }}
+        sx={{ mb: 3 }}
       >
         <TextField
           fullWidth
           autoFocus
-          label="Search syllabus text"
-          placeholder='Python, "late policy", zyBooks'
+          placeholder='Search syllabi — e.g. Python, "late policy", zyBooks'
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          slotProps={{
+            htmlInput: { 'aria-label': 'Search syllabus text' },
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon sx={{ color: 'text.secondary' }} />
+                </InputAdornment>
+              ),
+              endAdornment: (
+                <InputAdornment position="end">
+                  <Button type="submit" variant="contained" sx={pillSearchButtonSx}>
+                    Search
+                  </Button>
+                </InputAdornment>
+              ),
+            },
+          }}
+          sx={pillSearchSx}
         />
-        <Button type="submit" variant="contained" startIcon={<SearchIcon />} sx={{ flexShrink: 0, px: 3, minHeight: 48 }}>
-          Search
-        </Button>
-      </Paper>
+      </Box>
 
       {error && <Alert severity="error">{error.message}</Alert>}
 
@@ -103,7 +116,7 @@ export default function Search() {
           }}
         >
           {[0, 1, 2, 3].map((i) => (
-            <Paper key={i} variant="outlined" sx={{ p: 2.5, borderLeft: `3px solid ${GMU.gold}` }}>
+            <Paper key={i} variant="outlined" sx={{ p: 2.5 }}>
               <Skeleton width="45%" height={24} />
               <Skeleton width="75%" height={32} sx={{ mb: 1 }} />
               <Skeleton width="100%" />
@@ -116,7 +129,7 @@ export default function Search() {
       {!q.trim() && !isFetching && (
         <Grid container spacing={2.5}>
           <Grid size={{ xs: 12, md: 6 }}>
-            <Paper variant="outlined" sx={{ p: 2.5, height: '100%', borderLeft: `3px solid ${GMU.gold}` }}>
+            <Paper variant="outlined" sx={{ p: 2.5, height: '100%' }}>
               <Typography variant="h6" component="h2" sx={{ mb: 0.75 }}>
                 Try a quick search
               </Typography>
@@ -180,7 +193,6 @@ export default function Search() {
                 key={r.fileId}
                 variant="outlined"
                 sx={{
-                  borderLeft: `3px solid ${GMU.gold}`,
                   height: '100%',
                   display: 'flex',
                   flexDirection: 'column',
@@ -190,7 +202,7 @@ export default function Search() {
                   <Stack
                     direction="row"
                     sx={{
-                      alignItems: 'baseline',
+                      alignItems: 'center',
                       gap: 1,
                       flexWrap: 'wrap',
                       pb: 1,
@@ -199,6 +211,7 @@ export default function Search() {
                       borderColor: 'divider',
                     }}
                   >
+                    <Box aria-hidden sx={goldDotSx} />
                     {r.codes.map((code) => (
                       <Link
                         key={code}
@@ -213,10 +226,9 @@ export default function Search() {
 
                   <Typography
                     sx={{
-                      fontFamily: SERIF,
                       fontWeight: 600,
-                      fontSize: '1.2rem',
-                      lineHeight: 1.25,
+                      fontSize: '1.15rem',
+                      lineHeight: 1.3,
                       mb: 0.75,
                     }}
                   >
