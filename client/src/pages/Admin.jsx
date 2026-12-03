@@ -168,14 +168,34 @@ function Dashboard({ token, email }) {
 function ReviewQueue({ token }) {
   const { data, isPending, error } = useQuery({ queryKey: ['pending'], queryFn: () => api.pendingUploads(token) });
   const uploads = data?.uploads || [];
+  // Approving answers right away; the AI summary is asked for afterwards and reported here.
+  const [summaryNote, setSummaryNote] = useState(null);
+  const summarizeApproved = (approved) => {
+    const what = approved.course_code || 'the syllabus';
+    setSummaryNote({ severity: 'info', text: `Approved ${what}. Writing its summary…` });
+    api
+      .regenerateSummary(approved.file_id, token)
+      .then(() => setSummaryNote({ severity: 'success', text: `Approved ${what}. Summary saved.` }))
+      .catch((err) =>
+        setSummaryNote({
+          severity: 'warning',
+          text: `Approved ${what}, but the summary failed (${err.message}). Regenerate it from Published syllabi, or the weekly job will.`,
+        })
+      );
+  };
 
   return (
     <>
       {error && <Alert severity="error">{error.message}</Alert>}
+      {summaryNote && (
+        <Alert severity={summaryNote.severity} onClose={() => setSummaryNote(null)} sx={{ mb: 2 }} role="status">
+          {summaryNote.text}
+        </Alert>
+      )}
       {!isPending && !error && uploads.length === 0 && <Alert severity="info">Nothing to review.</Alert>}
       <Stack spacing={2}>
         {uploads.map((upload) => (
-          <UploadCard key={upload.id} upload={upload} token={token} />
+          <UploadCard key={upload.id} upload={upload} token={token} onApproved={summarizeApproved} />
         ))}
       </Stack>
     </>
@@ -238,7 +258,7 @@ function DetailFields({ form, setForm, school, professorsField = 'instructor' })
   );
 }
 
-function UploadCard({ upload, token }) {
+function UploadCard({ upload, token, onApproved }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState({
     course: displayCourse(upload.course_code),
@@ -257,7 +277,13 @@ function UploadCard({ upload, token }) {
     queryClient.invalidateQueries({ queryKey: ['course'] });
     queryClient.invalidateQueries({ queryKey: ['courses'] });
   };
-  const approve = useMutation({ mutationFn: () => api.approve(upload.id, form, token), onSuccess: done });
+  const approve = useMutation({
+    mutationFn: () => api.approve(upload.id, form, token),
+    onSuccess: (approved) => {
+      done();
+      if (approved?.file_id) onApproved?.(approved);
+    },
+  });
   const reject = useMutation({ mutationFn: () => api.reject(upload.id, note, token), onSuccess: done });
   // Checks the details as typed on the card, so a fix can be confirmed before approving.
   const aiCheck = useMutation({
