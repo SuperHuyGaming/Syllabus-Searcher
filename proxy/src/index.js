@@ -23,11 +23,14 @@ export default {
 
 		const upstream = new URL(url.pathname + url.search, `https://${origin}`);
 		const hasBody = !['GET', 'HEAD'].includes(request.method);
+		// CloudFront is the cache (each deploy clears it), so Cloudflare must not keep its own copy:
+		// a second cache here kept serving files like fonts.css long after a deploy changed them.
 		const res = await fetch(upstream, {
 			method: request.method,
 			headers,
 			body: hasBody ? request.body : undefined,
 			redirect: 'manual',
+			cache: 'no-store',
 		});
 
 		const out = new Response(res.body, res);
