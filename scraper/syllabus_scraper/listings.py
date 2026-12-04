@@ -216,7 +216,7 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
     catalog_title = store.course_title(row.codes[0])
     listing_title = row.title
     if not row.title:
-        row.title = catalog_title or re.sub(r"^([A-Z]+)", r"\1 ", row.codes[0])
+        row.title = catalog_title or re.sub(r"^(?:[a-z]+:)?([A-Z]+)", r"\1 ", row.codes[0])
     topic = ""
     if is_topics:
         topic = extract_topic_from_listing(listing_title, catalog_title=catalog_title or "", codes=row.codes)
@@ -238,8 +238,14 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
     return "saved"
 
 
-def save_all(store, fetcher, items, limit=0, keep_all=KEEP_ALL, link_only=False, special_topics=None):
-    """Downloads every chosen file not saved yet. Returns counts by result."""
+ROOM_CHECK_EVERY = 25  # saves between checks of room_left
+
+
+def save_all(store, fetcher, items, limit=0, keep_all=KEEP_ALL, link_only=False, special_topics=None, room_left=None):
+    """Downloads every chosen file not saved yet. Returns counts by result.
+
+    room_left, when given, is asked every ROOM_CHECK_EVERY saves; False stops the run as if storage
+    were full (link-only text goes to the main database, which the pool's caps don't count)."""
     if special_topics is None:
         special_topics = getattr(store, "is_special_topics", None)
     counts = {"saved": 0, "exists": 0, "skipped": 0}
@@ -260,6 +266,10 @@ def save_all(store, fetcher, items, limit=0, keep_all=KEEP_ALL, link_only=False,
             counts["full"] = True
             break
         counts[result] += 1
+        if room_left and result == "saved" and counts["saved"] % ROOM_CHECK_EVERY == 0 and not room_left():
+            log.warning("The main database is nearly full; stopping here.")
+            counts["full"] = True
+            break
         if limit and counts["saved"] >= limit:
             log.info("Reached the limit of %d new files for this run; the next run continues", limit)
             break
