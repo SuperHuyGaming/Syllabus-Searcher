@@ -112,10 +112,19 @@ Parameters:
     Type: String
     Default: ''
     Description: ACM certificate ARN for SiteDomain. CloudFront only accepts certificates from us-east-1.
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: >
+      Where alarms and the budget warning are emailed (the ALERT_EMAIL repository variable).
+      Empty turns alerts off. AWS sends a confirmation email first; click it once.
 
 Conditions:
   HasSiteDomain: !And [!Not [!Equals [!Ref SiteDomain, '']], !Not [!Equals [!Ref SiteCertificateArn, '']]]
   HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+  HasAlerts: !Not [!Equals [!Ref AlertEmail, '']]
+  # The budget covers the whole AWS account, so only the production stack makes it.
+  HasBudget: !And [!Condition HasAlerts, !Equals [!Ref SiteEnvironment, production]]
 
 Resources:
   # ---------- Course catalog ----------
@@ -286,6 +295,66 @@ Resources:
         CookiesConfig:
           CookieBehavior: none
 
+  # Security headers for the web pages. CSP lists the only places the app talks to:
+  # itself, Supabase (admin sign-in) and bentruong.dev (the visit counter). MUI writes
+  # inline <style> tags and pdf.js may use WebAssembly, hence those two allowances.
+  SiteSecurityHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-site-security'
+        SecurityHeadersConfig:
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            IncludeSubdomains: false
+            Override: true
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: DENY
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: strict-origin-when-cross-origin
+            Override: true
+          ContentSecurityPolicy:
+            Override: false
+            ContentSecurityPolicy: >-
+              default-src 'self';
+              script-src 'self' 'wasm-unsafe-eval';
+              style-src 'self' 'unsafe-inline';
+              img-src 'self' data: blob:;
+              font-src 'self';
+              connect-src 'self' https://*.supabase.co wss://*.supabase.co https://bentruong.dev;
+              worker-src 'self' blob:;
+              frame-src 'self' blob:;
+              object-src 'self' blob:;
+              base-uri 'self';
+              form-action 'self';
+              frame-ancestors 'none'
+        CustomHeadersConfig:
+          Items:
+            - Header: Permissions-Policy
+              Value: camera=(), microphone=(), geolocation=(), interest-cohort=()
+              Override: true
+
+  # The API keeps its own Content-Security-Policy (syllabus files are sandboxed by the
+  # API), so this one adds only the headers that can't break a PDF or JSON reply.
+  ApiSecurityHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-api-security'
+        SecurityHeadersConfig:
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            IncludeSubdomains: false
+            Override: true
+          ContentTypeOptions:
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: strict-origin-when-cross-origin
+            Override: true
+
   Distribution:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -322,6 +391,7 @@ Resources:
           ViewerProtocolPolicy: redirect-to-https
           Compress: true
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+          ResponseHeadersPolicyId: !Ref SiteSecurityHeaders
           FunctionAssociations:
             - EventType: viewer-request
               FunctionARN: !GetAtt SpaRewrite.FunctionMetadata.FunctionARN
@@ -334,6 +404,88 @@ Resources:
             CachedMethods: [GET, HEAD]
             CachePolicyId: !Ref ApiCachePolicy
             OriginRequestPolicyId: !Ref ApiOriginRequestPolicy
+            ResponseHeadersPolicyId: !Ref ApiSecurityHeaders
+
+  # ---------- Alerts (all free: CloudWatch's 10 free alarms, SNS email, 2 free budgets) ----------
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlerts
+    Properties:
+      TopicName: !Sub ${AWS::StackName}-alerts
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+
+  # The API is failing: 5 or more errors within 5 minutes.
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAlerts
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-api-errors
+      AlarmDescription: The API threw 5+ errors in 5 minutes. Check the ApiLogs log group.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ApiFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
+  # Requests are being turned away because too many copies of the API are running.
+  ApiThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAlerts
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-api-throttles
+      AlarmDescription: The API refused requests (throttled) in the last 5 minutes.
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ApiFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  # The site should cost $0. Email as soon as AWS charges or forecasts any money at all.
+  CostBudget:
+    Type: AWS::Budgets::Budget
+    Condition: HasBudget
+    Properties:
+      Budget:
+        BudgetName: findmysyllabus-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: 1
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 1
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlertEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlertEmail
 
 Outputs:
   SiteUrl:
