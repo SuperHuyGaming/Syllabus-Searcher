@@ -14,6 +14,7 @@ const VISITOR_KEY = 'bt-visitor';
 const SEEN_KEY = 'fms-seen';
 const SESSION_KEY = 'fms-session';
 const OPT_OUT_KEY = 'fms-analytics-optout';
+const OWNER_KEY = 'fms-owner';
 export const IDLE_MS = 30 * 60 * 1000;
 
 function read(storage, key) {
@@ -37,6 +38,16 @@ export function isOptedOut(win = window) {
   return read(win.localStorage, OPT_OUT_KEY) === '1';
 }
 
+// A browser that has signed into /admin is the owner's (or an agent working in the owner's browser):
+// it never counts as a visitor, here or in the footer counter.
+export function isOwnerDevice(win = window) {
+  return read(win.localStorage, OWNER_KEY) === '1';
+}
+
+export function markOwnerDevice(win = window) {
+  write(win.localStorage, OWNER_KEY, '1');
+}
+
 export function setOptOut(optOut, win = window) {
   write(win.localStorage, OPT_OUT_KEY, optOut ? '1' : null);
 }
@@ -51,7 +62,7 @@ export function analyticsAllowed(win = window) {
   const host = win.location?.hostname || '';
   if (!host || host === 'localhost' || host.startsWith('127.') || host === '[::1]') return false;
   if (win.navigator?.webdriver) return false;
-  return !browserDeclines(win) && !isOptedOut(win);
+  return !browserDeclines(win) && !isOptedOut(win) && !isOwnerDevice(win);
 }
 
 export function visitor(win = window) {
@@ -93,8 +104,8 @@ export function send(payload, win = window) {
 }
 
 export function trackAdminSignin(win = window) {
-  if (!analyticsAllowed(win)) return;
-  send({ type: 'admin_signin', visitor: visitor(win).id }, win);
+  if (analyticsAllowed(win)) send({ type: 'admin_signin', visitor: visitor(win).id }, win);
+  markOwnerDevice(win);
 }
 
 // One page view per route, then the seconds it was visible, sent when the visitor leaves it.

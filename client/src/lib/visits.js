@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react';
+import { isOptedOut, isOwnerDevice } from './analytics';
 
 // Visitor counter shared with bentruong.dev (a Cloudflare Worker at /api/visits).
-// A random visitor ID in localStorage counts toward the total once; a random session ID
-// in sessionStorage sends a heartbeat every 30s while the tab is visible, which is what
-// 'online now' counts. Nothing personal is sent or stored. Only runs on the production
-// hostname, so local dev, tests and staging never add to the numbers.
+// A random visitor ID in localStorage counts toward the total once its visit has lasted 10 seconds
+// (the Worker measures that); a random session ID in sessionStorage sends a heartbeat every 30s
+// while the tab is visible, which is what 'here now' counts. Nothing personal is sent or stored.
+// Only runs on the production hostname, so local dev, tests and staging never add to the numbers.
+// Automated browsers, bots, the owner's own browsers (signed into /admin) and visitors who opted out
+// on /privacy only read the numbers.
 const API = 'https://bentruong.dev/api/visits';
+const HEARTBEAT_MS = 30000;
+const COUNTED_AFTER_MS = 10500; // just past the Worker's 10-second mark
+const BOT = /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit/i;
 
 function storedId(storage, key) {
   try {
@@ -20,30 +26,49 @@ function storedId(storage, key) {
   }
 }
 
+export function countsAsVisitor(win = window) {
+  const nav = win.navigator || {};
+  return !nav.webdriver && !BOT.test(nav.userAgent || '') && !isOwnerDevice(win) && !isOptedOut(win);
+}
+
 export function useVisits(site, productionHost) {
   const [counts, setCounts] = useState(null);
   useEffect(() => {
     if (typeof window === 'undefined' || window.location.hostname !== productionHost) return undefined;
-    const visitor = storedId(window.localStorage, 'bt-visitor');
-    const session = storedId(window.sessionStorage, 'bt-session');
     let stopped = false;
-    const ping = () =>
-      fetch(API, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ site, visitor, session }),
-      })
-        .then((r) => (r.ok ? r.json() : null))
+    const show = (r) =>
+      r
+        .then((res) => (res.ok ? res.json() : null))
         .then((d) => d && !stopped && setCounts(d))
         .catch(() => {});
-    const onVisible = () => document.visibilityState === 'visible' && ping();
+
+    if (!countsAsVisitor(window)) {
+      show(fetch(`${API}?site=${encodeURIComponent(site)}`));
+      return () => {
+        stopped = true;
+      };
+    }
+
+    const visitor = storedId(window.localStorage, 'bt-visitor');
+    const session = storedId(window.sessionStorage, 'bt-session');
+    const ping = () =>
+      show(
+        fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ site, visitor, session, path: window.location.pathname }),
+        })
+      );
+    const whenVisible = () => document.visibilityState === 'visible' && ping();
     ping();
-    const timer = setInterval(onVisible, 30000);
-    document.addEventListener('visibilitychange', onVisible);
+    const counted = setTimeout(whenVisible, COUNTED_AFTER_MS);
+    const timer = setInterval(whenVisible, HEARTBEAT_MS);
+    document.addEventListener('visibilitychange', whenVisible);
     return () => {
       stopped = true;
+      clearTimeout(counted);
       clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('visibilitychange', whenVisible);
     };
   }, [site, productionHost]);
   return counts;
