@@ -234,7 +234,9 @@ function Page() {
               )}
               {visits && (
                 <>
-                  {visits.live} here now, {visits.total.toLocaleString()} visitors.{' '}
+                  {visits.live} here now,{' '}
+                  {Number.isFinite(visits.today) && <>{visits.today.toLocaleString()} today, </>}
+                  {visits.total.toLocaleString()} visitors.{' '}
                 </>
               )}
               Not affiliated with any of the schools listed.

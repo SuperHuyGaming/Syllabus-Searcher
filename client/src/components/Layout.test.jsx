@@ -21,8 +21,9 @@ vi.mock('../api', () => ({
   },
 }));
 
+const visitCounts = vi.hoisted(() => ({ current: null }));
 vi.mock('../lib/visits', () => ({
-  useVisits: () => null,
+  useVisits: () => visitCounts.current,
 }));
 
 vi.mock('../lib/analytics', () => ({
@@ -136,5 +137,21 @@ describe('Header and footer navigation', () => {
       ['Copyright & removal', '/copyright'],
       ['Admin', '/admin'],
     ]);
+  });
+});
+
+describe('Footer visitor counts', () => {
+  test('shows here now, today and the total', async () => {
+    visitCounts.current = { live: 2, today: 14, total: 1234 };
+    renderLayout();
+    expect(await screen.findByText(/2 here now, 14 today, 1,234 visitors\./)).toBeInTheDocument();
+    visitCounts.current = null;
+  });
+
+  test('leaves out today when the counter does not send it', async () => {
+    visitCounts.current = { live: 1, total: 857 };
+    renderLayout();
+    expect(await screen.findByText(/1 here now, 857 visitors\./)).toBeInTheDocument();
+    visitCounts.current = null;
   });
 });
