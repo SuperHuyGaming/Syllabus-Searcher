@@ -4,6 +4,9 @@ import { pluralize } from './plural';
 import { professorPath } from './professors';
 
 export const SITE_NAME = 'findmysyllabus';
+export const SITE_URL = 'https://findmysyllabus.bentruong.dev';
+// The share image for every page (1200 x 630), always an absolute URL so link previews can fetch it.
+export const SHARE_IMAGE = `${SITE_URL}/og-image.png`;
 export const DEFAULT_TITLE = SITE_NAME;
 export const DEFAULT_DESCRIPTION =
   'Find past GMU and university course syllabi by course, term, and professor, or search inside syllabi.';
@@ -99,9 +102,11 @@ export function usePageMeta({ title, description, canonical, type = 'website', j
     setMeta('property', 'og:title', resolvedTitle);
     setMeta('property', 'og:description', resolvedDesc);
     setMeta('property', 'og:url', resolvedUrl);
-    setMeta('name', 'twitter:card', 'summary');
+    setMeta('property', 'og:image', SHARE_IMAGE);
+    setMeta('name', 'twitter:card', 'summary_large_image');
     setMeta('name', 'twitter:title', resolvedTitle);
     setMeta('name', 'twitter:description', resolvedDesc);
+    setMeta('name', 'twitter:image', SHARE_IMAGE);
     setCanonical(resolvedUrl);
     setJsonLd(jsonLdText);
 
