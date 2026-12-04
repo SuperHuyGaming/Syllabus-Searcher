@@ -22,6 +22,36 @@
   font-display: swap;
 }
 
+/* Local fonts scaled to match the web fonts above (measured in Chrome against the same text), so the
+   page keeps its layout when the web fonts swap in. Where the local font is missing, these do nothing
+   and the next font in the stack is used. */
+@font-face {
+  font-family: "Roboto Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Helvetica");
+  size-adjust: 99.18%;
+  ascent-override: 95.78%;
+  descent-override: 25.21%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Roboto Serif Fallback";
+  src: local("Georgia");
+  size-adjust: 101.66%;
+  ascent-override: 91.49%;
+  descent-override: 23.61%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Roboto Mono Fallback";
+  src: local("Courier New");
+  size-adjust: 100%;
+  ascent-override: 105%;
+  descent-override: 27%;
+  line-gap-override: 0%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
