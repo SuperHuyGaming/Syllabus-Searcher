@@ -5,6 +5,18 @@ import { api } from '../api';
 import { countLabel } from '../lib/plural';
 
 const STORAGE_KEY = 'requested-syllabi';
+// Read by screen readers, invisible on screen. Sizes are strings: in MUI's sx a bare 1 means 100%.
+const SCREEN_READER_ONLY = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  p: 0,
+  m: '-1px',
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+};
 
 function requestedBefore(code) {
   try {
@@ -47,7 +59,7 @@ export default function RequestSyllabus({ code, display }) {
       <Typography variant="body2" color="text.secondary">
         {count > 0 ? `${countLabel(count, 'student has', 'students have')} asked for this syllabus.` : 'Be the first to ask for it.'}
       </Typography>
-      <Box role="status" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+      <Box role="status" sx={SCREEN_READER_ONLY}>
         {asked && send.isSuccess ? 'Request sent.' : ''}
       </Box>
       {send.isError && <Alert severity="error" sx={{ flexBasis: '100%' }}>{send.error.message}</Alert>}

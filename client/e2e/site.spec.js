@@ -241,7 +241,7 @@ test('unknown pages show not found', async ({ page }) => {
 });
 
 test('no horizontal scrolling', async ({ page }) => {
-  for (const path of ['/', '/?school=gmu', '/courses/CS310', '/professors?school=gmu', '/upload?school=gmu', '/copyright']) {
+  for (const path of ['/', '/?school=gmu', '/courses/CS310', '/courses/MATH113', '/professors?school=gmu', '/upload?school=gmu', '/copyright']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
