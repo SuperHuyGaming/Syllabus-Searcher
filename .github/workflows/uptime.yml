@@ -1,0 +1,48 @@
+# Checks the live site every 10 minutes. A failed run emails the repository owner (GitHub's
+# default for failed scheduled workflows), so an outage is noticed before a demo, not during one.
+# Scheduled runs only happen from main and can start a few minutes late.
+name: Uptime
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE: https://findmysyllabus.bentruong.dev
+    steps:
+      - name: Home page loads
+        run: |
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 20 --compressed "$SITE/" -o home.html
+          grep -q '<div id="root"></div>' home.html
+          grep -q 'og-image.png' home.html
+
+      - name: API and databases answer
+        run: curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 20 "$SITE/api/health"
+
+      - name: A course with syllabi loads
+        run: |
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 20 "$SITE/api/courses/CS310" -o course.json
+          jq -e '.offerings | length > 0' course.json
+
+      - name: A syllabus opens
+        run: |
+          id=$(jq -r '.offerings[0].fileId' course.json)
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' --retry 3 --retry-all-errors --max-time 20 "$SITE/api/syllabi/$id")
+          echo "syllabus $id -> $code"
+          [ "$code" = 200 ] || [ "$code" = 302 ]
+
+      - name: Course pages get their own title (Cloudflare Worker)
+        run: |
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 20 --compressed "$SITE/courses/CS310" -o page.html
+          grep -q '<title>CS 310' page.html
