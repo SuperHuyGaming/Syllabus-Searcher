@@ -164,7 +164,9 @@ module.exports = ({ catalog, departments, files, search, coverage }) => {
         if (!file) throw new HttpError(404, 'Syllabus not found');
         if (file.link) {
           if (!isAllowedLink(file.link)) throw new HttpError(404, 'Syllabus not found');
-          return redirect(file.link, LINK_CACHE);
+          // Encode spaces and other unsafe characters (Georgia Tech file names have spaces); already
+          // encoded ones like %20 stay as they are.
+          return redirect(new URL(file.link).href, LINK_CACHE);
         }
         const extra = file.contentType.startsWith('text/html') ? HTML_SANDBOX : {};
         return binary(file.buffer, file.contentType, {

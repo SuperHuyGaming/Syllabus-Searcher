@@ -331,6 +331,24 @@ describe('catalog routes', () => {
     expect(gmuRes.headers.Location).toBe(gmuLink);
   });
 
+  test('encodes spaces in linked syllabus addresses without double-encoding', async () => {
+    const deps = fakes();
+    deps.files.read.mockResolvedValue({
+      link: 'https://syllabus.gatech.edu/sites/default/files/2026-11/MATH 1554 Syllabus for Spring 2027.pdf',
+      contentType: 'application/pdf',
+      filename: 'math1554.pdf',
+    });
+    const res = await createApp(deps)(event('GET', `/api/syllabi/${FILE_ID}`));
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.Location).toBe(
+      'https://syllabus.gatech.edu/sites/default/files/2026-11/MATH%201554%20Syllabus%20for%20Spring%202027.pdf'
+    );
+
+    deps.files.read.mockResolvedValue({ link: 'https://cs.gmu.edu/a%20b.pdf', contentType: 'application/pdf', filename: 'a.pdf' });
+    const encoded = await createApp(deps)(event('GET', `/api/syllabi/${FILE_ID}`));
+    expect(encoded.headers.Location).toBe('https://cs.gmu.edu/a%20b.pdf');
+  });
+
   test.each([
     'http://d101vc9winf8ln.cloudfront.net/syllabuses/99/original/hist100.pdf',
     'https://evilgmu.edu/hist100.pdf',
