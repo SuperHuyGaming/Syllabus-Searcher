@@ -140,7 +140,7 @@ def test_store_link_file_and_file_for_round_trip():
     assert doc["filename"] == "HIST121.pdf" and doc["length"] == 54321 and doc["link"] == url
 
 
-def test_only_chss_and_masonkorea_opt_into_link_only(monkeypatch):
+def test_only_link_only_sources_opt_into_link_only(monkeypatch):
     fake = FakeStore()
     seen = []
 
@@ -157,4 +157,22 @@ def test_only_chss_and_masonkorea_opt_into_link_only(monkeypatch):
     monkeypatch.setattr(scrape.listings, "save_all", fake_save_all)
     assert scrape.main(["--no-catalog", "--sources", "math,chss,masonkorea"]) == 0
     assert seen == [False, True, True]
-    assert scrape.LINK_ONLY_SOURCES == {"chss", "masonkorea"}
+    assert scrape.LINK_ONLY_SOURCES == {"chss", "masonkorea", "gatech"}
+
+
+def test_link_only_sources_stop_when_the_main_database_is_nearly_full(monkeypatch):
+    fake = FakeStore()
+    seen = []
+    monkeypatch.setattr(scrape, "Store", lambda: fake)
+    monkeypatch.setattr(scrape, "load_dotenv", lambda: None)
+    monkeypatch.setattr(scrape, "main_cluster_mb", lambda store: scrape.LINK_ONLY_GUARD_MB + 1)
+    monkeypatch.setitem(scrape.LISTING_SOURCES, "math", lambda fetcher, since, **kw: iter([]))
+    monkeypatch.setitem(scrape.LISTING_SOURCES, "gatech", lambda fetcher, since, **kw: iter([]))
+
+    def fake_save_all(store, fetcher, items, limit=0, link_only=False):
+        seen.append(link_only)
+        return {"saved": 0, "exists": 0, "skipped": 0}
+
+    monkeypatch.setattr(scrape.listings, "save_all", fake_save_all)
+    assert scrape.main(["--no-catalog", "--sources", "math,gatech"]) == 0
+    assert seen == [False]  # gatech skipped

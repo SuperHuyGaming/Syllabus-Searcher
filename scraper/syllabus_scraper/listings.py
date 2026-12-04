@@ -46,8 +46,15 @@ def dept_of(code):
     return re.match(r"(?:[a-z]+:)?[A-Z]+", code).group(0).rsplit(":", 1)[-1]
 
 
+def dept_key(code):
+    """The department a course is filed under, with its school: "CS310" -> "CS", "gatech:CS1301" -> "gatech:CS"."""
+    school, _, bare = code.rpartition(":")
+    return f"{school}:{dept_of(bare)}" if school else dept_of(bare)
+
+
 def keeps_all(codes, keep_all=KEEP_ALL, special_topics=None):
-    if any(dept_of(code) in keep_all for code in codes):
+    # KEEP_ALL is about GMU's subjects; another school's CS keeps the newest syllabus per course.
+    if any(":" not in code and dept_of(code) in keep_all for code in codes):
         return True
     if special_topics is None:
         return False
@@ -79,7 +86,8 @@ def mentions_course(data, content_type, codes):
     if not content_type.startswith("text/html"):
         return True
     text = extract_text(data, content_type)
-    return any(re.search(rf"(?<!\d){re.escape(code[len(dept_of(code)):])}(?!\d)", text) for code in codes)
+    numbers = [re.sub(r"^(?:[a-z]+:)?[A-Z]+", "", code) for code in codes]
+    return any(re.search(rf"(?<!\d){re.escape(number)}(?!\d)", text) for number in numbers)
 
 
 def dedupe(items):
@@ -217,9 +225,9 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
             topic = extract_topic_from_text(raw_text, codes=row.codes, catalog_title=catalog_title or "")
     for code in row.codes:
         if topic:
-            store.save_offering(dept_of(code), code, row, file_id, content_type, url, topic=topic)
+            store.save_offering(dept_key(code), code, row, file_id, content_type, url, topic=topic)
         else:
-            store.save_offering(dept_of(code), code, row, file_id, content_type, url)
+            store.save_offering(dept_key(code), code, row, file_id, content_type, url)
 
     store.save_text(file_id, text_doc(row, row.codes, text, topic=topic))
     summary = rules.summarize(text)
