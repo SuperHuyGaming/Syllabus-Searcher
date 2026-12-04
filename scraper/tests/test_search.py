@@ -596,3 +596,61 @@ def test_scrape_cli_search_source_and_budget_guard(monkeypatch):
     assert seen_calls[0]["budget"] == 25 and seen_calls[0]["school"] == "gmu" and seen_calls[0]["dry_run"] is False
 
 
+
+
+class TavilySession(FakeSession):
+    """Answers Tavily's POST with Google-style items turned into Tavily results."""
+
+    def __init__(self, status=200, **kw):
+        super().__init__(**kw)
+        self.status = status
+        self.posts = []
+
+    def post(self, url, json=None, headers=None, timeout=30):
+        assert url == search.TAVILY_URL
+        self.posts.append({"json": json, "headers": headers})
+        if self.status != 200:
+            return FakeResponse(self.status, json_data={"detail": {"error": "plan limit reached"}})
+        items = self.search_responses.get(json["query"], [])
+        return FakeResponse(200, json_data={"results": [
+            {"url": i["link"], "title": i.get("title", ""), "content": i.get("snippet", "")} for i in items]})
+
+
+def _one_course_store(usage=None):
+    cov = {
+        "_id": "gmu", "school": "gmu",
+        "totals": {"courses": 1, "withSyllabi": 0, "withoutSyllabi": 1},
+        "departments": [{"dept": "CS", "courses": 1, "withSyllabi": 0, "withoutSyllabi": 1, "missingCourses": ["CS 101"]}],
+    }
+    return FakeStore(coverage_doc=cov, search_usage=usage or [])
+
+
+def test_tavily_search_maps_results_to_google_items():
+    session = TavilySession(search_responses={"q": [{"link": "https://x.gmu.edu/a.pdf", "title": "T", "snippet": "S"}]})
+    assert search.tavily_search(session, "q", api_key="tvly-k") == [
+        {"link": "https://x.gmu.edu/a.pdf", "title": "T", "snippet": "S"}]
+    assert session.posts[0]["headers"]["Authorization"] == "Bearer tvly-k"
+    assert session.posts[0]["json"]["search_depth"] == "basic"
+
+
+def test_tavily_plan_limit_stops_the_run():
+    now = datetime(2026, 12, 4, 12, 0, 0, tzinfo=timezone.utc)
+    session = TavilySession(status=432)
+    counts = search.run_search(_one_course_store(), budget=95, tavily_key="tvly-k", session=session,
+                               sleep=lambda _: None, now=now)
+    assert counts["errors"] == 1 and counts["queries"] == 1
+    assert session.search_calls == []  # never fell back to Google
+
+
+def test_tavily_runs_use_their_own_daily_and_monthly_caps(monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-k")
+    now = datetime(2026, 12, 4, 12, 0, 0, tzinfo=timezone.utc)
+    # Google's counter for today is full, but Tavily keeps its own; this month 949 of 950 are used.
+    store = _one_course_store([{"_id": "2026-12-04", "queries": 100}, {"_id": "tavily:2026-12", "queries": 949}])
+    session = TavilySession()
+    counts = search.run_search(store, budget=95, session=session, sleep=lambda _: None, now=now)
+    assert counts["queries"] == 1  # only one left this month, so no fallback query
+    assert store.db["search_usage"].find_one({"_id": "tavily:2026-12"})["queries"] == 950
+    tracker = search.BudgetTracker(store.db, limit=95, today=now.date(), prefix="tavily:",
+                                   monthly_limit=search.TAVILY_MONTHLY_BUDGET)
+    assert not tracker.can_spend()
