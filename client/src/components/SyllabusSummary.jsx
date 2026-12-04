@@ -43,8 +43,8 @@ export default function SyllabusSummary({ record, hideOverview = false }) {
                 }}
               >
                 <tbody>
-                  {s.grading.map((row) => (
-                    <tr key={row.item}>
+                  {s.grading.map((row, i) => (
+                    <tr key={`${row.item}-${i}`}>
                       <td>{row.item}</td>
                       <td>
                         <strong>{row.weight}</strong>
@@ -90,14 +90,14 @@ function Part({ title, items, chips, children }) {
       {items?.length > 0 &&
         (chips ? (
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.6, mt: 0.25 }}>
-            {items.map((item) => (
-              <Chip key={item} size="small" variant="outlined" label={item} />
+            {items.map((item, i) => (
+              <Chip key={`${item}-${i}`} size="small" variant="outlined" label={item} />
             ))}
           </Stack>
         ) : (
           <Box component="ul" sx={{ m: 0, pl: 2.5, '& li': { mb: 0.25 } }}>
-            {items.map((item) => (
-              <Typography component="li" variant="body2" key={item}>
+            {items.map((item, i) => (
+              <Typography component="li" variant="body2" key={`${item}-${i}`}>
                 {item}
               </Typography>
             ))}

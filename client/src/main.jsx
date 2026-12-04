@@ -8,7 +8,12 @@ import App from './App';
 
 // Syllabus data changes rarely, so keep fetched data fresh for 5 minutes.
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 5 * 60 * 1000, retry: 1 } },
+  defaultOptions: {
+    queries: {
+      staleTime: 5 * 60 * 1000,
+      retry: (count, error) => !(error?.status >= 400 && error?.status < 500) && count < 1,
+    },
+  },
 });
 
 createRoot(document.getElementById('root')).render(

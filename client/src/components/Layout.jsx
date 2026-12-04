@@ -21,6 +21,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import SettingsBrightnessOutlinedIcon from '@mui/icons-material/SettingsBrightnessOutlined';
+import ErrorBoundary from './ErrorBoundary';
 import Wrap from './Wrap';
 import { api } from '../api';
 import { DEFAULT_SCHOOL } from '../lib/courses';
@@ -198,10 +199,14 @@ function Page() {
 
       <Box component="main" id="top" sx={{ flexGrow: 1 }}>
         {home ? (
-          <Outlet />
+          <ErrorBoundary resetKey={pathname}>
+            <Outlet />
+          </ErrorBoundary>
         ) : (
           <Wrap sx={{ py: { xs: 3, md: 4 } }}>
-            <Outlet />
+            <ErrorBoundary resetKey={pathname}>
+              <Outlet />
+            </ErrorBoundary>
           </Wrap>
         )}
       </Box>

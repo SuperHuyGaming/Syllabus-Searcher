@@ -81,8 +81,8 @@ export default function Professor() {
               </Typography>
             </Stack>
             <Stack spacing={1.25}>
-              {group.offerings.map((o) => (
-                <Card key={o.fileId + o.code + o.section} variant="outlined">
+              {group.offerings.map((o, i) => (
+                <Card key={o.id || `${o.fileId}-${o.code}-${o.section}-${i}`} variant="outlined">
                   <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', '&:last-child': { pb: 2.5 } }}>
                     <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                       <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap', mb: 0.5 }}>
@@ -99,7 +99,7 @@ export default function Professor() {
                       </Stack>
                       <Stack direction="row" spacing={1} sx={{ mt: 0.5, flexWrap: 'wrap', gap: 1 }}>
                         <Chip size="small" label={`Section ${o.section}`} />
-                        {o.coInstructors.length > 0 && (
+                        {o.coInstructors?.length > 0 && (
                           <Chip size="small" variant="outlined" label={`With ${o.coInstructors.join(', ')}`} />
                         )}
                       </Stack>

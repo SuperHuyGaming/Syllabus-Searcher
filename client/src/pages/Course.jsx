@@ -53,7 +53,7 @@ export default function Course() {
     () =>
       groupByTerm(
         offerings.filter(
-          (o) => (term === ALL || o.termKey === term) && (instructor === ALL || o.instructors.includes(instructor))
+          (o) => (term === ALL || o.termKey === term) && (instructor === ALL || (o.instructors || []).includes(instructor))
         )
       ),
     [offerings, term, instructor]
@@ -62,7 +62,7 @@ export default function Course() {
   usePageMeta(
     course
       ? { ...courseMeta(course, school), jsonLd: courseJsonLd(course, school) }
-      : { title: `${displayCourse(code)} syllabus · ${school.name}`, canonical: `/courses/${code}` }
+      : { title: `${displayCourse(code)} syllabus · ${school?.name || schoolOf(code).toUpperCase()}`, canonical: `/courses/${code}` }
   );
 
   if (isPending) return <CourseSkeleton />;
@@ -237,7 +237,7 @@ function CourseSyllabi({ code, display, rollup, term, setTerm, terms, instructor
             </Stack>
             <Card sx={{ '&:has(a:hover)': { transform: 'none' } }}>
               {group.offerings.map((o, i) => (
-                <Box key={o.fileId + o.section}>
+                <Box key={o.id || `${o.fileId}-${o.section}-${i}`}>
                   {i > 0 && <Divider />}
                   <OfferingRow offering={o} courseCode={code} courseDisplay={display} />
                 </Box>

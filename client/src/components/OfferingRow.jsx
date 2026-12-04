@@ -25,13 +25,14 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
   const [menu, setMenu] = useState(null);
   const [reporting, setReporting] = useState(false);
   const summarized = hasSummary(o.summary?.summary);
-  const people = o.instructors.filter((name) => !PLACEHOLDER.test(name));
+  const instructors = o.instructors || [];
+  const people = instructors.filter((name) => !PLACEHOLDER.test(name));
   const removalUrl = removalRequestUrl({
     code: courseCode,
     display: courseDisplay,
     termLabel: o.termLabel,
     section: o.section,
-    instructors: o.instructors,
+    instructors,
     fileId: o.fileId,
     id: o.id,
   });
@@ -57,8 +58,8 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
           </Typography>
         )}
         <Typography sx={{ fontWeight: 600, fontSize: '1.02rem' }}>
-          {o.instructors.map((name, i) => (
-            <span key={name}>
+          {instructors.map((name, i) => (
+            <span key={`${name}-${i}`}>
               {i > 0 && '; '}
               {PLACEHOLDER.test(name) ? (
                 name
