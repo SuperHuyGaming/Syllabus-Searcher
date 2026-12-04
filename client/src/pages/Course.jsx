@@ -99,12 +99,12 @@ export default function Course() {
       {offerings.length === 0 ? (
         <Stack spacing={2}>
           <Alert severity="info">No syllabi for {course.display} yet.</Alert>
-          <RequestSyllabus code={course.code} display={course.display} />
+          <RequestSyllabus key={course.code} code={course.code} display={course.display} />
           <UploadPrompt code={code} first hasOnlineHint={Boolean(course.hasOnlineHint)} />
         </Stack>
       ) : (
         <CourseSyllabi
-          code={code}
+          code={course.code}
           display={course.display}
           rollup={course.rollup}
           term={term}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, Button, Typography } from '@mui/material';
+import { Alert, Box, Button, Typography } from '@mui/material';
 import { api } from '../api';
 import { countLabel } from '../lib/plural';
 
@@ -44,13 +44,13 @@ export default function RequestSyllabus({ code, display }) {
       <Button variant="outlined" onClick={() => send.mutate()} disabled={asked || send.isPending}>
         {asked ? 'Requested' : `Request the ${display} syllabus`}
       </Button>
-      <Typography variant="body2" color="text.secondary" role="status">
-        {send.isError
-          ? send.error.message
-          : count > 0
-            ? `${countLabel(count, 'student has', 'students have')} asked for this syllabus.`
-            : 'Be the first to ask for it.'}
+      <Typography variant="body2" color="text.secondary">
+        {count > 0 ? `${countLabel(count, 'student has', 'students have')} asked for this syllabus.` : 'Be the first to ask for it.'}
       </Typography>
+      <Box role="status" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+        {asked && send.isSuccess ? 'Request sent.' : ''}
+      </Box>
+      {send.isError && <Alert severity="error" sx={{ flexBasis: '100%' }}>{send.error.message}</Alert>}
     </Box>
   );
 }

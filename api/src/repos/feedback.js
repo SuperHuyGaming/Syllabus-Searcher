@@ -26,13 +26,18 @@ function createFeedback({ db, now = () => new Date() } = {}) {
       return true;
     },
 
+    // Oldest first, so a burst of new reports never hides older ones.
     async openReports() {
       const reports = await collection('reports');
-      const docs = await reports.find({ status: 'open' }).sort({ createdAt: -1 }).limit(200).toArray();
-      return docs.map(({ _id, ...rest }) => ({ id: String(_id), ...rest }));
+      const [docs, total] = await Promise.all([
+        reports.find({ status: 'open' }).sort({ createdAt: 1 }).limit(200).toArray(),
+        reports.countDocuments({ status: 'open' }),
+      ]);
+      return { total, reports: docs.map(({ _id, ...rest }) => ({ id: String(_id), ...rest })) };
     },
 
     async resolve(id, by) {
+      if (!/^[a-f0-9]{24}$/i.test(String(id))) return false;
       const reports = await collection('reports');
       const res = await reports.updateOne(
         { _id: new ObjectId(id), status: 'open' },
@@ -63,7 +68,7 @@ function createFeedback({ db, now = () => new Date() } = {}) {
     // Most-wanted courses first.
     async topRequests({ school, limit = 100 } = {}) {
       const requests = await collection('syllabus_requests');
-      const docs = await requests.find(school ? { school } : {}).sort({ count: -1, lastAt: -1 }).limit(limit).toArray();
+      const docs = await requests.find(school ? { school: String(school) } : {}).sort({ count: -1, lastAt: -1 }).limit(limit).toArray();
       return docs.map(({ _id, ...rest }) => ({ code: _id, ...rest }));
     },
   };

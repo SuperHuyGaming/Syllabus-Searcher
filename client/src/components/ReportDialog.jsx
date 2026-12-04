@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
   Alert,
@@ -7,7 +7,9 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
   FormControlLabel,
+  FormLabel,
   Radio,
   RadioGroup,
   TextField,
@@ -25,28 +27,45 @@ export const REPORT_REASONS = [
 
 // "Report a problem" on one syllabus. Reports go to the admin page's Reports tab.
 export default function ReportDialog({ open, onClose, courseCode, courseDisplay, offering }) {
+  const id = useId();
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [email, setEmail] = useState('');
   const send = useMutation({
     mutationFn: () =>
-      api.report({ code: courseCode, fileId: offering.fileId, offeringId: offering.id, reason, note, email }),
+      api.report({
+        code: courseCode,
+        fileId: offering.fileId,
+        offeringId: offering.id,
+        reason,
+        note,
+        email: reason === 'removal' ? email : '',
+      }),
   });
 
-  function close() {
-    onClose();
-    // Reset after the closing animation, so the form doesn't flash empty.
-    setTimeout(() => {
-      setReason('');
-      setNote('');
-      setEmail('');
-      send.reset();
-    }, 200);
+  // Cleared once the dialog has finished closing, so the form doesn't flash empty.
+  function reset() {
+    setReason('');
+    setNote('');
+    setEmail('');
+    send.reset();
   }
 
+  // Stays open while a report is sending, so its answer lands in this dialog.
+  const close = () => {
+    if (!send.isPending) onClose();
+  };
+
   return (
-    <Dialog open={open} onClose={close} fullWidth maxWidth="xs" aria-labelledby="report-title">
-      <DialogTitle id="report-title">
+    <Dialog
+      open={open}
+      onClose={close}
+      fullWidth
+      maxWidth="xs"
+      aria-labelledby={`${id}-title`}
+      slotProps={{ transition: { onExited: reset } }}
+    >
+      <DialogTitle id={`${id}-title`}>
         Report a problem with this {courseDisplay} syllabus
       </DialogTitle>
       {send.isSuccess ? (
@@ -55,7 +74,7 @@ export default function ReportDialog({ open, onClose, courseCode, courseDisplay,
             <Alert severity="success">Report sent. Thanks for helping keep the syllabi right.</Alert>
           </DialogContent>
           <DialogActions>
-            <Button onClick={close}>Close</Button>
+            <Button onClick={close} autoFocus>Close</Button>
           </DialogActions>
         </>
       ) : (
@@ -66,11 +85,14 @@ export default function ReportDialog({ open, onClose, courseCode, courseDisplay,
           }}
         >
           <DialogContent sx={{ pt: 0 }}>
-            <RadioGroup aria-label="What’s wrong?" value={reason} onChange={(e) => setReason(e.target.value)}>
-              {REPORT_REASONS.map((r) => (
-                <FormControlLabel key={r.value} value={r.value} control={<Radio size="small" />} label={r.label} />
-              ))}
-            </RadioGroup>
+            <FormControl>
+              <FormLabel id={`${id}-reason`}>What’s wrong?</FormLabel>
+              <RadioGroup aria-labelledby={`${id}-reason`} value={reason} onChange={(e) => setReason(e.target.value)}>
+                {REPORT_REASONS.map((r) => (
+                  <FormControlLabel key={r.value} value={r.value} control={<Radio size="small" />} label={r.label} />
+                ))}
+              </RadioGroup>
+            </FormControl>
             <TextField
               label="Details (optional)"
               value={note}
@@ -78,12 +100,12 @@ export default function ReportDialog({ open, onClose, courseCode, courseDisplay,
               multiline
               minRows={2}
               fullWidth
-              inputProps={{ maxLength: 1000 }}
+              slotProps={{ htmlInput: { maxLength: 1000 } }}
               sx={{ mt: 2 }}
             />
             {reason === 'removal' && (
               <TextField
-                label="Your school email, so we can confirm"
+                label="Your school email, so we can confirm (optional)"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -94,7 +116,7 @@ export default function ReportDialog({ open, onClose, courseCode, courseDisplay,
             {send.isError && <Alert severity="error" sx={{ mt: 2 }}>{send.error.message}</Alert>}
           </DialogContent>
           <DialogActions>
-            <Button onClick={close}>Cancel</Button>
+            <Button onClick={close} disabled={send.isPending}>Cancel</Button>
             <Button type="submit" variant="contained" disabled={!reason || send.isPending}>
               {send.isPending ? 'Sending…' : 'Send report'}
             </Button>

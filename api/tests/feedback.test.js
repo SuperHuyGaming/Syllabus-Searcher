@@ -18,7 +18,7 @@ const parse = (res) => JSON.parse(res.body);
 function fakes({ allow = true } = {}) {
   return {
     catalog: {
-      getCourse: jest.fn(async (code) => (code === 'CS310' ? { code, offerings: [] } : null)),
+      getCourseMeta: jest.fn(async (code) => (code === 'CS310' ? { code } : null)),
       hitRateLimit: jest.fn().mockResolvedValue(allow),
     },
     departments: { course: jest.fn(async (code) => (code === 'gatech:CS1301' ? { code } : null)) },
@@ -27,7 +27,7 @@ function fakes({ allow = true } = {}) {
       report: jest.fn().mockResolvedValue(true),
       request: jest.fn().mockResolvedValue(3),
       requestCount: jest.fn().mockResolvedValue(2),
-      openReports: jest.fn().mockResolvedValue([{ id: FILE_ID, code: 'CS310', reason: 'broken-link' }]),
+      openReports: jest.fn().mockResolvedValue({ total: 1, reports: [{ id: FILE_ID, code: 'CS310', reason: 'broken-link' }] }),
       topRequests: jest.fn().mockResolvedValue([{ code: 'CS310', count: 3 }]),
       resolve: jest.fn().mockResolvedValue(true),
     },
@@ -51,8 +51,27 @@ describe('problem reports', () => {
     expect((await app(event('POST', '/api/reports', { body: { code: 'CS310', reason: 'spam' } }))).statusCode).toBe(400);
     expect((await app(event('POST', '/api/reports', { body: { code: 'CS310', reason: 'removal', email: 'nope' } }))).statusCode).toBe(400);
     expect((await app(event('POST', '/api/reports', { body: { code: 'CS999', reason: 'other' } }))).statusCode).toBe(404);
-    const limited = createApp(fakes({ allow: false }));
-    expect((await limited(event('POST', '/api/reports', { body: { code: 'CS310', reason: 'other' } }))).statusCode).toBe(429);
+    const limited = fakes({ allow: false });
+    expect((await createApp(limited)(event('POST', '/api/reports', { body: { code: 'CS310', reason: 'other' } }))).statusCode).toBe(429);
+    expect(limited.catalog.getCourseMeta).not.toHaveBeenCalled(); // rate limit first, no database reads
+  });
+
+  test('a null body or bad path is a 400, not a crash', async () => {
+    const app = createApp(fakes());
+    const nullBody = { ...event('POST', '/api/reports'), body: Buffer.from('null').toString('base64') };
+    expect((await app(nullBody)).statusCode).toBe(400);
+    expect((await app({ ...nullBody, rawPath: '/api/requests' })).statusCode).toBe(400);
+    expect((await app(event('GET', '/api/requests/%ZZ'))).statusCode).toBe(400);
+    expect((await app(event('POST', '/api/reports', { body: { code: 'CS310', reason: 'other', fileId: 'x' } }))).statusCode).toBe(400);
+  });
+
+  test('keeps an email only on removal requests, and says so when reports are paused', async () => {
+    const deps = fakes();
+    await createApp(deps)(event('POST', '/api/reports', { body: { code: 'CS310', reason: 'other', email: 'a@gmu.edu' } }));
+    expect(deps.feedback.report.mock.calls[0][0].email).toBe('');
+    deps.feedback.report.mockResolvedValue(false);
+    const res = await createApp(deps)(event('POST', '/api/reports', { body: { code: 'CS310', reason: 'removal', email: 'a@gmu.edu' } }));
+    expect(res.statusCode).toBe(503);
   });
 });
 
@@ -77,6 +96,7 @@ describe('admin feedback', () => {
     expect((await app(event('GET', '/api/admin/feedback'))).statusCode).toBe(401);
     const res = await app(event('GET', '/api/admin/feedback', { headers: { authorization: 'Bearer good' } }));
     expect(parse(res).reports).toHaveLength(1);
+    expect(parse(res).openReports).toBe(1);
     expect(parse(res).requests[0]).toEqual({ code: 'CS310', count: 3 });
   });
 
@@ -122,6 +142,9 @@ describe('feedback repo', () => {
   test('stores open reports', async () => {
     const feedback = createFeedback({ db: memoryDb() });
     await feedback.report({ code: 'CS310', reason: 'other' });
-    expect((await feedback.openReports())[0]).toMatchObject({ code: 'CS310', status: 'open' });
+    const open = await feedback.openReports();
+    expect(open.total).toBe(1);
+    expect(open.reports[0]).toMatchObject({ code: 'CS310', status: 'open' });
+    expect(await feedback.resolve('not-an-id', 'admin@gmu.edu')).toBe(false);
   });
 });
