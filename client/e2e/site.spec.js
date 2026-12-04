@@ -241,7 +241,7 @@ test('unknown pages show not found', async ({ page }) => {
 });
 
 test('no horizontal scrolling', async ({ page }) => {
-  for (const path of ['/', '/?school=gmu', '/courses/CS310', '/professors?school=gmu', '/upload?school=gmu', '/copyright']) {
+  for (const path of ['/', '/?school=gmu', '/courses/CS310', '/courses/MATH113', '/professors?school=gmu', '/upload?school=gmu', '/copyright']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -308,4 +308,20 @@ test('the footer Copyright & removal link opens /copyright', async ({ page }) =>
   await expect(page).toHaveURL(/\/copyright$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Copyright & removal' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Requesting removal' })).toBeVisible();
+});
+
+test('the page has standard site and social tags, and their files load', async ({ page, request }) => {
+  await page.goto('/');
+  const content = (selector) => page.locator(selector).first().getAttribute('content');
+  expect(await content('meta[property="og:image"]')).toBe('https://findmysyllabus.bentruong.dev/og-image.png');
+  expect(await content('meta[name="twitter:card"]')).toBe('summary_large_image');
+  expect(await content('meta[property="og:url"]')).toBeTruthy();
+  expect(await page.locator('link[rel="canonical"]').count()).toBe(1);
+  const ld = JSON.parse(await page.locator('script[type="application/ld+json"]:not([data-seo-jsonld])').textContent());
+  expect(ld['@graph'].map((n) => n['@type'])).toEqual(['WebSite', 'Organization']);
+  for (const file of ['/favicon.svg', '/favicon-32.png', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/og-image.png', '/site.webmanifest', '/robots.txt']) {
+    expect((await request.get(file)).status(), file).toBe(200);
+  }
+  const manifest = await (await request.get('/site.webmanifest')).json();
+  expect(manifest.icons.length).toBeGreaterThan(1);
 });

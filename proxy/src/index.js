@@ -2,7 +2,7 @@
 // the visitor's IP (X-Client-Ip) with a shared secret so the API rate-limits uploads
 // per visitor instead of per Cloudflare address. Course pages also get their own title and
 // description in the HTML (meta.js), for link previews and search engines.
-import { courseFromPath, courseMeta } from './meta.js';
+import { courseFromPath, courseMeta, pagePath } from './meta.js';
 
 const API_TIMEOUT_MS = 1500; // a slow API never holds up the page: it goes out with the generic title
 
@@ -36,15 +36,19 @@ export default {
 			out.headers.set('location', `https://${url.hostname}${location.slice(origin.length + 8)}`);
 		}
 
-		const code = request.method === 'GET' ? courseFromPath(url.pathname) : null;
-		if (!code || res.status !== 200 || !(out.headers.get('content-type') || '').includes('text/html')) return out;
-		try {
-			const meta = await courseMetaFor(origin, code);
-			return meta ? withMeta(out, meta, `https://${url.hostname}`) : out;
-		} catch (err) {
-			console.error('course meta', err?.message);
-			return out;
+		if (request.method !== 'GET' || res.status !== 200 || !(out.headers.get('content-type') || '').includes('text/html')) return out;
+		const site = `https://${url.hostname}`;
+		const code = courseFromPath(url.pathname);
+		if (code) {
+			try {
+				const meta = await courseMetaFor(origin, code);
+				if (meta) return withMeta(out, meta, site);
+			} catch (err) {
+				console.error('course meta', err?.message);
+			}
 		}
+		// Every other page: point og:url and the canonical link at the page itself, not the home page.
+		return withPageUrl(out, `${site}${pagePath(url)}`);
 	},
 };
 
@@ -63,19 +67,37 @@ async function courseMetaFor(origin, code) {
 	}
 }
 
-function withMeta(response, meta, site) {
-	const canonical = `${site}${meta.canonical}`;
-	const setContent = (value) => ({ element: (el) => el.setAttribute('content', value) });
-	const rewritten = new HTMLRewriter()
-		.on('title', { element: (el) => el.setInnerContent(meta.title) })
-		.on('meta[name="description"]', setContent(meta.description))
-		.on('meta[property="og:title"]', setContent(meta.title))
-		.on('meta[property="og:description"]', setContent(meta.description))
-		.on('meta[name="twitter:title"]', setContent(meta.title))
-		.on('meta[name="twitter:description"]', setContent(meta.description))
-		.on('head', { element: (el) => el.append(`<link rel="canonical" href="${canonical.replace(/"/g, '%22')}" />`, { html: true }) })
-		.transform(response);
+function rewrite(rewriter, response) {
+	const rewritten = rewriter.transform(response);
 	const headers = new Headers(rewritten.headers);
 	headers.delete('content-length');
 	return new Response(rewritten.body, { status: rewritten.status, statusText: rewritten.statusText, headers });
+}
+
+const setHref = (value) => ({ element: (el) => el.setAttribute('href', value) });
+
+function withPageUrl(response, pageUrl) {
+	return rewrite(
+		new HTMLRewriter()
+			.on('meta[property="og:url"]', { element: (el) => el.setAttribute('content', pageUrl) })
+			.on('link[rel="canonical"]', setHref(pageUrl)),
+		response,
+	);
+}
+
+function withMeta(response, meta, site) {
+	const canonical = `${site}${meta.canonical}`;
+	const setContent = (value) => ({ element: (el) => el.setAttribute('content', value) });
+	return rewrite(
+		new HTMLRewriter()
+			.on('title', { element: (el) => el.setInnerContent(meta.title) })
+			.on('meta[name="description"]', setContent(meta.description))
+			.on('meta[property="og:title"]', setContent(meta.title))
+			.on('meta[property="og:description"]', setContent(meta.description))
+			.on('meta[name="twitter:title"]', setContent(meta.title))
+			.on('meta[name="twitter:description"]', setContent(meta.description))
+			.on('meta[property="og:url"]', setContent(canonical))
+			.on('link[rel="canonical"]', setHref(canonical)),
+		response,
+	);
 }

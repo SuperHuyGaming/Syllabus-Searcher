@@ -10,6 +10,7 @@ import {
   professorMeta,
   serializeJsonLd,
   usePageMeta,
+  SHARE_IMAGE,
 } from './seo';
 
 const GMU = { key: 'gmu', name: 'George Mason University', short: 'GMU' };
@@ -194,7 +195,9 @@ describe('usePageMeta', () => {
     expect(document.head.querySelector('meta[property="og:url"]').getAttribute('content')).toBe(
       `${window.location.origin}/courses/CS310`
     );
-    expect(document.head.querySelector('meta[name="twitter:card"]').getAttribute('content')).toBe('summary');
+    expect(document.head.querySelector('meta[name="twitter:card"]').getAttribute('content')).toBe('summary_large_image');
+    expect(document.head.querySelector('meta[property="og:image"]').getAttribute('content')).toBe(SHARE_IMAGE);
+    expect(document.head.querySelector('meta[name="twitter:image"]').getAttribute('content')).toBe(SHARE_IMAGE);
     expect(document.head.querySelector('meta[name="twitter:title"]').getAttribute('content')).toBe(
       'CS 310 Data Structures syllabus · George Mason University'
     );

@@ -43,7 +43,7 @@ export default function Home() {
   // a school's page is "/?school=gmu", and "/?dept=CS" still means GMU's CS for old links.
   const onLanding = !params.get('school') && !params.get('dept');
   const ready = Boolean(chosen && school) && !onLanding;
-  const { data: deptData } = useQuery({
+  const { data: deptData, error: deptError } = useQuery({
     queryKey: ['departments', school?.key],
     queryFn: () => api.departments(school.key),
     enabled: ready,
@@ -171,6 +171,11 @@ export default function Home() {
                     and it&apos;ll be among the first.
                   </Alert>
                 )}
+                {deptError && (
+                  <Alert severity="error" sx={{ mt: 2, maxWidth: '42rem' }}>
+                    Couldn&apos;t load subjects. Refresh the page to try again.
+                  </Alert>
+                )}
               </HomeSearch>
             </Grid>
 
@@ -211,6 +216,8 @@ export default function Home() {
                     <Skeleton variant="rounded" height={10} />
                     <Skeleton variant="text" width="75%" />
                   </Box>
+                ) : error ? (
+                  <Alert severity="error">Couldn&apos;t load this summary. Refresh the page to try again.</Alert>
                 ) : (
                   <>
                     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.5 }}>
@@ -377,7 +384,7 @@ export default function Home() {
             </Toolbar>
           </Paper>
 
-          {error && <Alert severity="error">Couldn&apos;t load courses: {error.message}</Alert>}
+          {error && <Alert severity="error">Couldn&apos;t load courses. Refresh the page to try again.</Alert>}
 
           {(isPending || shown.length > 0) && (
             <Grid container spacing={2}>

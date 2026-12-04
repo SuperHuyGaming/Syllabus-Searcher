@@ -124,6 +124,15 @@ describe('Course page special-topics and online hints', () => {
     expect(await screen.findByText(/Took this course\? Upload its syllabus/i)).toBeInTheDocument();
     expect(screen.queryByText(/spotted online/i)).not.toBeInTheDocument();
   });
+
+  test('does not crash when the course code has an unknown school prefix', async () => {
+    const err = new Error('No syllabi found for bogus:CS101');
+    err.status = 404;
+    api.course.mockRejectedValue(err);
+
+    renderCourse('bogus:CS101');
+    expect(await screen.findByText('No syllabi found for bogus:CS101')).toBeInTheDocument();
+  });
 });
 
 const EMPTY_COURSE = { code: 'CS101', display: 'CS 101', title: 'Intro', school: 'gmu', dept: 'CS', offerings: [] };

@@ -152,4 +152,10 @@ describe('Home landing state', () => {
     fireEvent.click(screen.getByRole('button', { name: 'I want a different school' }));
     await vi.waitFor(() => expect(screen.queryByText(/At a glance/)).not.toBeInTheDocument());
   });
+
+  test('shows an error message when departments fail to load', async () => {
+    api.departments.mockRejectedValue(new Error('Server error'));
+    renderHome('/?school=gmu');
+    expect(await screen.findByText("Couldn't load subjects. Refresh the page to try again.")).toBeInTheDocument();
+  });
 });
