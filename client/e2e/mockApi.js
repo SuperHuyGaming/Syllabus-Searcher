@@ -170,6 +170,9 @@ export async function mockApi(page, { onUpload } = {}) {
     const url = new URL(route.request().url());
     const path = url.pathname;
     const school = url.searchParams.get('school') || 'gmu';
+    if (path.startsWith('/api/requests/')) return route.fulfill(json({ code: decodeURIComponent(path.slice(14)), count: 0 }));
+    if (path === '/api/requests') return route.fulfill(json({ code: JSON.parse(route.request().postData() || '{}').code, count: 1 }));
+    if (path === '/api/reports') return route.fulfill(json({ ok: true }, 201));
     if (path === '/api/schools') return route.fulfill(json({ schools }));
     if (path === '/api/departments') return route.fulfill(json({ school, departments: departments[school] || [] }));
     if (path === '/api/courses') {

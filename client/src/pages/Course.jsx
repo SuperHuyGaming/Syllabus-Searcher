@@ -25,6 +25,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SummarizeIcon from '@mui/icons-material/Summarize';
 import { api } from '../api';
 import OfferingRow from '../components/OfferingRow';
+import RequestSyllabus from '../components/RequestSyllabus';
 import SyllabusSummary from '../components/SyllabusSummary';
 import ShortText from '../components/ShortText';
 import { hasRollup } from '../lib/summary';
@@ -98,6 +99,7 @@ export default function Course() {
       {offerings.length === 0 ? (
         <Stack spacing={2}>
           <Alert severity="info">No syllabi for {course.display} yet.</Alert>
+          <RequestSyllabus code={course.code} display={course.display} />
           <UploadPrompt code={code} first hasOnlineHint={Boolean(course.hasOnlineHint)} />
         </Stack>
       ) : (

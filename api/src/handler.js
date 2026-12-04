@@ -6,9 +6,11 @@ const { createUploads } = require('./repos/uploads');
 const { createSearch } = require('./repos/search');
 const { createDepartments } = require('./repos/departments');
 const { createAnalytics } = require('./repos/analytics');
+const { createFeedback } = require('./repos/feedback');
 
 const app = createApp({
   analytics: createAnalytics(),
+  feedback: createFeedback(),
   catalog: createCatalog(),
   files: createFiles(),
   uploads: createUploads(),
