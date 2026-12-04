@@ -9,6 +9,7 @@ import Professor from './pages/Professor';
 import Search from './pages/Search';
 import NotFound from './pages/NotFound';
 import Privacy from './pages/Privacy';
+import Copyright from './pages/Copyright';
 
 // Only admins load the Supabase auth code.
 const Admin = lazy(() => import('./pages/Admin'));
@@ -25,6 +26,7 @@ export default function App() {
           <Route path="search" element={<Search />} />
           <Route path="upload" element={<Upload />} />
           <Route path="privacy" element={<Privacy />} />
+          <Route path="copyright" element={<Copyright />} />
           <Route path="admin" element={<Admin />} />
           <Route path="*" element={<NotFound />} />
         </Route>

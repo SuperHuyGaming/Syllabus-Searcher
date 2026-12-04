@@ -82,6 +82,7 @@ describe('buildSitemap', () => {
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/professors</loc>');
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/search</loc>');
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/upload</loc>');
+    expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/copyright</loc>');
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/?school=unc</loc>');
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/professors?school=unc</loc>');
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/courses/CS310</loc>\n    <lastmod>2026-10-15</lastmod>');
