@@ -5,6 +5,7 @@ import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import ReportDialog from './ReportDialog';
 import SyllabusButtons from './SyllabusButtons';
 import SyllabusSummary from './SyllabusSummary';
 import { useSchool } from './School';
@@ -22,6 +23,7 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
   const schoolKey = school?.key || schoolOf(courseCode);
   const [open, setOpen] = useState(defaultOpen);
   const [menu, setMenu] = useState(null);
+  const [reporting, setReporting] = useState(false);
   const summarized = hasSummary(o.summary?.summary);
   const people = o.instructors.filter((name) => !PLACEHOLDER.test(name));
   const removalUrl = removalRequestUrl({
@@ -100,10 +102,25 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
               <OpenInNewIcon sx={{ fontSize: 15, ml: 1, color: 'text.secondary' }} aria-hidden />
             </MenuItem>
           ))}
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              setReporting(true);
+            }}
+          >
+            Report a problem
+          </MenuItem>
           <MenuItem component="a" href={removalUrl} onClick={() => setMenu(null)}>
             I&apos;m the instructor: request removal
           </MenuItem>
         </Menu>
+        <ReportDialog
+          open={reporting}
+          onClose={() => setReporting(false)}
+          courseCode={courseCode}
+          courseDisplay={courseDisplay}
+          offering={o}
+        />
       </Stack>
       {summarized && (
         <Collapse in={open} unmountOnExit sx={{ flexBasis: '100%' }}>

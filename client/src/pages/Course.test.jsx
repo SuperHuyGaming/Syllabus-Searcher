@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -15,6 +15,9 @@ vi.mock('../api', () => ({
       schools: [{ key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA' }],
     }),
     course: vi.fn(),
+    report: vi.fn(),
+    requestCount: vi.fn(),
+    requestSyllabus: vi.fn(),
   },
   syllabusUrl: (id) => `/api/syllabi/${id}`,
 }));
@@ -37,6 +40,7 @@ function renderCourse(code = 'CS399') {
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
+  api.requestCount.mockResolvedValue({ count: 0 });
   api.schools.mockResolvedValue({
     schools: [{ key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA' }],
   });
@@ -119,5 +123,47 @@ describe('Course page special-topics and online hints', () => {
     renderCourse('MATH114');
     expect(await screen.findByText(/Took this course\? Upload its syllabus/i)).toBeInTheDocument();
     expect(screen.queryByText(/spotted online/i)).not.toBeInTheDocument();
+  });
+});
+
+const EMPTY_COURSE = { code: 'CS101', display: 'CS 101', title: 'Intro', school: 'gmu', dept: 'CS', offerings: [] };
+const ONE_SYLLABUS = {
+  ...EMPTY_COURSE,
+  offerings: [{
+    id: 'TERM#2026-3#SEC#001#a', termKey: '2026-3', termLabel: 'Fall 2026', section: '001',
+    instructors: ['Ada Lovelace'], fileId: 'aaaaaaaaaaaaaaaaaaaaaaaa', contentType: 'application/pdf', source: 'gmu-cs',
+  }],
+};
+
+describe('Requests and reports', () => {
+  test('a course with no syllabus can be requested once, and shows how many asked', async () => {
+    api.course.mockResolvedValue(EMPTY_COURSE);
+    api.requestCount.mockResolvedValue({ code: 'CS101', count: 2 });
+    api.requestSyllabus.mockResolvedValue({ code: 'CS101', count: 3 });
+    renderCourse('CS101');
+    expect(await screen.findByText('2 students have asked for this syllabus.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Request the CS 101 syllabus' }));
+    expect(await screen.findByText('3 students have asked for this syllabus.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Requested' })).toBeDisabled();
+    expect(api.requestSyllabus).toHaveBeenCalledWith('CS101');
+    expect(JSON.parse(localStorage.getItem('requested-syllabi'))).toEqual(['CS101']);
+  });
+
+  test('a syllabus can be reported from its menu', async () => {
+    api.course.mockResolvedValue(ONE_SYLLABUS);
+    api.report.mockResolvedValue({ ok: true });
+    renderCourse('CS101');
+    fireEvent.click(await screen.findByRole('button', { name: 'More options' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Report a problem' }));
+    const send = screen.getByRole('button', { name: 'Send report' });
+    expect(send).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('This isn’t a syllabus'));
+    fireEvent.change(screen.getByLabelText('Details (optional)'), { target: { value: 'It is the catalog' } });
+    fireEvent.click(send);
+    expect(await screen.findByText(/Report sent/)).toBeInTheDocument();
+    await waitFor(() => expect(api.report).toHaveBeenCalledWith({
+      code: 'CS101', fileId: 'aaaaaaaaaaaaaaaaaaaaaaaa', offeringId: 'TERM#2026-3#SEC#001#a',
+      reason: 'not-a-syllabus', note: 'It is the catalog', email: '',
+    }));
   });
 });
