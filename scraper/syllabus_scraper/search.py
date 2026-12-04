@@ -65,6 +65,13 @@ SYLLABUS_KEYWORDS = (
     "attendance",
 )
 MIN_SYLLABUS_KEYWORDS = 2
+# A syllabus is about one course (plus a few prerequisites or cross-listings). Catalogs and class
+# schedules name hundreds, and match every keyword above, so a document naming more is skipped.
+MAX_COURSES_NAMED = 15
+COURSE_CODE_RE = re.compile(r"\b([A-Z]{2,4})\s?(\d{3})\b")
+# Course lists, never syllabi: the catalog, the registrar's and schools' class schedules.
+LISTING_HOSTS = {"catalog.gmu.edu", "registrar.gmu.edu", "schedule.gmu.edu", "patriotweb.gmu.edu"}
+LISTING_PATH_RE = re.compile(r"/(schedules?|class-schedule|course-schedule|catalog)(/|$)", re.I)
 
 LINK_ONLY_HOSTS = {"d101vc9winf8ln.cloudfront.net"}
 WAYBACK_HOST = "web.archive.org"
@@ -125,6 +132,18 @@ def classify_host(url):
     if host in COPY_HOSTS:
         return "copy"
     return None
+
+
+def is_listing_page(url):
+    """True for the course catalog and class schedule pages, which name many courses."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower().rstrip(".")
+    return host in LISTING_HOSTS or bool(LISTING_PATH_RE.search(parts.path or ""))
+
+
+def courses_named(text):
+    """How many different course codes ("CS 310", "LAW011") a text names."""
+    return len({f"{subj}{num}" for subj, num in COURSE_CODE_RE.findall(text or "")})
 
 
 def normalize_wayback_url(url):
@@ -220,6 +239,9 @@ def verify_syllabus(data, url, compact_code, header_content_type=None):
 
     if not is_syllabus_text(text):
         return None
+
+    if courses_named(text) > MAX_COURSES_NAMED:
+        return None  # a catalog or schedule, not one course's syllabus
 
     return content_type, text, compute_text_hash(text)
 
@@ -466,7 +488,7 @@ def _process_result(
     seen_urls,
     seen_hashes,
 ):
-    """Handles one Google Custom Search result item.
+    """Handles one search result item (Google's shape; Tavily's are mapped to it).
     Returns one of: 'linked', 'copied', 'hint', 'skipped', 'full'."""
     raw_url = (item.get("link") or "").strip()
     if not raw_url:
@@ -495,6 +517,9 @@ def _process_result(
     else:
         target_url = raw_url
         link_only = False
+
+    if is_listing_page(target_url):
+        return "skipped"
 
     canonical_url = unquote(target_url)
     if canonical_url in seen_urls:

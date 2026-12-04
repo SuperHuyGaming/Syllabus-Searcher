@@ -654,3 +654,22 @@ def test_tavily_runs_use_their_own_daily_and_monthly_caps(monkeypatch):
     tracker = search.BudgetTracker(store.db, limit=95, today=now.date(), prefix="tavily:",
                                    monthly_limit=search.TAVILY_MONTHLY_BUDGET)
     assert not tracker.can_spend()
+
+
+def test_catalog_and_schedule_pages_are_never_saved():
+    assert search.is_listing_page("https://catalog.gmu.edu/courses/law/law.pdf")
+    assert search.is_listing_page("https://www.law.gmu.edu/academics/schedule/2026/spring_jd")
+    assert search.is_listing_page("https://registrar.gmu.edu/anything")
+    assert not search.is_listing_page("https://mason.gmu.edu/~prof/cs310/syllabus.pdf")
+    assert not search.is_listing_page("https://cs.gmu.edu/~prof/schedule.html")  # a course's own schedule page
+
+
+def test_a_document_naming_many_courses_is_not_a_syllabus():
+    syllabus = ("LAW 011 Constitutional Originalism. Grading: exam 60%. Office hours Monday. "
+                "Prerequisite: LAW 001. Textbook: none.")
+    content_type, text, _ = search.verify_syllabus(syllabus.encode(), "https://x.gmu.edu/a.html", "LAW011",
+                                                  header_content_type="text/html")
+    assert "Originalism" in text
+    catalog = syllabus + " ".join(f"LAW {n:03d} Course {n}." for n in range(100, 140))
+    assert search.verify_syllabus(catalog.encode(), "https://x.gmu.edu/a.html", "LAW011",
+                                  header_content_type="text/html") is None
