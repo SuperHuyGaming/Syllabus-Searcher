@@ -4,15 +4,16 @@ import ErrorBoundary from './components/ErrorBoundary';
 import Layout from './components/Layout';
 import Home from './pages/Home';
 import Course from './pages/Course';
-import Upload from './pages/Upload';
-import Professors from './pages/Professors';
-import Professor from './pages/Professor';
-import Search from './pages/Search';
-import NotFound from './pages/NotFound';
-import Privacy from './pages/Privacy';
-import Copyright from './pages/Copyright';
 
+// Home and course pages (where most visits land) are in the main bundle; the rest load when opened.
 // Only admins load the Supabase auth code.
+const Upload = lazy(() => import('./pages/Upload'));
+const Professors = lazy(() => import('./pages/Professors'));
+const Professor = lazy(() => import('./pages/Professor'));
+const Search = lazy(() => import('./pages/Search'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const Privacy = lazy(() => import('./pages/Privacy'));
+const Copyright = lazy(() => import('./pages/Copyright'));
 const Admin = lazy(() => import('./pages/Admin'));
 
 export default function App() {

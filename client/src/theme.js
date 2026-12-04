@@ -2,9 +2,11 @@ import { createTheme } from '@mui/material/styles';
 
 // Visual language: calm plain ground (#FFFFFF / #0E1411), crisp surfaces, ink and muted greens,
 // Roboto Serif for the display headline only, Roboto for everything else.
-const FONT = '"Roboto", system-ui, -apple-system, "Segoe UI", sans-serif';
-export const SERIF = '"Roboto Serif", Georgia, "Times New Roman", serif';
-export const MONO = '"Roboto Mono", ui-monospace, Consolas, monospace';
+// Each web font is followed by a fallback tuned to its size (public/fonts.css), so text doesn't move
+// when the web font finishes loading.
+const FONT = '"Roboto", "Roboto Fallback", system-ui, -apple-system, "Segoe UI", sans-serif';
+export const SERIF = '"Roboto Serif", "Roboto Serif Fallback", Georgia, "Times New Roman", serif';
+export const MONO = '"Roboto Mono", "Roboto Mono Fallback", ui-monospace, Consolas, monospace';
 export const RADIUS = { sm: 10, md: 12, lg: 16, pill: 999 };
 export const GMU = {
   green: '#006633',

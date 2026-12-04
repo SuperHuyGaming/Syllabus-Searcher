@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -197,15 +197,21 @@ function Page() {
         </Wrap>
       </AppBar>
 
-      <Box component="main" id="top" sx={{ flexGrow: 1 }}>
+      {/* At least a screen tall, so the footer starts below the fold and isn't pushed down as the page
+          loads. Pages that load separately keep the header and footer while they arrive. */}
+      <Box component="main" id="top" sx={{ flexGrow: 1, minHeight: '100vh' }}>
         {home ? (
           <ErrorBoundary resetKey={pathname}>
-            <Outlet />
+            <Suspense>
+              <Outlet />
+            </Suspense>
           </ErrorBoundary>
         ) : (
           <Wrap sx={{ py: { xs: 3, md: 4 } }}>
             <ErrorBoundary resetKey={pathname}>
-              <Outlet />
+              <Suspense>
+                <Outlet />
+              </Suspense>
             </ErrorBoundary>
           </Wrap>
         )}
