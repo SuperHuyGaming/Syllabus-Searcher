@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import cehd, chss, cos, coverage, discover, listings, math, search, seor, sources, wayback
+from syllabus_scraper import cehd, chss, cos, coverage, discover, gatech, listings, math, search, seor, sources, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
@@ -47,14 +47,28 @@ LISTING_SOURCES = {
     **{key: wayback.source(key) for key in wayback.HARVESTS},
     # Any *.gmu.edu file that reads like a syllabus of a catalog course (syllabus_scraper/discover.py).
     "discover": discover.rows,
+    # Other schools' public syllabus libraries.
+    "gatech": gatech.rows,
 }
 # Sources that get the store: to keep what they read from pages that no longer change, and to
 # drop courses missing from the catalog (seor, the archive harvests and discover).
-CACHED_SOURCES = {"cehd", "chss", "masonkorea", "seor", "discover", *wayback.HARVESTS}
+CACHED_SOURCES = {"cehd", "chss", "masonkorea", "seor", "discover", "gatech", *wayback.HARVESTS}
 # Sources whose files stay on their public host; only a link (plus text and summary) is stored.
-LINK_ONLY_SOURCES = {"chss", "masonkorea"}
+LINK_ONLY_SOURCES = {"chss", "masonkorea", "gatech"}
+# Link-only files still keep their searchable text (up to 60 KB each) in the main MongoDB database,
+# which the storage pool's caps don't count. A link-only source doesn't start when the main
+# cluster is past this, leaving room under the 470 MB cap (512 MB free tier).
+LINK_ONLY_GUARD_MB = 420
 
 log = logging.getLogger("scraper")
+
+
+def main_cluster_mb(store):
+    """MB used on the main MongoDB cluster, or None when it can't be measured."""
+    main = getattr(getattr(store, "pool", None), "main", None)
+    if main is None:
+        return None
+    return main.cluster_bytes() / (1024 * 1024)
 
 
 def dept_of(code):
@@ -244,6 +258,12 @@ def main(argv=None):
                     log.info("%s  %-10s %-8s %-28s %s", row.term.label, ",".join(row.codes), row.section,
                              "; ".join(row.instructors), row.href)
                 continue
+            if name in LINK_ONLY_SOURCES:
+                used_mb = main_cluster_mb(store)
+                if used_mb is not None and used_mb > LINK_ONLY_GUARD_MB:
+                    log.warning("%s: the main database holds %.0f MB (over %d MB); not saving more text", name,
+                                used_mb, LINK_ONLY_GUARD_MB)
+                    continue
             # All of them, not just the chosen ones: older files stand in when the newest can't be used.
             result = listings.save_all(store, fetcher, items, limit=args.limit, link_only=name in LINK_ONLY_SOURCES)
             log.info("%s: %d new files, %d already saved, %d skipped%s", name, result["saved"], result["exists"],
