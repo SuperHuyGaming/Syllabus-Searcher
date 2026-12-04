@@ -1,4 +1,4 @@
-"""Discovers GMU syllabi for courses with zero coverage via Google Custom Search JSON API.
+"""Discovers GMU syllabi for courses with zero coverage via web search (Tavily, or Google Custom Search JSON API).
 
 Budget:
 - Hard cap of 100 queries/day (default 95) tracked in MongoDB `search_usage`
@@ -41,6 +41,11 @@ from .text import MAX_CHARS, extract_text
 log = logging.getLogger("scraper")
 
 CUSTOM_SEARCH_URL = "https://www.googleapis.com/customsearch/v1"
+# Tavily (tavily.com) replaces Google Custom Search, which closed to new projects and ends 2027-01-01.
+# Free plan: 1,000 basic searches a month, no card. The run uses Tavily whenever TAVILY_API_KEY is set.
+TAVILY_URL = "https://api.tavily.com/search"
+TAVILY_DAILY_BUDGET = 30  # about 1,000 a month
+TAVILY_MONTHLY_BUDGET = 950  # stays under the free 1,000
 DEFAULT_DAILY_BUDGET = 95
 MAX_DAILY_BUDGET = 100
 SEARCH_COOLDOWN_DAYS = 90
@@ -247,20 +252,29 @@ def _as_utc(dt):
 
 
 class BudgetTracker:
-    """Tracks daily Google Custom Search API usage in MongoDB `search_usage`."""
+    """Tracks daily search API usage in MongoDB `search_usage` ("2026-11-28" for Google,
+    "tavily:2026-11-28" for Tavily, which also has a monthly cap kept under "tavily:2026-11")."""
 
-    def __init__(self, db, limit=DEFAULT_DAILY_BUDGET, today=None):
+    def __init__(self, db, limit=DEFAULT_DAILY_BUDGET, today=None, prefix="", monthly_limit=None):
         self.db = db
         self.limit = min(validate_budget(limit), MAX_DAILY_BUDGET)
         day = today if today is not None else datetime.now(timezone.utc).date()
-        self.day_key = day.strftime("%Y-%m-%d")
+        self.day_key = prefix + day.strftime("%Y-%m-%d")
+        self.month_key = prefix + day.strftime("%Y-%m")
+        self.monthly_limit = monthly_limit
 
-    def used(self):
-        doc = self.db["search_usage"].find_one({"_id": self.day_key})
+    def _count(self, key):
+        doc = self.db["search_usage"].find_one({"_id": key})
         return int((doc or {}).get("queries", 0))
 
+    def used(self):
+        return self._count(self.day_key)
+
     def remaining(self):
-        return max(0, self.limit - self.used())
+        left = max(0, self.limit - self.used())
+        if self.monthly_limit is not None:
+            left = min(left, max(0, self.monthly_limit - self._count(self.month_key)))
+        return left
 
     def can_spend(self):
         return self.remaining() > 0
@@ -273,6 +287,8 @@ class BudgetTracker:
             {"$inc": {"queries": 1}},
             upsert=True,
         )
+        if self.monthly_limit is not None:
+            self.db["search_usage"].update_one({"_id": self.month_key}, {"$inc": {"queries": 1}}, upsert=True)
         return True
 
 
@@ -340,7 +356,7 @@ class SearchError(Exception):
     `fatal` is True when every later query would fail the same way (bad key or engine id,
     API not enabled, quota used up), so the run stops instead of spending its budget."""
 
-    FATAL_STATUSES = (400, 401, 403, 429)
+    FATAL_STATUSES = (400, 401, 403, 429, 432, 433)  # 432/433: Tavily plan or spending limit reached
 
     def __init__(self, status, message=""):
         self.status = status
@@ -385,6 +401,39 @@ def google_search(session, query, api_key, cx, num=10):
     except ValueError:
         raise SearchError("invalid JSON") from None
     return (payload or {}).get("items") or []
+
+
+def tavily_search(session, query, api_key, num=10):
+    """One Tavily basic search (1 credit). Returns its results shaped like Google's items
+    (link, title, snippet), so the rest of the run treats both the same.
+
+    Raises SearchError when the API does not answer with results."""
+    try:
+        res = session.post(
+            TAVILY_URL,
+            json={"query": query, "max_results": num, "search_depth": "basic"},
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=30,
+        )
+    except requests.RequestException as err:
+        raise SearchError("no response", err.__class__.__name__) from None
+    if res is None:
+        raise SearchError("no response")
+    if res.status_code != 200:
+        try:
+            detail = str(((res.json() or {}).get("detail") or {}).get("error") or "")[:300]
+        except (ValueError, AttributeError, TypeError):
+            detail = ""
+        raise SearchError(res.status_code, detail)
+    try:
+        payload = res.json()
+    except ValueError:
+        raise SearchError("invalid JSON") from None
+    return [
+        {"link": r.get("url") or "", "title": r.get("title") or "", "snippet": r.get("content") or ""}
+        for r in (payload or {}).get("results") or []
+        if isinstance(r, dict)
+    ]
 
 
 def _download(session, url, delay, sleep):
@@ -510,11 +559,13 @@ def run_search(
     dry_run=False,
     api_key=None,
     cx=None,
+    tavily_key=None,
     session=None,
     sleep=time.sleep,
     now=None,
 ):
-    """Runs Google Custom Search syllabus discovery for uncovered GMU courses."""
+    """Searches the web for syllabi of uncovered GMU courses: with Tavily when TAVILY_API_KEY is set
+    (or tavily_key is given), else with Google Custom Search."""
     budget = validate_budget(budget)
     school = (school or DEFAULT_SCHOOL).strip().lower()
     now = now if now is not None else datetime.now(timezone.utc)
@@ -554,20 +605,34 @@ def run_search(
             log.info("  would search %-10s -> %s", code, primary_q)
         return counts
 
-    api_key = api_key if api_key is not None else os.environ.get("GOOGLE_SEARCH_API_KEY", "").strip()
-    cx = cx if cx is not None else os.environ.get("GOOGLE_SEARCH_CX", "").strip()
-    if not api_key or not cx:
-        log.warning("GOOGLE_SEARCH_API_KEY and GOOGLE_SEARCH_CX must be set to run search discovery")
-        return counts
+    if tavily_key is None and api_key is None:
+        tavily_key = os.environ.get("TAVILY_API_KEY", "").strip()
+    if tavily_key:
+        provider = "Tavily"
+        tracker_args = {"prefix": "tavily:", "monthly_limit": TAVILY_MONTHLY_BUDGET}
+        budget = min(budget, TAVILY_DAILY_BUDGET)
+    else:
+        provider = "Google"
+        tracker_args = {}
+        api_key = api_key if api_key is not None else os.environ.get("GOOGLE_SEARCH_API_KEY", "").strip()
+        cx = cx if cx is not None else os.environ.get("GOOGLE_SEARCH_CX", "").strip()
+        if not api_key or not cx:
+            log.warning("Set TAVILY_API_KEY (or GOOGLE_SEARCH_API_KEY and GOOGLE_SEARCH_CX) to run search discovery")
+            return counts
+
+    def web_search(query):
+        if tavily_key:
+            return tavily_search(session, query, api_key=tavily_key, num=10)
+        return google_search(session, query, api_key=api_key, cx=cx, num=10)
 
     if session is None:
         session = requests.Session()
     if hasattr(session, "headers") and isinstance(session.headers, dict):
         session.headers["User-Agent"] = sources.USER_AGENT
 
-    tracker = BudgetTracker(store.db, limit=budget, today=now.date())
+    tracker = BudgetTracker(store.db, limit=budget, today=now.date(), **tracker_args)
     if not tracker.can_spend():
-        log.info("search: daily budget (%d) already exhausted for %s", tracker.limit, tracker.day_key)
+        log.info("search: %s budget already used up for %s", provider, tracker.day_key)
         return counts
 
     targets = select_targets(store.db, school=school, now=now)
@@ -595,10 +660,10 @@ def run_search(
                 break
             counts["queries"] += 1
             try:
-                items = google_search(session, query, api_key=api_key, cx=cx, num=10)
+                items = web_search(query)
             except SearchError as err:
                 counts["errors"] += 1
-                log.warning("Google search returned %s for %r", err, query)
+                log.warning("%s search returned %s for %r", provider, err, query)
                 if err.fatal:
                     stop = True
                     break
@@ -641,8 +706,8 @@ def run_search(
 
         if stop:
             log.warning(
-                "search: stopping; the Custom Search API refused the request. Check the "
-                "GOOGLE_SEARCH_API_KEY / GOOGLE_SEARCH_CX secrets and that the API is enabled"
+                "search: stopping; %s refused the request. Check the %s secret(s), and the plan's quota",
+                provider, "TAVILY_API_KEY" if tavily_key else "GOOGLE_SEARCH_API_KEY / GOOGLE_SEARCH_CX",
             )
             break
 
