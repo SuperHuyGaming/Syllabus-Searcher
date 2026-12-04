@@ -71,6 +71,7 @@ function buildSitemap({ baseUrl = DEFAULT_SITE_URL, schools = [], offerings = []
   add(`${origin}/professors`, siteLastmod);
   add(`${origin}/search`, siteLastmod);
   add(`${origin}/upload`, siteLastmod);
+  add(`${origin}/copyright`, siteLastmod);
 
   // Additional schools
   const schoolKeys = new Set([DEFAULT_SCHOOL]);
