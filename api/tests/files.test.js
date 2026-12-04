@@ -207,6 +207,7 @@ describe('isAllowedLink host allowlist', () => {
     'https://historyarthistory.gmu.edu/course_sections/123.pdf',
     'https://masonkorea.gmu.edu/syllabi/test.pdf',
     'https://sub.dept.gmu.edu/path/file.pdf?v=1',
+    'https://syllabus.gatech.edu/sites/default/files/2026-10/Syllabus%20JAPN%201001.pdf',
   ])('allows %s', (url) => {
     expect(isAllowedLink(url)).toBe(true);
   });
@@ -228,6 +229,9 @@ describe('isAllowedLink host allowlist', () => {
     'https://gmu.edu./a.pdf',
     'https://evil.com@gmu.edu/a.pdf',
     'https://gmu.edu:8443/a.pdf',
+    'http://syllabus.gatech.edu/sites/default/files/a.pdf',
+    'https://gatech.edu/a.pdf',
+    'https://syllabus.gatech.edu.evil.com/a.pdf',
     'javascript:alert(1)',
     '//gmu.edu/a.pdf',
     'https://gmu.edu/a.pdf\r\nX-Injected: 1',

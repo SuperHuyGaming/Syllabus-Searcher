@@ -83,7 +83,8 @@ jobs:
           R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
           GOOGLE_SEARCH_API_KEY: ${{ secrets.GOOGLE_SEARCH_API_KEY }}
           GOOGLE_SEARCH_CX: ${{ secrets.GOOGLE_SEARCH_CX }}
-          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          # Production only: staging has its own usage counter, and one free key must not be spent twice.
+          TAVILY_API_KEY: ${{ matrix.environment == 'production' && secrets.TAVILY_API_KEY || '' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           STORAGE_BUDGET_MB: ${{ vars.STORAGE_BUDGET_MB || (matrix.environment == 'staging' && '120' || '') }}
@@ -96,6 +97,6 @@ jobs:
         run: |
           pip install -r requirements.txt
           playwright install --with-deps chromium
-          python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || (github.event.schedule == '30 6 * * *' && 'discover' || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd,chss,masonkorea,seor,ece,ite,ist,schar,discover')) }}" --limit "${{ inputs.limit || '400' }}" ${{ (inputs.catalog == false || github.event.schedule == '30 6 * * *') && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }}
+          python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || (github.event.schedule == '30 6 * * *' && 'discover,search' || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd,chss,masonkorea,seor,ece,ite,ist,schar,discover')) }}" --limit "${{ inputs.limit || '400' }}" ${{ (inputs.catalog == false || github.event.schedule == '30 6 * * *') && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }}
           # --coverage on its own only computes the report and exits, so it runs after the scrape.
           if [ "${{ inputs.coverage }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then python scrape.py --coverage; fi

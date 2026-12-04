@@ -39,6 +39,13 @@ export const api = {
     return json(`/uploads?${query}`, { method: 'POST', headers: { 'Content-Type': type }, body: file });
   },
 
+  // A problem with one syllabus, and a request for a course that has none (api/src/routes/feedback.js).
+  report: (details) => post('/reports', details),
+  requestCount: (code) => json(`/requests/${encodeURIComponent(code)}`),
+  requestSyllabus: (code) => post('/requests', { code }),
+  adminFeedback: (token) => json('/admin/feedback', { token }),
+  resolveReport: (id, token) => post(`/admin/reports/${id}/resolve`, {}, token),
+
   pendingUploads: (token) => json('/admin/uploads', { token }),
   pendingFile: (id, token) => request(`/admin/uploads/${id}/file`, { token }).then((res) => res.blob()),
   // `details` may correct course, term, section and instructor before publishing.

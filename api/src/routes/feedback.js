@@ -1,0 +1,132 @@
+const crypto = require('node:crypto');
+const config = require('../config');
+const { json, header, bodyJson, clientIp, HttpError } = require('../lib/http');
+const { normalizeCourse, schoolOf } = require('../lib/terms');
+const { REASONS } = require('../repos/feedback');
+
+const NO_STORE = { 'Cache-Control': 'no-store' };
+const REPORTS_PER_HOUR = 10;
+const REQUESTS_PER_HOUR = 20;
+const MAX_NOTE = 1000;
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const OBJECT_ID = /^[a-f0-9]{24}$/;
+
+const text = (value, max) => String(value ?? '').trim().slice(0, max);
+
+function objectBody(event) {
+  const body = bodyJson(event);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Body must be a JSON object');
+  return body;
+}
+
+function courseFromPath(raw) {
+  let code = null;
+  try {
+    code = normalizeCourse(decodeURIComponent(raw));
+  } catch {
+    // malformed %-encoding
+  }
+  if (!code) throw new HttpError(400, 'Course code should look like "CS 310"');
+  return code;
+}
+
+// Problem reports on a syllabus and requests for missing ones (repos/feedback.js), plus the admin
+// view of both.
+module.exports = ({ feedback, catalog, departments, uploads }) => {
+  if (!feedback) return [];
+
+  async function requireAdmin(event) {
+    const token = (header(event, 'authorization') || '').replace(/^Bearer\s+/i, '');
+    if (!token) throw new HttpError(401, 'Sign in first');
+    const email = await uploads.adminEmail(token);
+    if (!email) throw new HttpError(403, 'This account is not an admin');
+    return email;
+  }
+
+  // Per visitor, hashed like uploads (routes/uploads.js), so no IP address is stored.
+  async function limit(event, kind, max) {
+    const ipHash = crypto.createHash('sha256').update(config.ipHashSalt + clientIp(event, config.proxySecret)).digest('hex');
+    if (!(await catalog.hitRateLimit(`${kind}:${ipHash}`, max))) {
+      throw new HttpError(429, 'Too many in a short time. Try again in an hour.');
+    }
+  }
+
+  function courseCode(raw) {
+    const code = normalizeCourse(String(raw || ''));
+    if (!code) throw new HttpError(400, 'Course code should look like "CS 310"');
+    return code;
+  }
+
+  // Run after the rate limit, so a flood of rejected calls costs no database reads.
+  async function requireKnown(code) {
+    const [course, official] = await Promise.all([catalog.getCourseMeta(code), departments.course(code)]);
+    if (!course && !official) throw new HttpError(404, 'That course is not in the catalog');
+  }
+
+  return [
+    {
+      method: 'POST',
+      path: /^\/api\/reports$/,
+      async handler({ event }) {
+        const body = objectBody(event);
+        const reason = String(body.reason || '');
+        if (!REASONS.includes(reason)) throw new HttpError(400, 'Choose what is wrong');
+        const rawEmail = String(body.email ?? '').trim();
+        if (rawEmail.length > 254 || (rawEmail && !EMAIL.test(rawEmail))) {
+          throw new HttpError(400, 'That email address does not look right');
+        }
+        const fileId = String(body.fileId || '');
+        if (fileId && !OBJECT_ID.test(fileId)) throw new HttpError(400, 'Unknown syllabus');
+        const code = courseCode(body.code);
+        await limit(event, 'report', REPORTS_PER_HOUR);
+        await requireKnown(code);
+        const stored = await feedback.report({
+          code, fileId, reason, email: reason === 'removal' ? rawEmail : '',
+          offeringId: text(body.offeringId, 200), note: text(body.note, MAX_NOTE),
+        });
+        if (!stored) {
+          console.error('reports: open report cap reached; a report was refused');
+          throw new HttpError(503, 'Reports are paused right now. Please email us instead.');
+        }
+        return json(201, { ok: true }, NO_STORE);
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/requests\/([^/]+)$/,
+      async handler({ params }) {
+        const code = courseFromPath(params[0]);
+        return json(200, { code, count: await feedback.requestCount(code) }, NO_STORE);
+      },
+    },
+    {
+      method: 'POST',
+      path: /^\/api\/requests$/,
+      async handler({ event }) {
+        const code = courseCode(objectBody(event).code);
+        await limit(event, 'request', REQUESTS_PER_HOUR);
+        await requireKnown(code);
+        return json(200, { code, count: await feedback.request(code, schoolOf(code)) }, NO_STORE);
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/admin\/feedback$/,
+      async handler({ event, query }) {
+        await requireAdmin(event);
+        const school = /^[a-z]{2,12}$/.test(query.school || '') ? query.school : undefined;
+        const [open, requests] = await Promise.all([feedback.openReports(), feedback.topRequests({ school })]);
+        return json(200, { reports: open.reports, openReports: open.total, requests }, NO_STORE);
+      },
+    },
+    {
+      method: 'POST',
+      path: /^\/api\/admin\/reports\/([a-f0-9]{24})\/resolve$/,
+      async handler({ event, params }) {
+        const by = await requireAdmin(event);
+        if (!(await feedback.resolve(params[0], by))) throw new HttpError(404, 'That report is already resolved');
+        return json(200, { ok: true }, NO_STORE);
+      },
+    },
+  ];
+};

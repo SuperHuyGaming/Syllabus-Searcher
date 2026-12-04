@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material';
@@ -125,5 +125,16 @@ describe('Header and footer navigation', () => {
     expect(screen.queryByRole('link', { name: 'Search' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Professors' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Courses' })).not.toBeInTheDocument();
+  });
+
+  test('the footer links to Privacy, Copyright & removal, and Admin', async () => {
+    renderLayout();
+    const footerNav = await screen.findByRole('navigation', { name: 'Footer' });
+    const links = within(footerNav).getAllByRole('link');
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Privacy', '/privacy'],
+      ['Copyright & removal', '/copyright'],
+      ['Admin', '/admin'],
+    ]);
   });
 });

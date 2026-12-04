@@ -235,3 +235,23 @@ def test_save_all_link_only_passes_flag_to_primary_and_backup(monkeypatch):
     assert counts == {"saved": 1, "exists": 0, "skipped": 0}
     assert store.saved_files == {}
     assert "https://d101vc9winf8ln.cloudfront.net/syllabuses/1/original/b.pdf" in store.linked
+
+
+
+def test_save_all_stops_when_room_runs_out(monkeypatch):
+    from syllabus_scraper import listings as L
+    from syllabus_scraper.parse import Row, Term
+
+    items = [L.Listed(Row(codes=[f"gatech:CS{1000 + n}"], section="A", title="", instructors=["Staff"],
+                          href=f"https://syllabus.gatech.edu/{n}.pdf", term=Term("Fall", 2026), source="t"))
+             for n in range(60)]
+    monkeypatch.setattr(L, "save_one", lambda *a, **k: "saved")
+    asked = []
+
+    def room_left():
+        asked.append(1)
+        return False
+
+    counts = L.save_all(object(), None, items, room_left=room_left)
+    assert counts["saved"] == L.ROOM_CHECK_EVERY and counts["full"] is True
+    assert len(asked) == 1

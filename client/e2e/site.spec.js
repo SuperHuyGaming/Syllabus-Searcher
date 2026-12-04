@@ -241,7 +241,7 @@ test('unknown pages show not found', async ({ page }) => {
 });
 
 test('no horizontal scrolling', async ({ page }) => {
-  for (const path of ['/', '/?school=gmu', '/courses/CS310', '/professors?school=gmu', '/upload?school=gmu']) {
+  for (const path of ['/', '/?school=gmu', '/courses/CS310', '/professors?school=gmu', '/upload?school=gmu', '/copyright']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -300,4 +300,12 @@ test('theme menu persists Dark across reload and System follows OS preference', 
   await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+});
+
+test('the footer Copyright & removal link opens /copyright', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Copyright & removal' }).click();
+  await expect(page).toHaveURL(/\/copyright$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Copyright & removal' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Requesting removal' })).toBeVisible();
 });

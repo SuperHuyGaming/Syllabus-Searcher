@@ -22,6 +22,21 @@ jobs:
       - run: npm run lint
       - run: npm test
 
+  # The Cloudflare Worker (proxy/): its unit tests and a build without deploying. Cloudflare
+  # deploys it from main itself (docs/DEPLOY.md section 8); this catches a broken Worker earlier.
+  proxy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: proxy
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node --test test/meta.test.mjs
+      - run: npx --yes wrangler@4 deploy --dry-run
+
   # The virus-scan client against a real clamd, same image as docker-compose.yml.
   clamav:
     runs-on: ubuntu-latest

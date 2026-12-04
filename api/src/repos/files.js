@@ -123,6 +123,7 @@ function isAllowedLink(raw) {
     host === 'd101vc9winf8ln.cloudfront.net' ||
     host === 'files.bentruong.dev' ||
     host === 'web.archive.org' ||
+    host === 'syllabus.gatech.edu' || // Georgia Tech's public syllabus library (scraper gatech source)
     host === 'gmu.edu' ||
     /^[a-z0-9-]+(\.[a-z0-9-]+)*\.gmu\.edu$/.test(host)
   );

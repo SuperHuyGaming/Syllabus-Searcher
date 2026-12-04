@@ -286,8 +286,8 @@ def test_transient_api_error_skips_course_without_cooldown():
     store = FakeStore(coverage_doc=_three_missing_cs())
     session = ErrorSession(503, message="Backend Error", reason="backendError")
     counts = search.run_search(store, budget=20, api_key="k", cx="c", session=session, sleep=lambda _: None)
-    # Both queries of every course are tried, none is marked searched.
-    assert counts["queries"] == 6 and counts["errors"] == 6 and counts["searched"] == 0
+    # Three failures in a row stop the run (search.MAX_FAILURES_IN_A_ROW); none is marked searched.
+    assert counts["queries"] == 3 and counts["errors"] == 3 and counts["searched"] == 0
     assert store.db["search_state"].docs == []
 
 
@@ -654,3 +654,57 @@ def test_tavily_runs_use_their_own_daily_and_monthly_caps(monkeypatch):
     tracker = search.BudgetTracker(store.db, limit=95, today=now.date(), prefix="tavily:",
                                    monthly_limit=search.TAVILY_MONTHLY_BUDGET)
     assert not tracker.can_spend()
+
+
+def test_catalog_and_schedule_pages_are_never_saved():
+    assert search.is_listing_page("https://catalog.gmu.edu/courses/law/law.pdf")
+    assert search.is_listing_page("https://www.law.gmu.edu/academics/schedule/2026/spring_jd")
+    assert search.is_listing_page("https://registrar.gmu.edu/anything")
+    assert not search.is_listing_page("https://mason.gmu.edu/~prof/cs310/syllabus.pdf")
+    assert not search.is_listing_page("https://cs.gmu.edu/~prof/schedule.html")  # a course's own schedule page
+
+
+def test_a_document_naming_many_courses_is_not_a_syllabus():
+    syllabus = ("LAW 011 Constitutional Originalism. Grading: exam 60%. Office hours Monday. "
+                "Prerequisite: LAW 001. Textbook: none.")
+    content_type, text, _ = search.verify_syllabus(syllabus.encode(), "https://x.gmu.edu/a.html", "LAW011",
+                                                  header_content_type="text/html")
+    assert "Originalism" in text
+    catalog = syllabus + " ".join(f"LAW {n:03d} Course {n}." for n in range(100, 140))
+    assert search.verify_syllabus(catalog.encode(), "https://x.gmu.edu/a.html", "LAW011",
+                                  header_content_type="text/html") is None
+
+
+
+def test_archived_studocu_and_course_hero_stay_hints():
+    assert search.classify_host("https://web.archive.org/web/2024/https://www.studocu.com/en-us/document/gmu/cs310/1") == "hint"
+    assert search.classify_host("https://web.archive.org/web/2024/https://www.coursehero.com/file/1/cs310") == "hint"
+    assert search.classify_host("https://web.archive.org/web/2024/https://cs.gmu.edu/~p/cs310.pdf") == "wayback"
+    assert search.classify_host("https://web.archive.org/web/2024/https://example.com/cs310.pdf") is None
+
+
+def test_a_redirect_to_another_site_is_not_downloaded():
+    class Res:
+        status_code = 200
+        content = b"%PDF-1.4"
+        headers = {"Content-Type": "application/pdf"}
+        url = "https://www.studocu.com/document/1"
+
+    class Session:
+        def get(self, url, timeout=30):
+            return Res()
+
+    assert search._download(Session(), "https://cs.gmu.edu/a.pdf", 0, lambda _: None) == (None, None)
+
+
+def test_the_subject_and_number_must_appear_together():
+    assert search.names_course("CS 310 Data Structures", "CS310")
+    assert search.names_course("cs-310 data structures", "CS310")
+    assert not search.names_course("IT 310 Data and Information", "CS310")
+    assert not search.names_course("Room 310, grading 310 points", "CS310")
+    assert not search.names_course("ECS 310", "CS310")
+
+
+def test_sections_rooms_and_standards_do_not_count_as_courses():
+    text = " ".join(f"SEC {n:03d} LAB {n + 200} RM {n + 100}" for n in range(1, 20)) + " CS 310 HTTP 404 IEEE 754"
+    assert search.courses_named(text) == 1

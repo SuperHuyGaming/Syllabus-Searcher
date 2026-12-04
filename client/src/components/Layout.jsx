@@ -244,6 +244,7 @@ function Page() {
                 // Professors tab hidden for now; re-enable by uncommenting
                 // [`/professors${schoolQuery}`, 'Professors'],
                 ['/privacy', 'Privacy'],
+                ['/copyright', 'Copyright & removal'],
                 ['/admin', 'Admin'],
               ].map(([to, label]) => (
                 <Link

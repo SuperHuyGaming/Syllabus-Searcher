@@ -90,3 +90,19 @@ def test_mentions_course_reads_the_number_after_a_school_prefix():
     html = b"<html><body>CS 1301 Introduction to Computing</body></html>"
     assert listings.mentions_course(html, "text/html", ["gatech:CS1301"])
     assert not listings.mentions_course(b"<html><body>Welcome</body></html>", "text/html", ["gatech:CS1301"])
+
+
+
+def test_a_page_whose_rows_are_all_skipped_does_not_end_the_walk():
+    skipped_only = page(row_html(pdf=None))
+    assert gatech.parse_page(skipped_only) == []
+    assert gatech.has_results(skipped_only)
+    assert not gatech.has_results(page())
+    fetcher = FakeFetcher([skipped_only, page(row_html())])
+    items = list(gatech.rows(fetcher, listings.SINCE, sleep=lambda _: None))
+    assert [i.row.codes[0] for i in items] == ["gatech:CS1301"]
+
+
+def test_pdf_links_are_https_and_drop_fragments():
+    [row] = gatech.parse_page(page(row_html(pdf="http://syllabus.gatech.edu/sites/default/files/a.pdf#page=2")))
+    assert row.href == "https://syllabus.gatech.edu/sites/default/files/a.pdf"

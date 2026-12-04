@@ -33,7 +33,7 @@ import zipfile
 import requests
 
 from . import coverage, listings, rules, sources
-from .listings import MAX_FILE_BYTES, dept_of, mentions_course
+from .listings import MAX_FILE_BYTES, dept_of
 from .parse import Row, parse_term
 from .schools import DEFAULT_SCHOOL
 from .text import MAX_CHARS, extract_text
@@ -65,6 +65,14 @@ SYLLABUS_KEYWORDS = (
     "attendance",
 )
 MIN_SYLLABUS_KEYWORDS = 2
+MAX_FAILURES_IN_A_ROW = 3  # searches that fail one after another stop the run
+# A syllabus is about one course (plus a few prerequisites or cross-listings). Catalogs and class
+# schedules name hundreds, and match every keyword above, so a document naming more is skipped.
+MAX_COURSES_NAMED = 15
+COURSE_CODE_RE = re.compile(r"\b([A-Z]{2,4})\s?(\d{3})\b")
+# Course lists, never syllabi: the catalog, the registrar's and schools' class schedules.
+LISTING_HOSTS = {"catalog.gmu.edu", "registrar.gmu.edu", "schedule.gmu.edu", "patriotweb.gmu.edu"}
+LISTING_PATH_RE = re.compile(r"/(schedules?|class-schedule|course-schedule|catalog)(/|$)", re.I)
 
 LINK_ONLY_HOSTS = {"d101vc9winf8ln.cloudfront.net"}
 WAYBACK_HOST = "web.archive.org"
@@ -119,12 +127,49 @@ def classify_host(url):
     if any(host == suffix or host.endswith(f".{suffix}") for suffix in HINT_DOMAIN_SUFFIXES):
         return "hint"
     if host == WAYBACK_HOST:
-        return "wayback"
+        # Judge an archived copy by the page it archived: Studocu or Course Hero stays a hint,
+        # an unsupported site is skipped.
+        match = WAYBACK_RE.match((url or "").strip())
+        if not match:
+            return None
+        inner = classify_host(match.group("orig"))
+        if inner == "hint":
+            return "hint"
+        return "wayback" if inner in ("link", "copy") else None
     if host == "gmu.edu" or host.endswith(".gmu.edu") or host in LINK_ONLY_HOSTS:
         return "link"
     if host in COPY_HOSTS:
         return "copy"
     return None
+
+
+def is_listing_page(url):
+    """True for the course catalog and class schedule pages, which name many courses."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower().rstrip(".")
+    return host in LISTING_HOSTS or bool(LISTING_PATH_RE.search(parts.path or ""))
+
+
+# Look like course codes but aren't: sections, rooms, labs, standards, HTTP statuses.
+NOT_SUBJECTS = {
+    "SEC", "CRN", "LAB", "REC", "RM", "ROOM", "BLDG", "HALL", "RFC", "HTTP", "IEEE", "ISO", "USC",
+    "CFR", "FIG", "CH", "PP", "VOL", "NO", "ID", "ERR", "PG", "PAGE", "STE", "SUITE", "EXT", "AM", "PM",
+}
+
+
+def courses_named(text):
+    """How many different course codes ("CS 310", "LAW011") a text names."""
+    return len({f"{subj}{num}" for subj, num in COURSE_CODE_RE.findall(text or "") if subj not in NOT_SUBJECTS})
+
+
+def names_course(text, compact_code):
+    """True when the text names the course itself: "CS 310", "CS-310" or "CS310", any case."""
+    match = re.match(r"^([A-Za-z]+)(\d+[A-Za-z]?)$", compact_code or "")
+    if not match:
+        return False
+    subj, num = match.groups()
+    pattern = rf"(?<![A-Za-z]){re.escape(subj)}[\s\-]*{re.escape(num)}(?![0-9])"
+    return re.search(pattern, text or "", re.I) is not None
 
 
 def normalize_wayback_url(url):
@@ -209,17 +254,15 @@ def verify_syllabus(data, url, compact_code, header_content_type=None):
     if not text:
         return None
 
-    # Reuse listings.mentions_course. For PDF/DOCX, check extracted text through mentions_course
-    # since listings.mentions_course trusts non-HTML bytes directly.
-    if content_type.startswith("text/html"):
-        if not mentions_course(data, content_type, [compact_code]):
-            return None
-    else:
-        if not mentions_course(text.encode("utf-8"), "text/html; charset=utf-8", [compact_code]):
-            return None
+    # The subject and number together: "IT 310" or "Room 310" is not CS 310.
+    if not names_course(text, compact_code):
+        return None
 
     if not is_syllabus_text(text):
         return None
+
+    if courses_named(text) > MAX_COURSES_NAMED:
+        return None  # a catalog or schedule, not one course's syllabus
 
     return content_type, text, compute_text_hash(text)
 
@@ -356,7 +399,7 @@ class SearchError(Exception):
     `fatal` is True when every later query would fail the same way (bad key or engine id,
     API not enabled, quota used up), so the run stops instead of spending its budget."""
 
-    FATAL_STATUSES = (400, 401, 403, 429, 432, 433)  # 432/433: Tavily plan or spending limit reached
+    FATAL_STATUSES = (400, 401, 402, 403, 429, 432, 433)  # 432/433: Tavily plan or spending limit reached
 
     def __init__(self, status, message=""):
         self.status = status
@@ -445,6 +488,9 @@ def _download(session, url, delay, sleep):
         return None, None
     if res is None or res.status_code != 200:
         return None, None
+    final = getattr(res, "url", None)
+    if isinstance(final, str) and final and final != url and classify_host(final) in (None, "hint"):
+        return None, None
     return res.content, (res.headers or {}).get("Content-Type")
 
 
@@ -466,7 +512,7 @@ def _process_result(
     seen_urls,
     seen_hashes,
 ):
-    """Handles one Google Custom Search result item.
+    """Handles one search result item (Google's shape; Tavily's are mapped to it).
     Returns one of: 'linked', 'copied', 'hint', 'skipped', 'full'."""
     raw_url = (item.get("link") or "").strip()
     if not raw_url:
@@ -495,6 +541,9 @@ def _process_result(
     else:
         target_url = raw_url
         link_only = False
+
+    if is_listing_page(target_url):
+        return "skipped"
 
     canonical_url = unquote(target_url)
     if canonical_url in seen_urls:
@@ -639,6 +688,7 @@ def run_search(
     seen_urls = set()
     seen_hashes = set()
     stop = False
+    failures_in_a_row = 0
 
     for code in targets:
         if limit and counts["saved"] >= limit:
@@ -663,11 +713,13 @@ def run_search(
                 items = web_search(query)
             except SearchError as err:
                 counts["errors"] += 1
+                failures_in_a_row += 1
                 log.warning("%s search returned %s for %r", provider, err, query)
-                if err.fatal:
+                if err.fatal or failures_in_a_row >= MAX_FAILURES_IN_A_ROW:
                     stop = True
                     break
                 continue
+            failures_in_a_row = 0
             answered += 1
             for item in items:
                 if limit and counts["saved"] >= limit:
