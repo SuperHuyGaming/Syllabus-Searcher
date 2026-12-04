@@ -14,7 +14,7 @@ which keeps the newest syllabus per course. Codes carry the school: "gatech:CS13
 import logging
 import re
 import time
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
@@ -43,6 +43,11 @@ def _cell(tr, field):
     return td
 
 
+def has_results(html):
+    """True when the page still has library rows, even if none of them pass parse_page's checks."""
+    return BeautifulSoup(html, "html.parser").find("td", class_="views-field-field-course-prefix") is not None
+
+
 def parse_page(html, base=BASE):
     """[Row] for every table row with a course, a term and a PDF link."""
     soup = BeautifulSoup(html, "html.parser")
@@ -61,9 +66,12 @@ def parse_page(html, base=BASE):
         link = pdf_td.find("a", href=True)
         if not (PREFIX.match(prefix) and NUMBER.match(number) and season and year.isdigit() and link):
             continue
-        href = urljoin(base, link["href"].strip())
-        if not href.lower().split("?", 1)[0].endswith(".pdf"):
+        parts = urlsplit(urljoin(base, link["href"].strip()))
+        if not parts.path.lower().endswith(".pdf"):
             continue
+        # The site answers on https; the API only opens https links.
+        scheme = "https" if parts.hostname == urlsplit(BASE).hostname else parts.scheme
+        href = urlunsplit((scheme, parts.netloc, parts.path, parts.query, ""))
         section = clean(section_td.get_text()) if section_td else ""
         rows.append(Row(
             codes=[school_code(SCHOOL, f"{prefix}{number}")],
@@ -88,8 +96,8 @@ def rows(fetcher, since, cache=None, max_pages=MAX_PAGES, sleep=time.sleep):
             log.warning("Georgia Tech syllabus library: page %d did not answer; the rest waits for the next run", page)
             break
         page_rows = parse_page(res.text)
-        if not page_rows:
-            break
+        if not page_rows and not has_results(res.text):
+            break  # past the last page
         pages += 1
         for row in page_rows:
             code = row.codes[0]

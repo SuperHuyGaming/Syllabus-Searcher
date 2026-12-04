@@ -63,6 +63,12 @@ LINK_ONLY_GUARD_MB = 420
 log = logging.getLogger("scraper")
 
 
+def main_has_room(store):
+    """False once the main cluster is past LINK_ONLY_GUARD_MB."""
+    used_mb = main_cluster_mb(store)
+    return used_mb is None or used_mb <= LINK_ONLY_GUARD_MB
+
+
 def main_cluster_mb(store):
     """MB used on the main MongoDB cluster, or None when it can't be measured."""
     main = getattr(getattr(store, "pool", None), "main", None)
@@ -249,6 +255,10 @@ def main(argv=None):
                 kwargs["hosts"] = args.host
             if name in ("chss", "masonkorea") and args.term:
                 kwargs["term"] = args.term
+            # Before the crawl, so a full database doesn't cost a long walk of the listing.
+            if name in LINK_ONLY_SOURCES and not args.dry_run and not main_has_room(store):
+                log.warning("%s: the main database is over %d MB; not saving more text", name, LINK_ONLY_GUARD_MB)
+                continue
             items = list(LISTING_SOURCES[name](fetcher, listings.SINCE, **kwargs))
             chosen = listings.choose(items)
             log.info("%s: %d syllabi listed, %d to keep", name, len(items), len(chosen))
@@ -258,14 +268,9 @@ def main(argv=None):
                     log.info("%s  %-10s %-8s %-28s %s", row.term.label, ",".join(row.codes), row.section,
                              "; ".join(row.instructors), row.href)
                 continue
-            if name in LINK_ONLY_SOURCES:
-                used_mb = main_cluster_mb(store)
-                if used_mb is not None and used_mb > LINK_ONLY_GUARD_MB:
-                    log.warning("%s: the main database holds %.0f MB (over %d MB); not saving more text", name,
-                                used_mb, LINK_ONLY_GUARD_MB)
-                    continue
             # All of them, not just the chosen ones: older files stand in when the newest can't be used.
-            result = listings.save_all(store, fetcher, items, limit=args.limit, link_only=name in LINK_ONLY_SOURCES)
+            result = listings.save_all(store, fetcher, items, limit=args.limit, link_only=name in LINK_ONLY_SOURCES,
+                                          room_left=(lambda: main_has_room(store)) if name in LINK_ONLY_SOURCES else None)
             log.info("%s: %d new files, %d already saved, %d skipped%s", name, result["saved"], result["exists"],
                      result["skipped"], " (storage full)" if result.get("full") else "")
 
