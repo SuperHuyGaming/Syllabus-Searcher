@@ -31,6 +31,22 @@ export function courseFromPath(pathname) {
 	return /^(?:[a-z]{2,12}:)?[A-Za-z]{2,5}\s*-?\s*\d{3,4}[A-Za-z]?$/.test(code) ? code : null;
 }
 
+// Query parameters that pick different content (a school's or department's page); everything else
+// (search text, filters, tracking tags) is dropped from the page's own address.
+const PAGE_PARAMS = ['school', 'dept'];
+
+// The path and query a page's og:url and canonical link should use, e.g. "/?school=gatech&dept=CS".
+export function pagePath(url) {
+	const path = url.pathname.replace(/\/+$/, '') || '/';
+	const keep = new URLSearchParams();
+	for (const name of PAGE_PARAMS) {
+		const value = url.searchParams.get(name);
+		if (value && /^[A-Za-z0-9:_-]{1,40}$/.test(value)) keep.set(name, value);
+	}
+	const query = keep.toString();
+	return query ? `${path}?${query}` : path;
+}
+
 export function courseMeta(course) {
 	if (!course || !course.code) return null;
 	const schoolName = SCHOOL_NAMES[course.school] || SCHOOL_NAMES.gmu;

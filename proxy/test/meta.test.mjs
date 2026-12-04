@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { courseFromPath, courseMeta } from '../src/meta.js';
+import { courseFromPath, courseMeta, pagePath } from '../src/meta.js';
 
 test('reads course codes from course page paths only', () => {
   assert.equal(courseFromPath('/courses/CS310'), 'CS310');
@@ -28,4 +28,13 @@ test('courses without syllabi invite an upload, and long descriptions are cut', 
   const long = courseMeta({ code: 'CS310', display: 'CS 310', description: 'word '.repeat(100), offerings: [] });
   assert.ok(long.description.length <= 160 && long.description.endsWith('…'));
   assert.equal(courseMeta(null), null);
+});
+
+test('a page keeps only the query that picks its content', () => {
+	const at = (u) => pagePath(new URL(u, 'https://findmysyllabus.bentruong.dev'));
+	assert.equal(at('/'), '/');
+	assert.equal(at('/copyright/'), '/copyright');
+	assert.equal(at('/?school=gatech&dept=CS&utm_source=x'), '/?school=gatech&dept=CS');
+	assert.equal(at('/search?q=data'), '/search');
+	assert.equal(at('/?school=%22%3E%3Cscript%3E'), '/');
 });
