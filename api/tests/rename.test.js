@@ -22,7 +22,7 @@ function fakes(found) {
       markCurated: jest.fn().mockResolvedValue(),
       offeringsForFile: jest.fn().mockResolvedValue([{ code: 'X' }]),
     },
-    search: { refresh: jest.fn().mockResolvedValue() },
+    search: { refresh: jest.fn().mockResolvedValue(), codesForFile: jest.fn().mockResolvedValue([]) },
   };
 }
 
@@ -59,6 +59,15 @@ describe('renameProfessor', () => {
     expect(deps.catalog.markCurated).toHaveBeenCalledWith('https://example.edu/CS351.pdf', { action: 'edited', by: 'test' });
     expect(deps.search.refresh).toHaveBeenCalledWith('f-CS351', [{ code: 'X' }]);
     expect(deps.search.refresh).toHaveBeenCalledWith('f-CS452', [{ code: 'X' }]);
+    expect(deps.catalog.offeringsForFile).toHaveBeenCalledWith('f-CS351', ['CS351']);
+    expect(deps.catalog.offeringsForFile).toHaveBeenCalledWith('f-CS452', ['CS452']);
+  });
+
+  test('combines changed offering codes with search codes when refreshing search', async () => {
+    const deps = fakes([offering('CS351', '2023-3', 'Fall 2023', ['Yu, L'])]);
+    deps.search.codesForFile.mockResolvedValue(['CS351', 'CS551']);
+    await renameProfessor(deps, 'Yu, L', 'Yu, Craig', { apply: true });
+    expect(deps.catalog.offeringsForFile).toHaveBeenCalledWith('f-CS351', ['CS351', 'CS551']);
   });
 
   test('handles accents and does not list a professor twice', async () => {

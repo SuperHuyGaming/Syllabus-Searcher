@@ -177,7 +177,7 @@ function ReviewQueue({ token }) {
     const what = approved.course_code || 'the syllabus';
     setSummaryNote({ severity: 'info', text: `Approved ${what}. Writing its summary…` });
     api
-      .regenerateSummary(approved.file_id, token)
+      .regenerateSummary(approved.file_id, token, approved.course_code)
       .then(() => setSummaryNote({ severity: 'success', text: `Approved ${what}. Summary saved.` }))
       .catch((err) =>
         setSummaryNote({

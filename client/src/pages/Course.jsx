@@ -78,27 +78,32 @@ export default function Course() {
 
   return (
     <>
-      <Button component={RouterLink} to={deptPath(deptOf(course.code))} startIcon={<ArrowBackIcon />} sx={{ mb: 2, ml: -1 }}>
+      <Button
+        component={RouterLink}
+        to={deptPath(deptOf(course.code))}
+        startIcon={<ArrowBackIcon />}
+        sx={{ mb: { xs: 1, sm: 2 }, ml: -1, minHeight: { xs: 44, sm: 40 } }}
+      >
         All {withoutSchool(deptOf(course.code))} courses
       </Button>
 
-      <Box sx={{ mb: 3 }}>
-        <Typography sx={{ ...eyebrowSx, mb: 1 }}>
+      <Box sx={{ mb: { xs: 2, sm: 3 } }}>
+        <Typography sx={{ ...eyebrowSx, mb: { xs: 0.5, sm: 1 } }}>
           {school?.name || 'Course'} · {withoutSchool(deptOf(course.code))}
         </Typography>
-        <Box aria-hidden sx={eyebrowAccentSx} />
+        <Box aria-hidden sx={{ ...eyebrowAccentSx, mb: { xs: 1, sm: 1.5 } }} />
         <Typography variant="h2" component="h1" sx={{ mb: 0.5 }}>
           {schoolOf(course.code) !== DEFAULT_SCHOOL && `${school?.short || schoolOf(course.code).toUpperCase()} `}
           {course.display}
         </Typography>
-        <Typography variant="h4" component="p" color="text.secondary" sx={{ mb: 2 }}>
+        <Typography variant="h4" component="p" color="text.secondary" sx={{ mb: { xs: 1.25, sm: 2 } }}>
           {course.title}
         </Typography>
         <CourseDetails course={course} school={school} />
       </Box>
 
       {offerings.length === 0 ? (
-        <Stack spacing={2}>
+        <Stack spacing={{ xs: 1.5, sm: 2 }}>
           <Alert severity="info">No syllabi for {course.display} yet.</Alert>
           <RequestSyllabus key={course.code} code={course.code} display={course.display} />
           <UploadPrompt code={code} first hasOnlineHint={Boolean(course.hasOnlineHint)} />
@@ -143,7 +148,7 @@ function CourseDetails({ course, school }) {
       {course.credits && (
         <Chip
           size="small"
-          sx={{ mb: 1.5, bgcolor: 'surface.soft', color: 'primary.main', borderColor: 'transparent' }}
+          sx={{ mb: { xs: 1, sm: 1.5 }, bgcolor: 'surface.soft', color: 'primary.main', borderColor: 'transparent' }}
           label={countLabel(course.credits, 'credit')}
         />
       )}
@@ -172,14 +177,14 @@ function CourseSyllabi({ code, display, rollup, allMasonKorea, term, setTerm, te
       <Paper
         variant="outlined"
         sx={{
-          px: 2,
-          py: 1.5,
-          mb: 3,
+          px: { xs: 1.5, sm: 2 },
+          py: { xs: 1.25, sm: 1.5 },
+          mb: { xs: 2, sm: 3 },
           display: 'flex',
           flexDirection: { xs: 'column', sm: 'row' },
           alignItems: { sm: 'center' },
           justifyContent: 'space-between',
-          gap: 1.5,
+          gap: { xs: 1.25, sm: 1.5 },
         }}
       >
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
@@ -191,6 +196,7 @@ function CourseSyllabi({ code, display, rollup, allMasonKorea, term, setTerm, te
           {filtered && (
             <Button
               size="small"
+              sx={{ minHeight: { xs: 44, sm: 34 } }}
               onClick={() => {
                 setTerm(ALL);
                 setInstructor(ALL);
@@ -200,8 +206,26 @@ function CourseSyllabi({ code, display, rollup, allMasonKorea, term, setTerm, te
             </Button>
           )}
         </Stack>
-        <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1.5 }}>
-          <TextField select size="small" label="Term" value={term} onChange={(e) => setTerm(e.target.value)} sx={{ minWidth: 165 }}>
+        <Stack
+          direction="row"
+          sx={{
+            display: { xs: totalAll <= 3 ? 'none' : 'flex', sm: 'flex' },
+            gap: { xs: 1, sm: 1.5 },
+            width: { xs: '100%', sm: 'auto' },
+          }}
+        >
+          <TextField
+            select
+            size="small"
+            label="Term"
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+            sx={{
+              flex: { xs: 1, sm: '0 0 auto' },
+              minWidth: { xs: 0, sm: 165 },
+              '& .MuiInputBase-root': { minHeight: { xs: 44, sm: 'auto' } },
+            }}
+          >
             <MenuItem value={ALL}>All terms</MenuItem>
             {terms.map((t) => (
               <MenuItem key={t.termKey} value={t.termKey}>
@@ -215,7 +239,11 @@ function CourseSyllabi({ code, display, rollup, allMasonKorea, term, setTerm, te
             label="Professor"
             value={instructor}
             onChange={(e) => setInstructor(e.target.value)}
-            sx={{ minWidth: 200 }}
+            sx={{
+              flex: { xs: 1, sm: '0 0 auto' },
+              minWidth: { xs: 0, sm: 200 },
+              '& .MuiInputBase-root': { minHeight: { xs: 44, sm: 'auto' } },
+            }}
           >
             <MenuItem value={ALL}>All professors</MenuItem>
             {instructors.map((name) => (
@@ -233,10 +261,10 @@ function CourseSyllabi({ code, display, rollup, allMasonKorea, term, setTerm, te
         </Typography>
       )}
 
-      <Stack spacing={3}>
+      <Stack spacing={{ xs: 2, sm: 3 }}>
         {visible.map((group) => (
           <Box key={group.termKey} component="section">
-            <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, mb: 1.25 }}>
+            <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, mb: { xs: 0.75, sm: 1.25 } }}>
               <Box aria-hidden sx={goldDotSx} />
               <Typography variant="h6" component="h2">
                 {group.label}
@@ -256,7 +284,7 @@ function CourseSyllabi({ code, display, rollup, allMasonKorea, term, setTerm, te
         {visible.length === 0 && <Alert severity="info">No syllabi match those filters.</Alert>}
       </Stack>
 
-      <Box sx={{ mt: 4 }}>
+      <Box sx={{ mt: { xs: 2.5, sm: 4 } }}>
         <UploadPrompt code={code} />
       </Box>
     </>
@@ -274,10 +302,10 @@ function CourseRollup({ display, record }) {
       variant="outlined"
       component="section"
       aria-label="Across all syllabi"
-      sx={{ mb: 3, bgcolor: 'surface.cardTint' }}
+      sx={{ mb: { xs: 2, sm: 3 }, bgcolor: 'surface.cardTint' }}
       data-testid="course-rollup"
     >
-      <CardContent sx={{ display: 'grid', gap: 1.25, '&:last-child': { pb: 2.5 } }}>
+      <CardContent sx={{ p: { xs: 2, sm: 2.5 }, display: 'grid', gap: { xs: 1, sm: 1.25 }, '&:last-child': { pb: { xs: 2, sm: 2.5 } } }}>
         <Typography
           variant="subtitle1"
           component="p"
@@ -293,6 +321,7 @@ function CourseRollup({ display, record }) {
             onClick={() => setOpen(!open)}
             aria-expanded={open}
             endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+            sx={{ minHeight: { xs: 44, sm: 34 } }}
           >
             {open ? 'Less' : 'Topics, grading and differences'}
           </Button>
@@ -319,6 +348,7 @@ function UploadPrompt({ code, first, hasOnlineHint }) {
             ...(schoolOf(code) !== DEFAULT_SCHOOL && { school: schoolOf(code) }),
           })}`}
           color="inherit"
+          sx={{ minHeight: { xs: 44, sm: 40 } }}
         >
           Upload
         </Button>

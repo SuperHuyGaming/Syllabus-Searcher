@@ -1,5 +1,6 @@
 const { PDFDocument } = require('pdf-lib');
 const { createApp } = require('../src/app');
+const { createCatalog } = require('../src/repos/catalog');
 
 const PDF = Buffer.from('%PDF-1.7\nfake syllabus');
 const UPLOAD_ID = '11111111-2222-3333-4444-555555555555';
@@ -128,7 +129,7 @@ function fakes() {
     checkUpload: jest.fn().mockResolvedValue(AI),
     virusScan: jest.fn().mockResolvedValue({ status: 'not-scanned' }),
     summarize: jest.fn().mockResolvedValue(SUMMARY_RESULT),
-    search: { search: jest.fn(), refresh: jest.fn().mockResolvedValue() },
+    search: { search: jest.fn(), refresh: jest.fn().mockResolvedValue(), codesForFile: jest.fn().mockResolvedValue([]) },
   };
 }
 
@@ -833,6 +834,63 @@ describe('admin fixes to published syllabi', () => {
     const res = await createApp(deps)(post('/api/admin/offerings/delete', { code: 'CS580', id: OFFERING.SK }));
     expect(parse(res)).toEqual({ deleted: true, fileDeleted: false });
     expect(deps.files.remove).not.toHaveBeenCalled();
+  });
+
+  test('deleting queries by course and never scans when search has codes', async () => {
+    const commands = [];
+    const client = {
+      send: jest.fn(async (cmd) => {
+        const name = cmd.constructor.name;
+        commands.push({ name, input: cmd.input });
+        if (name === 'GetCommand' && cmd.input.Key.SK === OFFERING.SK) return { Item: { ...OFFERING } };
+        if (name === 'GetCommand' && cmd.input.Key.SK === 'META') return { Item: { inCatalog: false } };
+        if (name === 'QueryCommand' && cmd.input.ExpressionAttributeValues[':pk'] === 'COURSE#CS584') {
+          return { Items: [{ ...OFFERING, PK: 'COURSE#CS584', code: 'CS584' }] };
+        }
+        if (name === 'QueryCommand') return { Items: [] };
+        return {};
+      }),
+    };
+    const deps = fakes();
+    deps.catalog = createCatalog({ client, tableName: 'T' });
+    deps.search.codesForFile.mockResolvedValue(['CS580', 'CS584']);
+    const res = await createApp(deps)(post('/api/admin/offerings/delete', { code: 'CS580', id: OFFERING.SK }));
+    expect(res.statusCode).toBe(200);
+    expect(parse(res)).toEqual({ deleted: true, fileDeleted: false });
+    expect(commands.some((c) => c.name === 'ScanCommand')).toBe(false);
+    const fileQueries = commands.filter((c) => c.name === 'QueryCommand' && c.input.FilterExpression === 'fileId = :file');
+    expect(fileQueries.map((c) => c.input.ExpressionAttributeValues[':pk'])).toEqual(['COURSE#CS580', 'COURSE#CS584', 'COURSE#CS580', 'COURSE#CS584']);
+    expect(deps.search.codesForFile.mock.invocationCallOrder[0]).toBeLessThan(deps.search.refresh.mock.invocationCallOrder[0]);
+  });
+
+  test('summary routes pass search codes and tolerate search errors', async () => {
+    const deps = fakes();
+    deps.search.codesForFile.mockResolvedValue(['CS580']);
+    deps.catalog.offeringsForFile.mockResolvedValue([OFFERING]);
+    const app = createApp(deps);
+    await app(post(`/api/admin/summaries/${FILE_ID}`, { summary: { overview: 'Updated.' } }));
+    expect(deps.catalog.offeringsForFile).toHaveBeenCalledWith(FILE_ID, ['CS580']);
+
+    // Search down and no hint: the full scan makes sure.
+    deps.search.codesForFile.mockRejectedValue(new Error('mongo down'));
+    await app(post(`/api/admin/summaries/${FILE_ID}/regenerate`, {}));
+    expect(deps.catalog.offeringsForFile).toHaveBeenLastCalledWith(FILE_ID);
+  });
+
+  test('regenerating right after an approve uses the course the admin page names', async () => {
+    const deps = fakes();
+    deps.search.codesForFile.mockResolvedValue([]); // a new upload has no search entry yet
+    deps.catalog.offeringsForFile.mockResolvedValue([OFFERING]);
+    await createApp(deps)(post(`/api/admin/summaries/${FILE_ID}/regenerate`, { code: 'CS580' }));
+    expect(deps.catalog.offeringsForFile).toHaveBeenCalledTimes(1);
+    expect(deps.catalog.offeringsForFile).toHaveBeenCalledWith(FILE_ID, ['CS580']);
+
+    // The admin changed the course while approving, so the hint finds nothing: scan instead.
+    deps.catalog.offeringsForFile.mockReset();
+    deps.catalog.offeringsForFile.mockResolvedValueOnce([]).mockResolvedValueOnce([OFFERING]);
+    const res = await createApp(deps)(post(`/api/admin/summaries/${FILE_ID}/regenerate`, { code: 'CS999' }));
+    expect(res.statusCode).not.toBe(404);
+    expect(deps.catalog.offeringsForFile.mock.calls).toEqual([[FILE_ID, ['CS999']], [FILE_ID]]);
   });
 });
 

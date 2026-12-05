@@ -137,7 +137,7 @@ export default function LandingHero() {
                           <Button
                             type="submit"
                             variant="contained"
-                            sx={{ ...pillSearchButtonSx, minHeight: { xs: 42, sm: 44 } }}
+                            sx={{ ...pillSearchButtonSx, minHeight: 44 }}
                           >
                             Search
                           </Button>

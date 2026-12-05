@@ -86,11 +86,30 @@ module.exports = ({
     return found;
   }
 
+  async function fileCodes(fileId, extra = []) {
+    try {
+      const fromSearch = (await search?.codesForFile?.(fileId)) || [];
+      return [...new Set([...extra, ...fromSearch].filter(Boolean))];
+    } catch {
+      return [...new Set(extra.filter(Boolean))];
+    }
+  }
+
+  // A file's offerings, looked up by course; if the hinted courses list none, the slow full
+  // scan makes sure (a just-approved upload whose course the admin changed has no search entry).
+  async function fileOfferings(fileId, extra = []) {
+    const codes = await fileCodes(fileId, extra);
+    const found = codes.length ? await catalog.offeringsForFile(fileId, codes) : [];
+    return found.length ? found : catalog.offeringsForFile(fileId);
+  }
+
   // Keeps full-text search in step with the catalog. Search is a convenience,
   // so a failure here is logged rather than undoing the admin's change.
-  async function refreshSearch(fileId) {
+  async function refreshSearch(fileId, codes) {
+    if (!search) return;
     try {
-      await search?.refresh(fileId, await catalog.offeringsForFile(fileId));
+      const targetCodes = codes ?? (await fileCodes(fileId));
+      await search.refresh(fileId, await catalog.offeringsForFile(fileId, targetCodes));
     } catch (err) {
       console.error('search refresh failed', err);
     }
@@ -255,7 +274,7 @@ module.exports = ({
         const updated = await catalog.updateOffering(old, next);
         if (code === old.code && next.title !== old.title) await catalog.putCourse(next);
         await catalog.markCurated(old.sourceUrl, { action: 'edited', by: reviewer });
-        await refreshSearch(old.fileId);
+        await refreshSearch(old.fileId, await fileCodes(old.fileId, [old.code, code]));
         return json(200, { code: updated.code, id: updated.SK }, NO_STORE);
       },
     },
@@ -309,7 +328,9 @@ module.exports = ({
       async handler({ event, params }) {
         const reviewer = await requireAdmin(event);
         const fileId = params[0];
-        if ((await catalog.offeringsForFile(fileId)).length === 0) throw new HttpError(404, 'Syllabus not found');
+        if ((await fileOfferings(fileId)).length === 0) {
+          throw new HttpError(404, 'Syllabus not found');
+        }
         const summary = cleanSummary(bodyJson(event).summary);
         if (!summary.overview && summary.topics.length === 0) {
           throw new HttpError(400, 'Add an overview or at least one topic');
@@ -327,7 +348,11 @@ module.exports = ({
       async handler({ event, params }) {
         await requireAdmin(event);
         const fileId = params[0];
-        if ((await catalog.offeringsForFile(fileId)).length === 0) throw new HttpError(404, 'Syllabus not found');
+        // Just approved uploads have no search entry yet; the admin page names their course.
+        const hint = String(bodyJson(event).code || '').trim();
+        if ((await fileOfferings(fileId, hint ? [hint] : [])).length === 0) {
+          throw new HttpError(404, 'Syllabus not found');
+        }
         const record = await trySummary(fileId, 15000);
         if (record.unavailable) throw new HttpError(503, `AI summary unavailable: ${record.unavailable}`);
         return json(200, record, NO_STORE);
@@ -341,15 +366,17 @@ module.exports = ({
         const reviewer = await requireAdmin(event);
         const body = bodyJson(event);
         const old = await offering(body.code, body.id);
+        // Compute known codes before deleting so refreshSearch still has them if it deletes the search doc.
+        const codes = await fileCodes(old.fileId, [old.code]);
         await catalog.markCurated(old.sourceUrl, { action: 'deleted', by: reviewer });
         await catalog.deleteOffering(old);
-        const remaining = await catalog.offeringsForFile(old.fileId);
+        const remaining = await catalog.offeringsForFile(old.fileId, codes);
         if (remaining.length === 0) {
           await files.remove('syllabi', old.fileId);
           if (old.pdfFileId) await files.remove('syllabi', old.pdfFileId);
           await catalog.deleteSummary(old.fileId);
         }
-        await refreshSearch(old.fileId);
+        await refreshSearch(old.fileId, codes);
         return json(200, { deleted: true, fileDeleted: remaining.length === 0 }, NO_STORE);
       },
     },

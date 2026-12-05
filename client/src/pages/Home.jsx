@@ -138,23 +138,31 @@ export default function Home() {
 
   return (
     <>
-      <Wrap component="section" aria-label="Find a syllabus" sx={{ pt: { xs: 2.5, md: 3.5 }, pb: { xs: 3, md: 4 } }}>
+      <Wrap component="section" aria-label="Find a syllabus" sx={{ pt: { xs: 1.5, md: 3.5 }, pb: { xs: 2, md: 4 } }}>
         <Box>
-          <Grid container columnSpacing={{ xs: 3, md: 4 }} rowSpacing={3} sx={{ alignItems: 'stretch' }}>
+          <Grid container columnSpacing={{ xs: 3, md: 4 }} rowSpacing={{ xs: 2, md: 3 }} sx={{ alignItems: 'stretch' }}>
             <Grid size={{ xs: 12, md: showSubject ? 7 : 9 }} sx={{ display: 'flex', flexDirection: 'column' }}>
-              <Typography sx={{ ...eyebrowSx, mb: 1, minHeight: '1.5em', color: 'text.primary' }}>
+              <Typography sx={{ ...eyebrowSx, mb: { xs: 0.5, sm: 1 }, minHeight: '1.5em', color: 'text.primary' }}>
                 {school.name}
                 {showSubject && current.name ? ` · ${current.name}` : ''}
               </Typography>
-              <Box aria-hidden sx={eyebrowAccentSx} />
-              <HomeSearch departments={departments} onSubject={pick} onModeChange={setSearchMode} inputRef={searchInputRef} focusTrigger={focusTrigger}>
+              <Box aria-hidden sx={{ ...eyebrowAccentSx, mb: { xs: 1, sm: 1.5 } }} />
+              <HomeSearch
+                departments={departments}
+                onSubject={pick}
+                onModeChange={setSearchMode}
+                inputRef={searchInputRef}
+                focusTrigger={focusTrigger}
+                compact={showSubject}
+              >
                 <Typography
                   sx={{
+                    display: { xs: showSubject ? 'none' : 'block', sm: 'block' },
                     fontSize: { xs: '1.02rem', md: '1.1rem' },
                     lineHeight: 1.55,
                     color: 'text.secondary',
                     maxWidth: '42rem',
-                    mb: 2.5,
+                    mb: { xs: 2, sm: 2.5 },
                   }}
                 >
                   {gmu
@@ -185,13 +193,13 @@ export default function Home() {
                 variant="outlined"
                 sx={{
                   width: '100%',
-                  p: { xs: 2.5, sm: 3 },
+                  p: { xs: 2, sm: 3 },
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 2,
+                  gap: { xs: 1.5, sm: 2 },
                 }}
               >
-                <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
                   <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0, flexWrap: 'wrap' }}>
                     <Typography variant="h6" component="h2">
                       At a glance: {current.name || 'Department'}
@@ -204,7 +212,7 @@ export default function Home() {
                     size="small"
                     variant="text"
                     onClick={changeSubject}
-                    sx={{ px: 0.75, ml: { xs: -0.75, sm: 0 }, py: 0.25, minHeight: { xs: 36, sm: 30 }, minWidth: 'auto', fontWeight: 500, flexShrink: 0 }}
+                    sx={{ px: 0.75, ml: { xs: -0.75, sm: 0 }, py: 0.25, minHeight: { xs: 44, sm: 30 }, minWidth: 'auto', fontWeight: 500, flexShrink: 0 }}
                   >
                     Change subject
                   </Button>
@@ -220,10 +228,10 @@ export default function Home() {
                   <Alert severity="error">Couldn&apos;t load this summary. Refresh the page to try again.</Alert>
                 ) : (
                   <>
-                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.5 }}>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: { xs: 1, sm: 1.5 } }}>
                       <Box
                         sx={(t) => ({
-                          p: 1.25,
+                          p: { xs: 1, sm: 1.25 },
                           border: 1,
                           borderColor: 'surface.cardBorder',
                           borderRadius: `${RADIUS.sm}px`,
@@ -240,7 +248,7 @@ export default function Home() {
                       </Box>
                       <Box
                         sx={(t) => ({
-                          p: 1.25,
+                          p: { xs: 1, sm: 1.25 },
                           border: 1,
                           borderColor: 'surface.cardBorder',
                           borderRadius: `${RADIUS.sm}px`,
@@ -309,8 +317,13 @@ export default function Home() {
                   </>
                 )}
 
-                <Box sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
-                  <Link component={RouterLink} to={`/upload${schoolQuery}`} variant="body2" sx={{ fontWeight: 500 }}>
+                <Box sx={{ pt: { xs: 1, sm: 2 }, borderTop: 1, borderColor: 'divider' }}>
+                  <Link
+                    component={RouterLink}
+                    to={`/upload${schoolQuery}`}
+                    variant="body2"
+                    sx={{ fontWeight: 500, display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
+                  >
                     Upload a syllabus that&apos;s missing
                   </Link>
                 </Box>
@@ -322,15 +335,15 @@ export default function Home() {
       </Wrap>
 
       {showSubject && (
-      <Wrap component="section" aria-labelledby="courses-heading" sx={{ pb: { xs: 4, md: 6 } }}>
-        <Box sx={{ pt: 1 }}>
+      <Wrap component="section" aria-labelledby="courses-heading" sx={{ pb: { xs: 3, md: 6 } }}>
+        <Box sx={{ pt: { xs: 0, sm: 1 } }}>
           <Typography variant="overline" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
             {school.short} catalog · {current.display || dept || 'Department'}
           </Typography>
           <Typography id="courses-heading" variant="h2" sx={{ mb: 0.75, scrollMarginTop: 96 }}>
             All {current.name} courses
           </Typography>
-          <Typography color="text.secondary" sx={{ maxWidth: '65ch', mb: 2.5 }}>
+          <Typography color="text.secondary" sx={{ maxWidth: '65ch', mb: { xs: 1.5, sm: 2.5 } }}>
             {gmu
               ? "Most syllabi so far are Computer Science, from GMU's old syllabus page. Every other department depends on students."
               : `${school.short} syllabi come from students, so the site starts with ${school.short}'s course catalog.`}{' '}
@@ -339,14 +352,14 @@ export default function Home() {
             </Link>
           </Typography>
 
-          <Paper variant="outlined" sx={{ px: 2, py: 1.5, mb: 2.5 }}>
+          <Paper variant="outlined" sx={{ px: { xs: 1.5, sm: 2 }, py: { xs: 1.25, sm: 1.5 }, mb: { xs: 1.5, sm: 2.5 } }}>
             <Toolbar
               disableGutters
               sx={{
                 minHeight: 'auto',
                 '@media (min-width:600px)': { minHeight: 'auto' },
                 flexWrap: 'wrap',
-                gap: 1.5,
+                gap: { xs: 1, sm: 1.5 },
                 justifyContent: 'space-between',
               }}
             >
@@ -356,7 +369,7 @@ export default function Home() {
               </Typography>
               <Stack
                 direction={{ xs: 'column', sm: 'row' }}
-                sx={{ gap: 1.5, alignItems: { sm: 'center' }, width: { xs: '100%', sm: 'auto' } }}
+                sx={{ gap: { xs: 0.75, sm: 1.5 }, alignItems: { sm: 'center' }, width: { xs: '100%', sm: 'auto' } }}
               >
                 <TextField
                   size="small"
@@ -364,7 +377,7 @@ export default function Home() {
                   placeholder="Code or title"
                   value={filterText}
                   onChange={(e) => setFilterText(e.target.value)}
-                  sx={{ minWidth: { sm: 220 } }}
+                  sx={{ minWidth: { sm: 220 }, '& .MuiInputBase-root': { minHeight: { xs: 44, sm: 'auto' } } }}
                   slotProps={{
                     input: {
                       startAdornment: (
@@ -378,7 +391,7 @@ export default function Home() {
                 <FormControlLabel
                   control={<Switch checked={onlyWithSyllabi} onChange={(e) => setOnlyWithSyllabi(e.target.checked)} />}
                   label="Only with syllabi"
-                  sx={{ mr: 0, flexShrink: 0 }}
+                  sx={{ mr: 0, flexShrink: 0, minHeight: { xs: 44, sm: 'auto' } }}
                 />
               </Stack>
             </Toolbar>
@@ -387,19 +400,44 @@ export default function Home() {
           {error && <Alert severity="error">Couldn&apos;t load courses. Refresh the page to try again.</Alert>}
 
           {(isPending || shown.length > 0) && (
-            <Grid container spacing={2}>
+            <Grid
+              container
+              spacing={{ xs: 0, sm: 2 }}
+              sx={{
+                border: { xs: 1, sm: 0 },
+                borderColor: { xs: 'surface.cardBorder', sm: 'transparent' },
+                borderRadius: { xs: `${RADIUS.md}px`, sm: 0 },
+                overflow: { xs: 'hidden', sm: 'visible' },
+                bgcolor: { xs: 'background.paper', sm: 'transparent' },
+              }}
+            >
               {isPending &&
                 Array.from({ length: 6 }, (_, i) => (
-                  <Grid key={i} size={{ xs: 12, sm: 6, md: 4 }}>
-                    <Skeleton variant="rounded" height={116} />
+                  <Grid
+                    key={i}
+                    size={{ xs: 12, sm: 6, md: 4 }}
+                    sx={{
+                      '&:not(:first-of-type)': { borderTop: { xs: 1, sm: 0 }, borderColor: { xs: 'divider', sm: 'transparent' } },
+                    }}
+                  >
+                    <Skeleton variant="rounded" sx={{ height: { xs: 66, sm: 116 }, borderRadius: { xs: 0, sm: `${RADIUS.md}px` } }} />
                   </Grid>
                 ))}
               {shown.map((course) => (
-                <Grid key={course.code} size={{ xs: 12, sm: 6, md: 4 }}>
+                <Grid
+                  key={course.code}
+                  size={{ xs: 12, sm: 6, md: 4 }}
+                  sx={{
+                    '&:not(:first-of-type)': { borderTop: { xs: 1, sm: 0 }, borderColor: { xs: 'divider', sm: 'transparent' } },
+                  }}
+                >
                   <Card
                     sx={{
                       height: '100%',
                       bgcolor: course.hasSyllabi ? 'surface.cardTint' : undefined,
+                      borderWidth: { xs: 0, sm: 1 },
+                      borderRadius: { xs: 0, sm: `${RADIUS.md}px` },
+                      boxShadow: { xs: 'none', sm: undefined },
                     }}
                   >
                     <CardActionArea
@@ -407,12 +445,14 @@ export default function Home() {
                       to={coursePath(course.code)}
                       sx={{
                         height: '100%',
-                        p: 2.25,
+                        borderRadius: { xs: 0, sm: `${RADIUS.md}px` },
+                        px: { xs: 1.75, sm: 2.25 },
+                        py: { xs: 1.125, sm: 2.25 },
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'flex-start',
                         justifyContent: 'flex-start',
-                        gap: 1.5,
+                        gap: { xs: 0.375, sm: 1.5 },
                       }}
                     >
                       <Stack
@@ -454,7 +494,7 @@ export default function Home() {
                         sx={{
                           fontWeight: 600,
                           fontSize: '1.05rem',
-                          lineHeight: 1.35,
+                          lineHeight: { xs: 1.3, sm: 1.35 },
                         }}
                       >
                         {course.title}
@@ -467,8 +507,8 @@ export default function Home() {
           )}
 
           {hidden > 0 && (
-            <Box sx={{ mt: 3, textAlign: 'center' }}>
-              <Button variant="outlined" onClick={() => setShowAll(true)}>
+            <Box sx={{ mt: { xs: 2, sm: 3 }, textAlign: 'center' }}>
+              <Button variant="outlined" onClick={() => setShowAll(true)} sx={{ minHeight: { xs: 44, sm: 40 } }}>
                 Show all {listed.length} courses
               </Button>
             </Box>

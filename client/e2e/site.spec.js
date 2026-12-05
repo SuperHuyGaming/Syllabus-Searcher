@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { FILE_A, mockApi } from './mockApi';
+import { FILE_A, FILE_B, FILE_C, mockApi } from './mockApi';
 
 test.beforeEach(async ({ page }) => {
   await mockApi(page);
@@ -147,8 +147,39 @@ test('a course without a rollup shows no rollup card', async ({ page }) => {
   await expect(page.getByTestId('course-rollup')).toHaveCount(0);
 });
 
-test('filter a course by professor', async ({ page }) => {
-  await page.goto('/courses/CS310');
+test('filter a course by professor', async ({ page }, testInfo) => {
+  if (testInfo.project.name === 'phone') {
+    await page.goto('/courses/CS310');
+    await expect(page.getByText('3 syllabi across 2 terms')).toBeVisible();
+    await expect(page.getByLabel('Term')).toBeHidden();
+    await expect(page.getByLabel('Professor', { exact: true })).toBeHidden();
+
+    // When a course has more than 3 syllabi, Term and Professor appear side by side on phones.
+    await page.route('**/api/courses/CS310', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'CS310',
+          display: 'CS 310',
+          title: 'Data Structures',
+          credits: '3',
+          offerings: [
+            { termKey: '2024-3', termLabel: 'Fall 2024', section: '001', instructors: ['Russell, K'], fileId: FILE_A, source: 'gmu-cs' },
+            { termKey: '2024-3', termLabel: 'Fall 2024', section: '002', instructors: ['Masri, W'], fileId: FILE_B, pdfFileId: FILE_C, source: 'gmu-cs' },
+            { termKey: '2023-1', termLabel: 'Spring 2023', section: 'All', instructors: ['Russell, K'], fileId: FILE_C, source: 'gmu-cs-filename' },
+            { termKey: '2022-3', termLabel: 'Fall 2022', section: '001', instructors: ['Russell, K'], fileId: FILE_A, source: 'gmu-cs' },
+          ],
+        }),
+      })
+    );
+    await page.goto('/courses/CS310');
+    const termBox = await page.getByLabel('Term').boundingBox();
+    const profBox = await page.getByLabel('Professor', { exact: true }).boundingBox();
+    expect(Math.abs(termBox.y - profBox.y)).toBeLessThan(4);
+  } else {
+    await page.goto('/courses/CS310');
+  }
   await page.getByLabel('Professor', { exact: true }).click();
   await page.getByRole('option', { name: 'Masri, W' }).click();
 
@@ -212,8 +243,16 @@ test('a catalog course with no syllabi shows its details and asks for one', asyn
   await expect(page.getByLabel('Course code')).toHaveValue('CS 105');
 });
 
-test('a syllabus posted as a web page also offers a PDF', async ({ page }) => {
+test('a syllabus posted as a web page also offers a PDF', async ({ page }, testInfo) => {
   await page.goto('/courses/CS310');
+  if (testInfo.project.name === 'phone') {
+    await expect(page.getByRole('link', { name: 'Download as PDF' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'More options' }).nth(1).click();
+    const pdfItem = page.getByRole('menuitem', { name: 'Download as PDF' });
+    await expect(pdfItem).toBeVisible();
+    await expect(pdfItem).toHaveAttribute('href', '/api/syllabi/cccccccccccccccccccccccc');
+    return;
+  }
   const pdf = page.getByRole('link', { name: 'Download as PDF' });
   await expect(pdf).toHaveCount(1);
   await expect(pdf).toHaveAttribute('href', '/api/syllabi/cccccccccccccccccccccccc');
