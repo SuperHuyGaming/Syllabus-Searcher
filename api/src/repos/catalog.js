@@ -258,7 +258,21 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
     },
 
     // Every offering that points at one file (a cross-listed syllabus has one per course code).
-    async offeringsForFile(fileId) {
+    // When course codes are known, queries those partitions instead of scanning the table.
+    async offeringsForFile(fileId, codes = []) {
+      const distinct = [...new Set((codes || []).filter(Boolean))];
+      if (distinct.length > 0) {
+        const groups = await Promise.all(
+          distinct.map((code) =>
+            queryAll({
+              KeyConditionExpression: 'PK = :pk AND begins_with(SK, :term)',
+              FilterExpression: 'fileId = :file',
+              ExpressionAttributeValues: { ':pk': `COURSE#${code}`, ':term': 'TERM#', ':file': fileId },
+            })
+          )
+        );
+        return groups.flat();
+      }
       return readAll(ScanCommand, {
         FilterExpression: 'begins_with(SK, :term) AND fileId = :file',
         ExpressionAttributeValues: { ':term': 'TERM#', ':file': fileId },

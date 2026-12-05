@@ -111,3 +111,18 @@ describe('special-topics in search', () => {
     );
   });
 });
+
+describe('codesForFile', () => {
+  test('reads only the codes field for the file, and returns [] when absent', async () => {
+    const col = {
+      findOne: jest
+        .fn()
+        .mockResolvedValueOnce({ _id: 'f1', codes: ['CS310', 'CS321'] })
+        .mockResolvedValueOnce(null),
+    };
+    const search = createSearch({ db: { collection: () => col } });
+    expect(await search.codesForFile('f1')).toEqual(['CS310', 'CS321']);
+    expect(col.findOne).toHaveBeenCalledWith({ _id: 'f1' }, { projection: { codes: 1 } });
+    expect(await search.codesForFile('missing')).toEqual([]);
+  });
+});

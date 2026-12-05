@@ -66,6 +66,13 @@ function createSearch({ db } = {}) {
       }));
     },
 
+    // Course codes that currently point at this file in the search index, or [] if none.
+    async codesForFile(fileId) {
+      const collection = (await database()).collection('syllabus_text');
+      const doc = await collection.findOne({ _id: fileId }, { projection: { codes: 1 } });
+      return Array.isArray(doc?.codes) ? doc.codes : [];
+    },
+
     // After an admin edit, copies the file's new course details onto its search entry
     // (same fields as the scraper's index_text). The extracted text stays as it was.
     async refresh(fileId, offerings) {
