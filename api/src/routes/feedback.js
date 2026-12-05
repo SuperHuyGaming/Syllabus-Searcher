@@ -6,12 +6,47 @@ const { REASONS } = require('../repos/feedback');
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const REPORTS_PER_HOUR = 10;
+const BUG_REPORTS_PER_HOUR = 5;
 const REQUESTS_PER_HOUR = 20;
 const MAX_NOTE = 1000;
+const MIN_BUG_NOTE = 10;
+const MAX_BUG_NOTE = 2000;
+const MAX_PAGE = 300;
+const MAX_UA = 300;
+const MAX_DIM = 10000;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const OBJECT_ID = /^[a-f0-9]{24}$/;
 
 const text = (value, max) => String(value ?? '').trim().slice(0, max);
+
+function validEmail(raw) {
+  const email = String(raw ?? '').trim();
+  if (email.length > 254 || (email && !EMAIL.test(email))) {
+    throw new HttpError(400, 'That email address does not look right');
+  }
+  return email;
+}
+
+function sanitizePage(raw) {
+  if (typeof raw !== 'string') return '';
+  const page = raw.trim();
+  if (!page.startsWith('/') || page.startsWith('//')) return '';
+  return page.slice(0, MAX_PAGE);
+}
+
+function clampDim(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.max(0, Math.min(MAX_DIM, Math.round(value)));
+}
+
+function sanitizeDevice(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const width = clampDim(raw.width);
+  const height = clampDim(raw.height);
+  const ua = typeof raw.ua === 'string' ? raw.ua.trim().slice(0, MAX_UA) : '';
+  if (width === null && height === null && !ua) return null;
+  return { width, height, ua };
+}
 
 function objectBody(event) {
   const body = bodyJson(event);
@@ -71,10 +106,7 @@ module.exports = ({ feedback, catalog, departments, uploads }) => {
         const body = objectBody(event);
         const reason = String(body.reason || '');
         if (!REASONS.includes(reason)) throw new HttpError(400, 'Choose what is wrong');
-        const rawEmail = String(body.email ?? '').trim();
-        if (rawEmail.length > 254 || (rawEmail && !EMAIL.test(rawEmail))) {
-          throw new HttpError(400, 'That email address does not look right');
-        }
+        const rawEmail = validEmail(body.email);
         const fileId = String(body.fileId || '');
         if (fileId && !OBJECT_ID.test(fileId)) throw new HttpError(400, 'Unknown syllabus');
         const code = courseCode(body.code);
@@ -86,6 +118,27 @@ module.exports = ({ feedback, catalog, departments, uploads }) => {
         });
         if (!stored) {
           console.error('reports: open report cap reached; a report was refused');
+          throw new HttpError(503, 'Reports are paused right now. Please email us instead.');
+        }
+        return json(201, { ok: true }, NO_STORE);
+      },
+    },
+    {
+      method: 'POST',
+      path: /^\/api\/bug-reports$/,
+      async handler({ event }) {
+        const body = objectBody(event);
+        const note = typeof body.note === 'string' ? body.note.trim() : '';
+        if (note.length < MIN_BUG_NOTE || note.length > MAX_BUG_NOTE) {
+          throw new HttpError(400, 'Tell us what went wrong');
+        }
+        const email = validEmail(body.email);
+        const page = sanitizePage(body.page);
+        const device = sanitizeDevice(body.device);
+        await limit(event, 'bug', BUG_REPORTS_PER_HOUR);
+        const stored = await feedback.bugReport({ note, page, device, email });
+        if (!stored) {
+          console.error('bug-reports: open report cap reached; a bug report was refused');
           throw new HttpError(503, 'Reports are paused right now. Please email us instead.');
         }
         return json(201, { ok: true }, NO_STORE);

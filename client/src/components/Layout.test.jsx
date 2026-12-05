@@ -137,6 +137,14 @@ describe('Header and footer navigation', () => {
       ['Copyright & removal', '/copyright'],
       ['Admin', '/admin'],
     ]);
+    expect(within(footerNav).getByRole('button', { name: 'Report a bug' })).toBeInTheDocument();
+  });
+
+  test('Report a bug button in the footer opens the bug report dialog', async () => {
+    renderLayout();
+    const footerNav = await screen.findByRole('navigation', { name: 'Footer' });
+    fireEvent.click(within(footerNav).getByRole('button', { name: 'Report a bug' }));
+    expect(await screen.findByRole('dialog', { name: 'Report a bug' })).toBeInTheDocument();
   });
 });
 

@@ -17,6 +17,9 @@ function offeringName(id) {
   return m ? `${termLabel(m[1])}, section ${m[2]}` : '';
 }
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const isSafePath = (page) => typeof page === 'string' && page.startsWith('/') && !page.startsWith('//');
+const screenSize = (device) =>
+  device && Number.isFinite(device.width) && Number.isFinite(device.height) ? `${device.width}×${device.height}` : '';
 
 // Admin: open problem reports (fix the syllabus in Published syllabi, then resolve) and the courses
 // students asked for most.
@@ -46,34 +49,56 @@ export default function FeedbackTab({ token }) {
           <Alert severity="success">No open reports.</Alert>
         ) : (
           <Stack spacing={1.5}>
-            {data.reports.map((r) => (
-              <Card key={r.id} variant="outlined">
-                <CardContent sx={{ display: 'grid', gap: 0.5, '&:last-child': { pb: 2 } }}>
-                  <Typography sx={{ fontWeight: 600 }}>
-                    <Link component={RouterLink} to={coursePath(r.code)}>{courseName(r.code)}</Link>
-                    {offeringName(r.offeringId) && ` (${offeringName(r.offeringId)})`}
-                    {': '}
-                    {reasonLabel(r.reason)}
-                  </Typography>
-                  {r.note && <Typography variant="body2">{r.note}</Typography>}
-                  <Typography variant="body2" color="text.secondary">
-                    {[when(r.createdAt), r.email && `Reply to ${r.email}`, r.fileId && `File ${r.fileId}`]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </Typography>
-                  <Box>
-                    <Button
-                      size="small"
-                      onClick={() => resolve.mutate(r.id)}
-                      disabled={resolve.isPending}
-                      aria-label={`Mark the ${courseName(r.code)} report resolved`}
-                    >
-                      Mark resolved
-                    </Button>
-                  </Box>
-                </CardContent>
-              </Card>
-            ))}
+            {data.reports.map((r) => {
+              const isBug = r.reason === 'site-bug';
+              return (
+                <Card key={r.id} variant="outlined">
+                  <CardContent sx={{ display: 'grid', gap: 0.5, '&:last-child': { pb: 2 } }}>
+                    <Typography sx={{ fontWeight: 600 }}>
+                      {isBug ? (
+                        <>
+                          Site bug
+                          {isSafePath(r.page) && (
+                            <>
+                              {' · '}
+                              <Link component={RouterLink} to={r.page}>{r.page}</Link>
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <Link component={RouterLink} to={coursePath(r.code)}>{courseName(r.code)}</Link>
+                          {offeringName(r.offeringId) && ` (${offeringName(r.offeringId)})`}
+                          {': '}
+                          {reasonLabel(r.reason)}
+                        </>
+                      )}
+                    </Typography>
+                    {r.note && <Typography variant="body2">{r.note}</Typography>}
+                    <Typography variant="body2" color="text.secondary">
+                      {[
+                        when(r.createdAt),
+                        isBug && screenSize(r.device),
+                        r.email && `Reply to ${r.email}`,
+                        !isBug && r.fileId && `File ${r.fileId}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Typography>
+                    <Box>
+                      <Button
+                        size="small"
+                        onClick={() => resolve.mutate(r.id)}
+                        disabled={resolve.isPending}
+                        aria-label={`Mark the ${isBug ? 'Site bug' : courseName(r.code)} report resolved`}
+                      >
+                        Mark resolved
+                      </Button>
+                    </Box>
+                  </CardContent>
+                </Card>
+              );
+            })}
           </Stack>
         )}
       </Box>
