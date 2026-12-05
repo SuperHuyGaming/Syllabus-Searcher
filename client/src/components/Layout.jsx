@@ -178,7 +178,7 @@ function Page() {
               sx={{
                 whiteSpace: 'nowrap',
                 flexShrink: 0,
-                minHeight: { xs: 40, sm: 38 },
+                minHeight: { xs: 44, sm: 38 },
                 px: { xs: 1.5, sm: 1.75 },
                 borderRadius: '10px',
                 fontSize: { xs: '0.8rem', sm: '0.84rem' },
@@ -207,7 +207,7 @@ function Page() {
             </Suspense>
           </ErrorBoundary>
         ) : (
-          <Wrap sx={{ py: { xs: 3, md: 4 } }}>
+          <Wrap sx={{ py: { xs: 2, md: 4 } }}>
             <ErrorBoundary resetKey={pathname}>
               <Suspense>
                 <Outlet />
@@ -268,7 +268,7 @@ function Page() {
                     color: 'primary.main',
                     fontWeight: 500,
                     fontSize: '0.875rem',
-                    minHeight: 36,
+                    minHeight: { xs: 44, sm: 36 },
                     display: 'inline-flex',
                     alignItems: 'center',
                   }}

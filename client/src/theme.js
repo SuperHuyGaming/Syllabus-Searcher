@@ -153,7 +153,7 @@ export const pillSearchSx = {
     boxShadow: 'var(--mui-palette-shadow-card)',
     pl: { xs: 1.25, sm: 2.25 },
     pr: '6px !important',
-    minHeight: 54,
+    minHeight: { xs: 56, sm: 54 },
     fontSize: { xs: '0.95rem', sm: '1.05rem' },
     transition: 'box-shadow 180ms ease, border-color 180ms ease',
   },
@@ -176,7 +176,7 @@ export const pillSearchSx = {
 export const pillSearchButtonSx = {
   borderRadius: `${RADIUS.pill}px`,
   px: { xs: 2, sm: 2.75 },
-  minHeight: 42,
+  minHeight: { xs: 44, sm: 42 },
   flexShrink: 0,
 };
 

@@ -5,9 +5,11 @@ import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import ReportDialog from './ReportDialog';
 import SyllabusButtons from './SyllabusButtons';
 import SyllabusSummary from './SyllabusSummary';
+import { syllabusUrl } from '../api';
 import { useSchool } from './School';
 import { campusOf } from '../lib/campus';
 import { formatOfferingLabel, schoolOf } from '../lib/courses';
@@ -45,10 +47,10 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
       sx={{
         display: 'flex',
         alignItems: 'center',
-        gap: 2,
+        gap: { xs: 1, sm: 2 },
         flexWrap: 'wrap',
         px: { xs: 2, sm: 2.5 },
-        py: 2,
+        py: { xs: 1.5, sm: 2 },
         transition: 'background-color 160ms ease',
         '&:hover': { bgcolor: 'surface.hover' },
       }}
@@ -80,21 +82,61 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
           {campus && <Chip size="small" variant="outlined" label={campus} />}
         </Stack>
       </Box>
-      <Stack direction="row" sx={{ gap: { xs: 0.5, sm: 1 }, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
+      <Stack
+        direction="row"
+        sx={{
+          gap: { xs: 0.5, sm: 1 },
+          alignItems: 'center',
+          flexWrap: { xs: 'nowrap', sm: 'wrap' },
+          width: { xs: '100%', sm: 'auto' },
+          flexShrink: 0,
+        }}
+      >
         {summarized && (
           <Button
             onClick={() => setOpen(!open)}
             aria-expanded={open}
             endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+            sx={{
+              order: { xs: 1, sm: 0 },
+              minHeight: { xs: 44, sm: 40 },
+              px: { xs: 1.25, sm: 2 },
+              minWidth: 0,
+              whiteSpace: 'nowrap',
+              '& .MuiButton-endIcon': { ml: { xs: 0.5, sm: 1 }, mr: { xs: -0.25, sm: -0.5 } },
+            }}
           >
             Summary
           </Button>
         )}
-        <SyllabusButtons offering={o} />
-        <IconButton aria-label="More options" aria-haspopup="menu" onClick={(e) => setMenu(e.currentTarget)}>
+        <SyllabusButtons offering={o} hidePdfOnMobile />
+        <IconButton
+          aria-label="More options"
+          aria-haspopup="menu"
+          onClick={(e) => setMenu(e.currentTarget)}
+          sx={{
+            order: { xs: 2, sm: 0 },
+            ml: { xs: 'auto', sm: 0 },
+            width: { xs: 44, sm: 40 },
+            height: { xs: 44, sm: 40 },
+          }}
+        >
           <MoreVertIcon />
         </IconButton>
         <Menu anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)}>
+          {o.pdfFileId && (
+            <MenuItem
+              component="a"
+              href={syllabusUrl(o.pdfFileId)}
+              target="_blank"
+              rel="noopener"
+              onClick={() => setMenu(null)}
+              sx={{ display: { xs: 'flex', sm: 'none' }, minHeight: 44 }}
+            >
+              <PictureAsPdfIcon fontSize="small" sx={{ mr: 1.25, color: 'text.secondary' }} aria-hidden />
+              Download as PDF
+            </MenuItem>
+          )}
           {people.map((name) => (
             <MenuItem
               key={name}
@@ -103,6 +145,7 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setMenu(null)}
+              sx={{ minHeight: { xs: 44, sm: 'auto' } }}
             >
               {name} on Rate My Professors
               <OpenInNewIcon sx={{ fontSize: 15, ml: 1, color: 'text.secondary' }} aria-hidden />
@@ -113,10 +156,11 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
               setMenu(null);
               setReporting(true);
             }}
+            sx={{ minHeight: { xs: 44, sm: 'auto' } }}
           >
             Report a problem
           </MenuItem>
-          <MenuItem component="a" href={removalUrl} onClick={() => setMenu(null)}>
+          <MenuItem component="a" href={removalUrl} onClick={() => setMenu(null)} sx={{ minHeight: { xs: 44, sm: 'auto' } }}>
             I&apos;m the instructor: request removal
           </MenuItem>
         </Menu>
@@ -130,7 +174,7 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
       </Stack>
       {summarized && (
         <Collapse in={open} unmountOnExit sx={{ flexBasis: '100%' }}>
-          <Divider sx={{ my: 2 }} />
+          <Divider sx={{ my: { xs: 1.5, sm: 2 } }} />
           <SyllabusSummary record={o.summary} />
         </Collapse>
       )}

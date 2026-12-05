@@ -128,7 +128,7 @@ export function useSlashFocus(inputRef) {
 // in the heading, so changing it is one click. `onSubject` lists a picked subject's courses.
 // `children` sits between the heading and the search box (the hero's lead line).
 // `onModeChange` hears 'school' or 'subject', so the page can hide subject details while the school is being changed.
-export default function HomeSearch({ departments, onSubject, onModeChange, inputRef: externalRef, focusTrigger = 0, children }) {
+export default function HomeSearch({ departments, onSubject, onModeChange, inputRef: externalRef, focusTrigger = 0, compact = false, children }) {
   const { school, schools, chosen, setSchool } = useSchool();
   const navigate = useNavigate();
   const [mode, setMode] = useState(chosen ? 'subject' : 'school');
@@ -296,13 +296,20 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
   let noOptions = NO_SCHOOLS_TEXT;
   if (subjectMode) noOptions = typed ? `Nothing at ${school.short} matches. Try a code like CS or a word from the name.` : 'Type a subject, course or professor';
 
+  const compactSubject = compact && subjectMode;
+
   return (
     <Box sx={{ minWidth: 0 }}>
       <Typography
         variant="h1"
         sx={{
-          mb: 2,
-          maxWidth: '18ch',
+          mb: { xs: compactSubject ? 1 : 1.5, sm: 2 },
+          maxWidth: { xs: 'none', sm: '18ch' },
+          fontSize: { xs: compactSubject ? '0.975rem' : '1.75rem', sm: 'clamp(2.2rem, 3.4vw, 3.75rem)' },
+          lineHeight: { xs: compactSubject ? 1.25 : 1.12, sm: 1.07 },
+          whiteSpace: { xs: compactSubject ? 'nowrap' : 'normal', sm: 'normal' },
+          overflow: { xs: compactSubject ? 'hidden' : 'visible', sm: 'visible' },
+          textOverflow: { xs: compactSubject ? 'ellipsis' : 'clip', sm: 'clip' },
           overflowWrap: 'anywhere',
           '& b': { fontWeight: 'inherit', color: 'primary.main' },
         }}
@@ -341,7 +348,7 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
           display: 'block',
           fontWeight: 500,
           color: 'text.secondary',
-          mb: 0.75,
+          mb: { xs: compactSubject ? 0.5 : 0.75, sm: 0.75 },
         }}
       >
         {subjectMode ? `Subject, course or professor at ${school.short}` : 'Your school'}
@@ -440,14 +447,24 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
         />
       </Box>
 
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 1.25 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: { xs: 0.25, sm: 1.25 } }}>
         {subjectMode ? (
-          <Link component="button" type="button" onClick={() => switchTo('school')} sx={{ ...BAND_LINK, fontWeight: 400, color: 'primary.main' }}>
+          <Link
+            component="button"
+            type="button"
+            onClick={() => switchTo('school')}
+            sx={{ ...BAND_LINK, fontWeight: 400, color: 'primary.main', display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
+          >
             I want a different school
           </Link>
         ) : (
           chosen && school && (
-            <Link component="button" type="button" onClick={() => switchTo('subject')} sx={{ ...BAND_LINK, fontWeight: 400, color: 'primary.main' }}>
+            <Link
+              component="button"
+              type="button"
+              onClick={() => switchTo('subject')}
+              sx={{ ...BAND_LINK, fontWeight: 400, color: 'primary.main', display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
+            >
               Back to {school.name}
             </Link>
           )
