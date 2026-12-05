@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import cehd, chss, cos, coverage, discover, gatech, listings, math, search, seor, sources, wayback
+from syllabus_scraper import cehd, chss, cos, coverage, discover, gatech, law, listings, math, search, seor, sources, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
@@ -43,6 +43,7 @@ LISTING_SOURCES = {
     "chss": chss.chss_rows,
     "masonkorea": chss.masonkorea_rows,
     "seor": seor.rows,
+    "law": law.rows,
     # Old department folders found through the Internet Archive (syllabus_scraper/wayback.py).
     **{key: wayback.source(key) for key in wayback.HARVESTS},
     # Any *.gmu.edu file that reads like a syllabus of a catalog course (syllabus_scraper/discover.py).
@@ -51,8 +52,8 @@ LISTING_SOURCES = {
     "gatech": gatech.rows,
 }
 # Sources that get the store: to keep what they read from pages that no longer change, and to
-# drop courses missing from the catalog (seor, the archive harvests and discover).
-CACHED_SOURCES = {"cehd", "chss", "masonkorea", "seor", "discover", "gatech", *wayback.HARVESTS}
+# drop courses missing from the catalog (seor, law, the archive harvests and discover).
+CACHED_SOURCES = {"cehd", "chss", "masonkorea", "seor", "law", "discover", "gatech", *wayback.HARVESTS}
 # Sources whose files stay on their public host; only a link (plus text and summary) is stored.
 LINK_ONLY_SOURCES = {"chss", "masonkorea", "gatech"}
 # Link-only files still keep their searchable text (up to 60 KB each) in the main MongoDB database,

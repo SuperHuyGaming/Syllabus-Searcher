@@ -157,6 +157,13 @@ describe('provenanceLabel', () => {
         sourceUrl: 'https://www3.gmu.edu/schools/vse/seor/syllabi/15F/OR441.pdf',
       })
     ).toBe('Fall 2015 · from www3.gmu.edu');
+    expect(
+      provenanceLabel({
+        termLabel: 'Fall 2026',
+        source: 'gmu-law',
+        sourceUrl: 'https://www.law.gmu.edu/assets/files/academics/schedule/2026/fall/scherrer_118-s.pdf',
+      })
+    ).toBe('Fall 2026 · from law.gmu.edu');
   });
 
   test('formats CS, CEHD, Math, Science/COS, and Internet Archive sources', () => {
