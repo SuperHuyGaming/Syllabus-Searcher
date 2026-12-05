@@ -1,10 +1,11 @@
-// Visitor feedback on the catalog: problem reports about one syllabus, and requests for courses
-// that have no syllabus yet. Nothing personal is stored (no IP, name or account); a reporter may
-// leave an email only so the admin can reply to a removal request.
+// Visitor feedback on the site and catalog: problem reports about one syllabus, site-wide bug
+// reports (reason 'site-bug'), and requests for courses that have no syllabus yet. Nothing
+// personal is stored (no IP, name or account); a reporter may leave an email only so the admin
+// can reply to a removal request or bug report.
 //
 // MongoDB collections:
-//   reports           { _id, code, offeringId, fileId, reason, note, email, status: 'open'|'resolved',
-//                       createdAt, resolvedAt, resolvedBy }
+//   reports           { _id, code, offeringId, fileId, reason, note, email, page, device,
+//                       status: 'open'|'resolved', createdAt, resolvedAt, resolvedBy }
 //   syllabus_requests { _id: course code, school, count, firstAt, lastAt }
 const { ObjectId } = require('mongodb');
 const { getDb } = require('./files');
@@ -16,14 +17,20 @@ function createFeedback({ db, now = () => new Date() } = {}) {
   const database = () => (db ? Promise.resolve(db) : getDb());
   const collection = async (name) => (await database()).collection(name);
 
+  async function insertReport(doc) {
+    const reports = await collection('reports');
+    if ((await reports.countDocuments({ status: 'open' })) >= MAX_OPEN_REPORTS) return false;
+    await reports.insertOne({ ...doc, status: 'open', createdAt: now().toISOString() });
+    return true;
+  }
+
   return {
-    async report({ code, offeringId = '', fileId = '', reason, note = '', email = '' }) {
-      const reports = await collection('reports');
-      if ((await reports.countDocuments({ status: 'open' })) >= MAX_OPEN_REPORTS) return false;
-      await reports.insertOne({
-        code, offeringId, fileId, reason, note, email, status: 'open', createdAt: now().toISOString(),
-      });
-      return true;
+    report({ code, offeringId = '', fileId = '', reason, note = '', email = '' }) {
+      return insertReport({ code, offeringId, fileId, reason, note, email });
+    },
+
+    bugReport({ note, page = '', device = null, email = '' }) {
+      return insertReport({ code: '', reason: 'site-bug', note, page, device, email });
     },
 
     // Oldest first, so a burst of new reports never hides older ones.

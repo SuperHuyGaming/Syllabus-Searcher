@@ -455,3 +455,20 @@ test('phone subject page course list renders separate cards', async ({ page }, t
     expect(r.boxShadow).not.toBe('none');
   }
 });
+
+test('footer Report a bug opens the dialog, submits a report, and shows thanks', async ({ page }) => {
+  await page.goto('/?school=gmu');
+  await page.getByRole('contentinfo').getByRole('button', { name: 'Report a bug' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Report a bug' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("We'll include this page (/?school=gmu) and your screen size.");
+
+  await dialog.getByLabel('What went wrong?').fill('Search results stayed blank after clicking Computer Science.');
+  await dialog.getByLabel('Your email, if you want a reply').fill('student@gmu.edu');
+  await dialog.getByRole('button', { name: 'Send' }).click();
+
+  await expect(dialog.getByText('Thanks! We read every report.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
+});

@@ -49,3 +49,35 @@ test('lists reports with their school, term and section, resolves them, and rank
   await waitFor(() => expect(api.resolveReport).toHaveBeenCalledWith('aaaaaaaaaaaaaaaaaaaaaaaa', 't'));
   expect(await screen.findByText('No open reports.')).toBeInTheDocument();
 });
+
+test('renders a site-bug report with page link, screen size, note, email, and resolve button', async () => {
+  api.adminFeedback
+    .mockResolvedValueOnce({
+      openReports: 1,
+      reports: [{
+        id: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+        code: '',
+        reason: 'site-bug',
+        page: '/courses/CS310?term=2024-3',
+        device: { width: 1440, height: 900, ua: 'Mozilla/5.0' },
+        note: 'Filter dropdown overlaps the header on scroll.',
+        email: 'student@gmu.edu',
+        createdAt: '2026-12-04T10:00:00Z',
+      }],
+      requests: [],
+    })
+    .mockResolvedValue({ openReports: 0, reports: [], requests: [] });
+  api.resolveReport.mockResolvedValue({ ok: true });
+  renderTab();
+
+  expect(await screen.findByText(/Site bug/)).toBeInTheDocument();
+  const pageLink = screen.getByRole('link', { name: '/courses/CS310?term=2024-3' });
+  expect(pageLink).toHaveAttribute('href', '/courses/CS310?term=2024-3');
+  expect(screen.getByText('Filter dropdown overlaps the header on scroll.')).toBeInTheDocument();
+  expect(screen.getByText(/1440×900/)).toBeInTheDocument();
+  expect(screen.getByText(/Reply to student@gmu\.edu/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Mark the Site bug report resolved' }));
+  await waitFor(() => expect(api.resolveReport).toHaveBeenCalledWith('bbbbbbbbbbbbbbbbbbbbbbbb', 't'));
+  expect(await screen.findByText('No open reports.')).toBeInTheDocument();
+});
