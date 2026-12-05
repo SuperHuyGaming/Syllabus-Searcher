@@ -267,7 +267,10 @@ describe('HomeSearch phone empty state and mobile input attributes', () => {
     expect(screen.queryByRole('option', { name: /Accounting/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Chemistry/ })).not.toBeInTheDocument();
 
-    // Focus mode activates on user focus and restores on empty blur.
+    // Pressing down alone must not collapse the hero: moving the field mid-tap makes iOS drop
+    // the focus and skip the keyboard. Focus mode starts on focus and restores on empty blur.
+    fireEvent.pointerDown(input);
+    expect(onPhoneFocus).not.toHaveBeenCalledWith(true);
     fireEvent.focus(input);
     expect(onPhoneFocus).toHaveBeenLastCalledWith(true);
     fireEvent.blur(input);
