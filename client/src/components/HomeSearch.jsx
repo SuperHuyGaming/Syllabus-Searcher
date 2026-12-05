@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Autocomplete, Box, Button, InputAdornment, Link, ListSubheader, TextField, Typography } from '@mui/material';
+import { Autocomplete, Box, Button, InputAdornment, Link, ListSubheader, TextField, Typography, useMediaQuery } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
 import SchoolIcon from '@mui/icons-material/School';
 import ListIcon from '@mui/icons-material/ViewList';
@@ -12,7 +13,7 @@ import { api } from '../api';
 import { coursePath, deptOf, displayCourse, isLiveSchool, normalizeCourse, withoutSchool } from '../lib/courses';
 import { countLabel } from '../lib/plural';
 import { professorPath } from '../lib/professors';
-import { matchSchools, subjectSuggestions } from '../lib/suggest';
+import { matchSchools, popularSubjects, subjectSuggestions } from '../lib/suggest';
 import { schoolHome, useSchool } from './School';
 import { RADIUS, pillSearchButtonSx, pillSearchSx } from '../theme';
 
@@ -26,9 +27,24 @@ function useDebounced(value, ms = 250) {
   return settled;
 }
 
-const ICONS = { Schools: SchoolIcon, Subjects: ListIcon, Courses: CourseIcon, Professors: PersonIcon, Missing: InfoOutlinedIcon };
+const ICONS = { Schools: SchoolIcon, Subjects: ListIcon, Courses: CourseIcon, Professors: PersonIcon, Missing: InfoOutlinedIcon, Hint: SearchIcon };
 
 export const NO_SCHOOLS_TEXT = 'No school matches. More schools are coming.';
+
+export const SEARCH_HTML_INPUT_PROPS = {
+  enterKeyHint: 'search',
+  inputMode: 'search',
+  autoComplete: 'off',
+  autoCorrect: 'off',
+  autoCapitalize: 'off',
+  spellCheck: false,
+};
+
+const EMPTY_HINT_OPTION = {
+  kind: 'Hint',
+  key: 'hint:search',
+  item: { text: 'Type a course like CS 310, a subject, or a professor' },
+};
 
 export const toSchoolOption = (s) => ({ kind: 'Schools', key: `s:${s.key}`, item: s });
 
@@ -44,6 +60,7 @@ export function describeOption({ kind, item }) {
     };
   if (kind === 'Courses')
     return { title: `${item.display} – ${item.title}`, line: 'Course', count: item.hasSyllabi ? 'has syllabi' : 'no syllabi yet', has: item.hasSyllabi };
+  if (kind === 'Hint') return { title: item.text, line: '' };
   if (kind === 'Missing')
     return {
       title: `${item.display} isn't in ${item.schoolShort}'s catalog`,
@@ -55,27 +72,52 @@ export function describeOption({ kind, item }) {
 export function renderSearchOption({ key, ...props }, option) {
   const Icon = ICONS[option.kind];
   const { title, line, count, has } = describeOption(option);
-  const isMissing = option.kind === 'Missing';
-  const itemProps = isMissing ? { ...props, onClick: undefined, onMouseMove: undefined, onTouchStart: undefined } : props;
+  const isHint = option.kind === 'Hint';
+  const isStatic = option.kind === 'Missing' || isHint;
+  const itemProps = isStatic ? { ...props, onClick: undefined, onMouseMove: undefined, onTouchStart: undefined } : props;
   return (
     <Box
       component="li"
       key={key}
       {...itemProps}
-      onMouseDown={isMissing ? (e) => e.preventDefault() : itemProps.onMouseDown}
+      onMouseDown={isStatic ? (e) => e.preventDefault() : itemProps.onMouseDown}
       sx={{
-        gap: 1.5,
+        gap: { xs: 1.25, sm: 1.5 },
         borderBottom: 1,
         borderColor: 'divider',
-        ...(isMissing && { '&[aria-disabled="true"]': { opacity: 1 }, cursor: 'default' }),
+        ...(isHint
+          ? { py: 1, px: 1.5, minHeight: 'auto' }
+          : { minHeight: { xs: 52, sm: 'auto' }, py: { xs: 0.875, sm: '6px' }, px: { xs: 1.5, sm: 2 } }),
+        ...(isStatic && { '&[aria-disabled="true"]': { opacity: 1 }, cursor: 'default' }),
       }}
     >
-      <Icon fontSize="small" color="action" aria-hidden />
+      <Icon fontSize="small" color="action" aria-hidden sx={{ fontSize: { xs: 20, sm: '1.25rem' }, flexShrink: 0 }} />
       <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-        <Typography sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
-        <Typography variant="body2" color="text.secondary" noWrap={!isMissing}>
-          {line}
+        <Typography
+          sx={{
+            fontWeight: isHint ? 400 : 500,
+            color: isHint ? 'text.secondary' : undefined,
+            fontSize: { xs: isHint ? '0.8125rem' : '0.925rem', sm: '1rem' },
+            lineHeight: { xs: 1.28, sm: 1.3 },
+            ...(!isStatic && {
+              whiteSpace: { xs: 'nowrap', sm: 'normal' },
+              overflow: { xs: 'hidden', sm: 'visible' },
+              textOverflow: { xs: 'ellipsis', sm: 'clip' },
+            }),
+          }}
+        >
+          {title}
         </Typography>
+        {line && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            noWrap={!isStatic}
+            sx={{ fontSize: { xs: '0.78rem', sm: '0.875rem' }, lineHeight: { xs: 1.25, sm: 1.43 } }}
+          >
+            {line}
+          </Typography>
+        )}
       </Box>
       {count && (
         <Typography
@@ -83,8 +125,10 @@ export function renderSearchOption({ key, ...props }, option) {
           sx={{
             flexShrink: 0,
             fontWeight: 500,
-            px: 1,
-            py: 0.25,
+            fontSize: { xs: '0.72rem', sm: '0.8125rem' },
+            lineHeight: { xs: 1.3, sm: 1.45 },
+            px: { xs: 0.75, sm: 1 },
+            py: { xs: 0.125, sm: 0.25 },
             borderRadius: `${RADIUS.pill}px`,
             bgcolor: has ? 'surface.soft' : 'action.hover',
             color: has ? 'primary.main' : 'text.secondary',
@@ -95,6 +139,134 @@ export function renderSearchOption({ key, ...props }, option) {
       )}
     </Box>
   );
+}
+
+// Collapses hero copy above the search box on phones without changing desktop layout or margins.
+export function HeroCollapse({ collapsed, children }) {
+  return (
+    <Box
+      aria-hidden={collapsed || undefined}
+      inert={collapsed || undefined}
+      sx={{
+        display: { xs: 'grid', sm: 'block' },
+        gridTemplateRows: { xs: collapsed ? '0fr' : '1fr', sm: 'none' },
+        opacity: { xs: collapsed ? 0 : 1, sm: 1 },
+        transition: { xs: 'grid-template-rows 180ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease', sm: 'none' },
+        '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+      }}
+    >
+      <Box sx={{ minHeight: 0, overflow: { xs: collapsed ? 'hidden' : 'visible', sm: 'visible' } }}>{children}</Box>
+    </Box>
+  );
+}
+
+// Manages phone focus mode: collapses hero, scrolls the field under the sticky header,
+// and sizes the popup listbox from window.visualViewport so the keyboard never covers it.
+export function usePhoneSearchFocus({ isPhone, fieldRef, inputValue, open, onFocusModeChange }) {
+  const [phoneFocused, setPhoneFocused] = useState(false);
+  const [listboxMaxHeight, setListboxMaxHeight] = useState('60vh');
+  const mountedRef = useRef(false);
+  const programmaticFocusRef = useRef(false);
+
+  const active = isPhone && (phoneFocused || Boolean(inputValue.trim()));
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    onFocusModeChange?.(active);
+  }, [active, onFocusModeChange]);
+
+  const updateListboxMaxHeight = useCallback(() => {
+    if (!isPhone) return;
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const el = fieldRef.current;
+    if (!vv || !el) {
+      setListboxMaxHeight('60vh');
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    const vvBottom = (vv.offsetTop || 0) + vv.height;
+    // Subtract 14px (4px Paper mt + 2px Paper border + 8px clearance above keyboard).
+    const available = Math.floor(vvBottom - rect.bottom - 14);
+    setListboxMaxHeight(`${Math.max(140, available)}px`);
+  }, [isPhone, fieldRef]);
+
+  useEffect(() => {
+    if (!isPhone || !active) return undefined;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const scrollIntoFocus = () => {
+      const el = fieldRef.current;
+      if (!el) return;
+      const headerBottom = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+      const rect = el.getBoundingClientRect();
+      const targetTop = Math.max(0, window.scrollY + rect.top - headerBottom - 8);
+      if (Math.abs(rect.top - (headerBottom + 8)) > 2) {
+        window.scrollTo({ top: targetTop, behavior: reducedMotion ? 'auto' : 'smooth' });
+      }
+      updateListboxMaxHeight();
+    };
+    updateListboxMaxHeight();
+    const timer = window.setTimeout(scrollIntoFocus, reducedMotion ? 0 : 190);
+    return () => window.clearTimeout(timer);
+  }, [isPhone, active, fieldRef, updateListboxMaxHeight]);
+
+  useEffect(() => {
+    if (!isPhone || (!active && !open)) return undefined;
+    updateListboxMaxHeight();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', updateListboxMaxHeight);
+    vv?.addEventListener('scroll', updateListboxMaxHeight);
+    window.addEventListener('resize', updateListboxMaxHeight);
+    window.addEventListener('scroll', updateListboxMaxHeight, { passive: true });
+    return () => {
+      vv?.removeEventListener('resize', updateListboxMaxHeight);
+      vv?.removeEventListener('scroll', updateListboxMaxHeight);
+      window.removeEventListener('resize', updateListboxMaxHeight);
+      window.removeEventListener('scroll', updateListboxMaxHeight);
+    };
+  }, [isPhone, active, open, updateListboxMaxHeight]);
+
+  const activate = useCallback(() => {
+    if (isPhone) setPhoneFocused(true);
+  }, [isPhone]);
+
+  const handleFocus = useCallback(() => {
+    if (!isPhone || !mountedRef.current || programmaticFocusRef.current) return;
+    setPhoneFocused(true);
+  }, [isPhone]);
+
+  const handleBlur = useCallback(() => {
+    if (isPhone) setPhoneFocused(false);
+  }, [isPhone]);
+
+  const deactivate = useCallback(() => {
+    setPhoneFocused(false);
+  }, []);
+
+  const runProgrammaticFocus = useCallback((fn) => {
+    programmaticFocusRef.current = true;
+    try {
+      fn();
+    } finally {
+      programmaticFocusRef.current = false;
+    }
+  }, []);
+
+  return { active, listboxMaxHeight, activate, deactivate, handleFocus, handleBlur, runProgrammaticFocus };
+}
+
+export function phoneSearchSlotProps(isPhone, listboxMaxHeight) {
+  if (!isPhone) return undefined;
+  return {
+    listbox: { sx: { maxHeight: listboxMaxHeight } },
+    paper: { sx: { mt: '4px' } },
+    popper: { modifiers: [{ name: 'flip', enabled: false }] },
+  };
 }
 
 const BAND_LINK = { color: 'inherit', textDecorationColor: 'inherit', font: 'inherit', fontWeight: 500, verticalAlign: 'baseline', textAlign: 'left' };
@@ -128,19 +300,38 @@ export function useSlashFocus(inputRef) {
 // in the heading, so changing it is one click. `onSubject` lists a picked subject's courses.
 // `children` sits between the heading and the search box (the hero's lead line).
 // `onModeChange` hears 'school' or 'subject', so the page can hide subject details while the school is being changed.
-export default function HomeSearch({ departments, onSubject, onModeChange, inputRef: externalRef, focusTrigger = 0, compact = false, children }) {
+export default function HomeSearch({
+  departments,
+  onSubject,
+  onModeChange,
+  onPhoneFocusChange,
+  inputRef: externalRef,
+  focusTrigger = 0,
+  compact = false,
+  children,
+}) {
   const { school, schools, chosen, setSchool } = useSchool();
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
   const [mode, setMode] = useState(chosen ? 'subject' : 'school');
   const [input, setInput] = useState('');
   const [open, setOpen] = useState(false);
   const internalRef = useRef(null);
   const inputRef = externalRef || internalRef;
+  const fieldRef = useRef(null);
   const manualHighlightRef = useRef(null);
   const programmaticHighlightRef = useRef(false);
   const subjectMode = mode === 'subject' && Boolean(school);
   const typed = input.trim();
   const q = useDebounced(typed);
+  const phoneFocus = usePhoneSearchFocus({
+    isPhone,
+    fieldRef,
+    inputValue: input,
+    open,
+    onFocusModeChange: onPhoneFocusChange,
+  });
 
   const [seenFocus, setSeenFocus] = useState(focusTrigger);
   if (focusTrigger !== seenFocus) {
@@ -174,12 +365,24 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
     subjectMode && typed.length >= 2 && q === typed && !isFetching && !isPlaceholderData && !isError && Boolean(found);
 
   const baseOptions = subjectMode
-    ? subjectSuggestions({
-        departments,
-        courses: typed.length >= 2 ? found?.courses || [] : [],
-        professors: people?.professors || [],
-        text: input,
-      })
+    ? isPhone && typed.length === 0
+      ? departments.length > 0
+        ? [
+            EMPTY_HINT_OPTION,
+            ...popularSubjects(departments).map((d) => ({
+              kind: 'Subjects',
+              group: 'Popular subjects',
+              key: `d:${d.code}`,
+              item: d,
+            })),
+          ]
+        : []
+      : subjectSuggestions({
+          departments,
+          courses: typed.length >= 2 ? found?.courses || [] : [],
+          professors: people?.professors || [],
+          text: input,
+        })
     : matchSchools(schools, input).map(toSchoolOption);
 
   const exactOption = typedCourseCode
@@ -218,9 +421,10 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
 
   // Switching between the school and subject search keeps the cursor in the box.
   const switched = useRef(false);
+  const { runProgrammaticFocus } = phoneFocus;
   useEffect(() => {
-    if (switched.current) inputRef.current?.focus();
-  }, [mode, inputRef]);
+    if (switched.current) runProgrammaticFocus(() => inputRef.current?.focus());
+  }, [mode, inputRef, runProgrammaticFocus]);
 
   useEffect(() => {
     onModeChange?.(subjectMode ? 'subject' : 'school');
@@ -232,21 +436,23 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
     manualHighlightRef.current = null;
     setOpen(false);
     setInput('');
+    phoneFocus.deactivate();
     setMode(next);
   };
 
   const choose = (option) => {
-    if (!option || option.kind === 'Missing') return;
+    if (!option || option.kind === 'Missing' || option.kind === 'Hint') return;
     manualHighlightRef.current = null;
     setOpen(false);
     setInput('');
+    phoneFocus.deactivate();
+    inputRef.current?.blur();
     if (option.kind === 'Schools') {
       setSchool(option.item.key);
       navigate(schoolHome(option.item.key));
       switchTo('subject');
     } else if (option.kind === 'Subjects') {
       onSubject(option.item);
-      inputRef.current?.blur();
     } else if (option.kind === 'Courses') {
       navigate(coursePath(option.item.code));
     } else {
@@ -300,68 +506,75 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
 
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Typography
-        variant="h1"
-        sx={{
-          mb: { xs: compactSubject ? 1 : 1.5, sm: 2 },
-          maxWidth: { xs: 'none', sm: '18ch' },
-          fontSize: { xs: compactSubject ? '0.975rem' : '1.75rem', sm: 'clamp(2.2rem, 3.4vw, 3.75rem)' },
-          lineHeight: { xs: compactSubject ? 1.25 : 1.12, sm: 1.07 },
-          whiteSpace: { xs: compactSubject ? 'nowrap' : 'normal', sm: 'normal' },
-          overflow: { xs: compactSubject ? 'hidden' : 'visible', sm: 'visible' },
-          textOverflow: { xs: compactSubject ? 'ellipsis' : 'clip', sm: 'clip' },
-          overflowWrap: 'anywhere',
-          '& b': { fontWeight: 'inherit', color: 'primary.main' },
-        }}
-      >
-        {subjectMode ? (
-          <>
-            Find a <b>syllabus</b> at{' '}
-            <Link
-              component="button"
-              type="button"
-              title="Change school"
-              onClick={() => switchTo('school')}
-              sx={{
-                ...BAND_LINK,
-                color: 'primary.main',
-                textDecorationColor: 'currentColor',
-                textDecorationThickness: '0.06em',
-              }}
-            >
-              {school.name}
-            </Link>
-          </>
-        ) : (
-          <>
-            Enter your <b>school</b> to find a syllabus
-          </>
-        )}
-      </Typography>
-      {children}
+      <HeroCollapse collapsed={phoneFocus.active}>
+        <Typography
+          variant="h1"
+          sx={{
+            mb: { xs: compactSubject ? 1 : 1.5, sm: 2 },
+            maxWidth: { xs: 'none', sm: '18ch' },
+            fontSize: { xs: compactSubject ? '0.975rem' : '1.75rem', sm: 'clamp(2.2rem, 3.4vw, 3.75rem)' },
+            lineHeight: { xs: compactSubject ? 1.25 : 1.12, sm: 1.07 },
+            whiteSpace: { xs: compactSubject ? 'nowrap' : 'normal', sm: 'normal' },
+            overflow: { xs: compactSubject ? 'hidden' : 'visible', sm: 'visible' },
+            textOverflow: { xs: compactSubject ? 'ellipsis' : 'clip', sm: 'clip' },
+            overflowWrap: 'anywhere',
+            '& b': { fontWeight: 'inherit', color: 'primary.main' },
+          }}
+        >
+          {subjectMode ? (
+            <>
+              Find a <b>syllabus</b> at{' '}
+              <Link
+                component="button"
+                type="button"
+                title="Change school"
+                onClick={() => switchTo('school')}
+                sx={{
+                  ...BAND_LINK,
+                  color: 'primary.main',
+                  textDecorationColor: 'currentColor',
+                  textDecorationThickness: '0.06em',
+                }}
+              >
+                {school.name}
+              </Link>
+            </>
+          ) : (
+            <>
+              Enter your <b>school</b> to find a syllabus
+            </>
+          )}
+        </Typography>
+        {children}
 
-      <Typography
-        component="label"
-        htmlFor="home-search"
-        variant="body2"
-        sx={{
-          display: 'block',
-          fontWeight: 500,
-          color: 'text.secondary',
-          mb: { xs: compactSubject ? 0.5 : 0.75, sm: 0.75 },
-        }}
-      >
-        {subjectMode ? `Subject, course or professor at ${school.short}` : 'Your school'}
-      </Typography>
-      <Box component="form" role="search" onSubmit={handleSubmit}>
+        <Typography
+          component="label"
+          htmlFor="home-search"
+          variant="body2"
+          sx={{
+            display: 'block',
+            fontWeight: 500,
+            color: 'text.secondary',
+            mb: { xs: compactSubject ? 0.5 : 0.75, sm: 0.75 },
+          }}
+        >
+          {subjectMode ? `Subject, course or professor at ${school.short}` : 'Your school'}
+        </Typography>
+      </HeroCollapse>
+      <Box component="form" role="search" ref={fieldRef} onPointerDown={phoneFocus.activate} onSubmit={handleSubmit}>
         <Autocomplete
           id="home-search"
           open={open}
-          onOpen={() => setOpen(true)}
+          onOpen={() => {
+            setOpen(true);
+            phoneFocus.activate();
+          }}
           onClose={() => {
             setOpen(false);
             manualHighlightRef.current = null;
           }}
+          onFocus={phoneFocus.handleFocus}
+          onBlur={phoneFocus.handleBlur}
           options={options}
           value={null}
           inputValue={input}
@@ -379,20 +592,39 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
           }}
           onKeyDown={handleKeyDown}
           filterOptions={(x) => x}
-          groupBy={subjectMode ? (o) => (o.kind === 'Missing' ? '' : o.kind) : undefined}
+          groupBy={subjectMode ? (o) => (o.kind === 'Missing' || o.kind === 'Hint' ? '' : o.group || o.kind) : undefined}
           renderGroup={
             subjectMode
               ? (params) => (
                   <li key={params.key}>
                     {params.group && (
-                      <ListSubheader component="div" className="MuiAutocomplete-groupLabel" sx={{ bgcolor: 'background.paper', top: -8 }}>
+                      <ListSubheader
+                        component="div"
+                        className="MuiAutocomplete-groupLabel"
+                        sx={{
+                          bgcolor: 'background.paper',
+                          top: { xs: -6, sm: -8 },
+                          lineHeight: { xs: '30px', sm: '48px' },
+                          fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                          fontWeight: { xs: 600, sm: 500 },
+                          px: { xs: 1.5, sm: 2 },
+                          py: { xs: 0.25, sm: 0 },
+                          position: 'sticky',
+                          zIndex: 1,
+                        }}
+                      >
                         {params.group}
                       </ListSubheader>
                     )}
                     <Box
                       component="ul"
                       className={params.group ? 'MuiAutocomplete-groupUl' : undefined}
-                      sx={{ p: 0, m: 0, listStyle: 'none', ...(params.group && { '& .MuiAutocomplete-option': { pl: 3 } }) }}
+                      sx={{
+                        p: 0,
+                        m: 0,
+                        listStyle: 'none',
+                        ...(params.group && { '& .MuiAutocomplete-option': { pl: { xs: 1.5, sm: 3 } } }),
+                      }}
                     >
                       {params.children}
                     </Box>
@@ -402,13 +634,14 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
           }
           getOptionLabel={(o) => describeOption(o).title}
           getOptionKey={(o) => o.key}
-          getOptionDisabled={(o) => o.kind === 'Missing'}
+          getOptionDisabled={(o) => o.kind === 'Missing' || o.kind === 'Hint'}
           isOptionEqualToValue={(a, b) => a.key === b.key}
-          autoHighlight={subjectMode ? !typedCourseCode || Boolean(exactOption) : true}
+          autoHighlight={subjectMode ? Boolean(typed) && (!typedCourseCode || Boolean(exactOption)) : true}
           forcePopupIcon={false}
           loading={subjectMode && typed.length >= 2 && isFetching && !options.length}
           noOptionsText={noOptions}
           renderOption={renderSearchOption}
+          slotProps={phoneSearchSlotProps(isPhone, phoneFocus.listboxMaxHeight)}
           renderInput={(params) => (
             <TextField
               {...params}
@@ -437,6 +670,7 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
                 },
                 htmlInput: {
                   ...(params.slotProps?.htmlInput ?? params.inputProps),
+                  ...SEARCH_HTML_INPUT_PROPS,
                   'aria-label': subjectMode ? `Subject, course or professor at ${school.short}` : 'Your school',
                 },
               }}

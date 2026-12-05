@@ -24,7 +24,7 @@ import {
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import { api } from '../api';
-import HomeSearch from '../components/HomeSearch';
+import HomeSearch, { HeroCollapse } from '../components/HomeSearch';
 import LandingHero from '../components/LandingHero';
 import Wrap from '../components/Wrap';
 import { MONO, RADIUS, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
@@ -61,6 +61,7 @@ export default function Home() {
   const [showAll, setShowAll] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [searchMode, setSearchMode] = useState('subject');
+  const [phoneSearchActive, setPhoneSearchActive] = useState(false);
   const searchInputRef = useRef(null);
 
   const normalizedFilter = filterText.trim().toLowerCase();
@@ -138,19 +139,31 @@ export default function Home() {
 
   return (
     <>
-      <Wrap component="section" aria-label="Find a syllabus" sx={{ pt: { xs: 1.5, md: 3.5 }, pb: { xs: 2, md: 4 } }}>
+      <Wrap
+        component="section"
+        aria-label="Find a syllabus"
+        sx={{
+          pt: { xs: phoneSearchActive ? 1 : 1.5, md: 3.5 },
+          pb: { xs: 2, md: 4 },
+          transition: { xs: 'padding-top 180ms cubic-bezier(0.2, 0, 0, 1)', sm: 'none' },
+          '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+        }}
+      >
         <Box>
           <Grid container columnSpacing={{ xs: 3, md: 4 }} rowSpacing={{ xs: 2, md: 3 }} sx={{ alignItems: 'stretch' }}>
             <Grid size={{ xs: 12, md: showSubject ? 7 : 9 }} sx={{ display: 'flex', flexDirection: 'column' }}>
-              <Typography sx={{ ...eyebrowSx, mb: { xs: 0.5, sm: 1 }, minHeight: '1.5em', color: 'text.primary' }}>
-                {school.name}
-                {showSubject && current.name ? ` · ${current.name}` : ''}
-              </Typography>
-              <Box aria-hidden sx={{ ...eyebrowAccentSx, mb: { xs: 1, sm: 1.5 } }} />
+              <HeroCollapse collapsed={phoneSearchActive}>
+                <Typography sx={{ ...eyebrowSx, mb: { xs: 0.5, sm: 1 }, minHeight: '1.5em', color: 'text.primary' }}>
+                  {school.name}
+                  {showSubject && current.name ? ` · ${current.name}` : ''}
+                </Typography>
+                <Box aria-hidden sx={{ ...eyebrowAccentSx, mb: { xs: 1, sm: 1.5 } }} />
+              </HeroCollapse>
               <HomeSearch
                 departments={departments}
                 onSubject={pick}
                 onModeChange={setSearchMode}
+                onPhoneFocusChange={setPhoneSearchActive}
                 inputRef={searchInputRef}
                 focusTrigger={focusTrigger}
                 compact={showSubject}
@@ -400,44 +413,19 @@ export default function Home() {
           {error && <Alert severity="error">Couldn&apos;t load courses. Refresh the page to try again.</Alert>}
 
           {(isPending || shown.length > 0) && (
-            <Grid
-              container
-              spacing={{ xs: 0, sm: 2 }}
-              sx={{
-                border: { xs: 1, sm: 0 },
-                borderColor: { xs: 'surface.cardBorder', sm: 'transparent' },
-                borderRadius: { xs: `${RADIUS.md}px`, sm: 0 },
-                overflow: { xs: 'hidden', sm: 'visible' },
-                bgcolor: { xs: 'background.paper', sm: 'transparent' },
-              }}
-            >
+            <Grid container spacing={2}>
               {isPending &&
                 Array.from({ length: 6 }, (_, i) => (
-                  <Grid
-                    key={i}
-                    size={{ xs: 12, sm: 6, md: 4 }}
-                    sx={{
-                      '&:not(:first-of-type)': { borderTop: { xs: 1, sm: 0 }, borderColor: { xs: 'divider', sm: 'transparent' } },
-                    }}
-                  >
-                    <Skeleton variant="rounded" sx={{ height: { xs: 66, sm: 116 }, borderRadius: { xs: 0, sm: `${RADIUS.md}px` } }} />
+                  <Grid key={i} size={{ xs: 12, sm: 6, md: 4 }}>
+                    <Skeleton variant="rounded" height={116} />
                   </Grid>
                 ))}
               {shown.map((course) => (
-                <Grid
-                  key={course.code}
-                  size={{ xs: 12, sm: 6, md: 4 }}
-                  sx={{
-                    '&:not(:first-of-type)': { borderTop: { xs: 1, sm: 0 }, borderColor: { xs: 'divider', sm: 'transparent' } },
-                  }}
-                >
+                <Grid key={course.code} size={{ xs: 12, sm: 6, md: 4 }}>
                   <Card
                     sx={{
                       height: '100%',
                       bgcolor: course.hasSyllabi ? 'surface.cardTint' : undefined,
-                      borderWidth: { xs: 0, sm: 1 },
-                      borderRadius: { xs: 0, sm: `${RADIUS.md}px` },
-                      boxShadow: { xs: 'none', sm: undefined },
                     }}
                   >
                     <CardActionArea
@@ -445,14 +433,12 @@ export default function Home() {
                       to={coursePath(course.code)}
                       sx={{
                         height: '100%',
-                        borderRadius: { xs: 0, sm: `${RADIUS.md}px` },
-                        px: { xs: 1.75, sm: 2.25 },
-                        py: { xs: 1.125, sm: 2.25 },
+                        p: 2.25,
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'flex-start',
                         justifyContent: 'flex-start',
-                        gap: { xs: 0.375, sm: 1.5 },
+                        gap: 1.5,
                       }}
                     >
                       <Stack
@@ -494,7 +480,7 @@ export default function Home() {
                         sx={{
                           fontWeight: 600,
                           fontSize: '1.05rem',
-                          lineHeight: { xs: 1.3, sm: 1.35 },
+                          lineHeight: 1.35,
                         }}
                       >
                         {course.title}
