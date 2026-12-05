@@ -338,3 +338,29 @@ def test_save_all_fill_only_passes_flag_to_primary_and_backup(monkeypatch):
     assert counts == {"saved": 1, "exists": 0, "skipped": 1}
     assert [code for _, code, *_ in store.saved] == ["MKTG303"]
     assert remove_calls == []
+class KeepStore:
+    def __init__(self, full=False):
+        self.full, self.saved, self.linked = full, [], []
+
+    def save_file(self, data, url, content_type):
+        if self.full:
+            return None
+        self.saved.append(url)
+        return "copy"
+
+    def link_file(self, url, content_type, length=0, filename=None):
+        self.linked.append(url)
+        return "link"
+
+
+def test_keep_file_copies_web_pages_even_for_link_only_sources():
+    store = KeepStore()
+    assert listings.keep_file(store, b"<html>", "https://x.gmu.edu/a.html", "text/html; charset=utf-8", link_only=True) == "copy"
+    assert listings.keep_file(store, b"%PDF", "https://x.net/a.pdf", "application/pdf", link_only=True) == "link"
+    assert listings.keep_file(store, b"%PDF", "https://x.net/b.pdf", "application/pdf") == "copy"
+
+
+def test_keep_file_links_a_page_when_storage_is_full_but_copied_sources_report_full():
+    store = KeepStore(full=True)
+    assert listings.keep_file(store, b"<html>", "https://x.gmu.edu/a.html", "text/html", link_only=True) == "link"
+    assert listings.keep_file(store, b"<html>", "https://x.gmu.edu/b.html", "text/html") is None

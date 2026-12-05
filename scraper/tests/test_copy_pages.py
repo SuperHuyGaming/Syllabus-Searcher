@@ -1,0 +1,54 @@
+from bson import ObjectId
+
+from syllabus_scraper import sources
+from syllabus_scraper.store import Store
+
+
+class Cursor(list):
+    def limit(self, n):
+        return Cursor(self[:n])
+
+
+class Links:
+    def __init__(self, docs):
+        self.docs = docs
+
+    def find(self, query, projection=None):
+        return Cursor(d for d in self.docs if d["metadata"]["contentType"].startswith("text/html") and "storage" not in d)
+
+
+class Texts:
+    def __init__(self, codes):
+        self.codes = codes
+
+    def find_one(self, query, projection=None):
+        return {"codes": self.codes[query["_id"]]} if query["_id"] in self.codes else None
+
+
+class FakePool:
+    def __init__(self, docs):
+        self.stored_files, self.copies = Links(docs), {}
+
+    def copy_linked(self, file_id, data, filename, metadata):
+        self.copies[file_id] = data
+        return True
+
+
+def test_copies_live_pages_that_still_name_their_course(monkeypatch):
+    live, moved, pdf = ObjectId(), ObjectId(), ObjectId()
+    docs = [
+        {"_id": live, "link": "https://cs.gmu.edu/~p/cs310.html", "filename": "cs310.html", "metadata": {"contentType": "text/html"}},
+        {"_id": moved, "link": "https://cs.gmu.edu/~q/cs321.html", "filename": "cs321.html", "metadata": {"contentType": "text/html"}},
+        {"_id": pdf, "link": "https://x.net/a.pdf", "filename": "a.pdf", "metadata": {"contentType": "application/pdf"}},
+    ]
+    pages = {
+        "https://cs.gmu.edu/~p/cs310.html": b"<html><body>CS 310 Data Structures syllabus</body></html>",
+        "https://cs.gmu.edu/~q/cs321.html": b"<html><body>Welcome to the department</body></html>",
+    }
+    monkeypatch.setattr(sources, "fetch_file", lambda fetcher, url, timestamp=None: (pages.get(url), url))
+    store = Store.__new__(Store)
+    store.pool = FakePool(docs)
+    store.db = {"syllabus_text": Texts({str(live): ["CS310"], str(moved): ["CS321"]})}
+
+    assert store.copy_linked_pages(fetcher=None) == 1
+    assert list(store.pool.copies) == [str(live)]
