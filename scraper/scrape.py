@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import business, cehd, chss, cos, coverage, discover, gatech, law, listings, math, search, seor, sources, wayback
+from syllabus_scraper import business, cehd, chss, cos, coverage, discover, gatech, law, listings, math, ocr, search, seor, sources, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
@@ -191,6 +191,10 @@ def main(argv=None):
         default=search.DEFAULT_DAILY_BUDGET,
         help=f"Daily Google Custom Search query budget (default: {search.DEFAULT_DAILY_BUDGET}, max: {search.MAX_DAILY_BUDGET})",
     )
+    parser.add_argument("--ocr", type=int, default=0, metavar="N",
+                        help="After the run, read up to N scanned PDFs with OCR (needs tesseract)")
+    parser.add_argument("--ocr-preview", type=int, default=0, metavar="N",
+                        help="Only OCR up to N scanned PDFs and log the text; writes nothing")
     parser.add_argument("--reindex", action="store_true", help="Re-extract text for every file, not just new ones")
     args = parser.parse_args(argv)
 
@@ -206,6 +210,12 @@ def main(argv=None):
         cov_store = Store()
         doc = coverage.run_coverage(cov_store.db, school=args.school, write=not args.dry_run)
         print(coverage.format_summary(doc))
+        return 0
+
+    if args.ocr_preview:
+        if not ocr.available():
+            parser.error("--ocr-preview needs the tesseract program")
+        ocr.run(Store(), sources.Fetcher(delay=args.delay), limit=args.ocr_preview, preview=True)
         return 0
 
     since = parse_term(args.since)
@@ -361,6 +371,11 @@ def main(argv=None):
         log.info("Filled in full professor names on %d syllabi", store.resolve_names())
         log.info("Saved copies of %d linked syllabus pages", store.copy_linked_pages(fetcher))
         log.info("Made PDF copies of %d HTML syllabi", store.make_pdfs())
+        if args.ocr:
+            if ocr.available():
+                ocr.run(store, fetcher, limit=args.ocr)
+            else:
+                log.warning("OCR skipped: the tesseract program isn't installed")
         log.info("%d departments have syllabi", store.count_syllabi())
     if store and not args.index_only:
         store.mark_scraped()
