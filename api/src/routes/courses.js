@@ -10,6 +10,9 @@ const { buildSitemap, newerIso, resolveSiteUrl } = require('../lib/sitemap');
 // on the next page load. CloudFront shares one copy for up to a minute, which keeps
 // Lambda calls to about one per page per minute.
 const CATALOG_CACHE = { 'Cache-Control': 'public, max-age=0, s-maxage=60' };
+// The home search's professor names: CloudFront keeps a copy for 10 minutes and serves the old one
+// for up to a day while it fetches a new one, so a visitor rarely waits for the full table scan.
+const NAMES_CACHE = { 'Cache-Control': 'public, max-age=300, s-maxage=600, stale-while-revalidate=86400' };
 // Sitemap changes only on scrapes or approved uploads; CloudFront caches it for an hour.
 const SITEMAP_CACHE = { 'Cache-Control': 'public, max-age=0, s-maxage=3600' };
 // File ids never get reused, so a syllabus file can be cached forever.
@@ -139,7 +142,13 @@ module.exports = ({ catalog, departments, files, search, coverage }) => {
       async handler({ query }) {
         const school = await schoolParam(query);
         const offerings = (await catalog.listOfferings()).filter((o) => schoolOf(o.code) === school);
-        return json(200, { school, professors: groupByProfessor(offerings) }, CATALOG_CACHE);
+        const professors = groupByProfessor(offerings);
+        // ?brief=1: only what the home search suggests (name, link, courses), about 1/20 of the size.
+        if (query.brief === '1') {
+          const brief = professors.map(({ name, slug, courses }) => ({ name, slug, courses }));
+          return json(200, { school, professors: brief }, NAMES_CACHE);
+        }
+        return json(200, { school, professors }, CATALOG_CACHE);
       },
     },
     {

@@ -15,6 +15,7 @@ vi.mock('../api', () => ({
     }),
     findCourses: vi.fn().mockResolvedValue({ courses: [] }),
     professors: vi.fn().mockResolvedValue({ professors: [] }),
+    professorNames: vi.fn().mockResolvedValue({ professors: [] }),
   },
 }));
 

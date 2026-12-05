@@ -47,6 +47,16 @@ HOSTS = [
     "cos.gmu.edu", "ggs.gmu.edu", "esp.gmu.edu", "spp.gmu.edu", "schar.gmu.edu", "scar.gmu.edu",
     "carter.gmu.edu", "ses.gmu.edu", "rht.gmu.edu", "cec.gmu.edu", "volgenau.gmu.edu", "bioengineering.gmu.edu",
     "me.gmu.edu", "cyber.gmu.edu", "c5i.gmu.edu", "cnl.gmu.edu", "krasnow.gmu.edu", "politicalscience.gmu.edu",
+    "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "bas.gmu.edu", "computing.gmu.edu", "honorscollege.gmu.edu",
+]
+# Faculty home pages often name a syllabus after the course ("cs367.html", "211syl.pdf") without the
+# word "syllabus", so these hosts are also read with FILE_NAME_URL (its own index walk and bookmark).
+FACULTY_HOSTS = ["people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "mason.gmu.edu"]
+# Live, dated syllabi on faculty sites that the archive doesn't hold yet (checked 2026-12-05). They are read
+# like any other candidate (each verdict is kept), without an archive copy to fall back to.
+SEEDS = [
+    "https://people.cs.gmu.edu/~xiao/Teaching/CS480_Spring2026/syllabus.html",
+    "https://people.cs.gmu.edu/~kandrea/courses/F24/CS367_Syllabus_F24.html",
 ]
 # Sites other sources already read; their files would only be read twice.
 SKIP_HOSTS = {
@@ -55,6 +65,9 @@ SKIP_HOSTS = {
     "coscc.science.gmu.edu", "masonkorea.gmu.edu", "registrar.gmu.edu", "stearnscenter.gmu.edu",
 }
 SYLLABUS_URL = "urlkey:.*syllab.*"
+# "syl" anywhere ("211syl-07.html"), or a last path segment that starts with a course code ("cs367.html",
+# "math_113-fall.pdf"). The urlkey is lowercase; Wayback filters must match the whole key.
+FILE_NAME_URL = r"urlkey:.*(syl.*|/[a-z]{2,4}[-_]?\d{3}(?![0-9])[^/]*\.(pdf|html?|docx?))"
 DOCUMENT = re.compile(r"\.(pdf|html?|docx|php|aspx?)$|/$|^[^.]*$", re.I)  # last path segment
 REWALK_DAYS = 90
 INDEX_PAGES_PER_RUN = 150
@@ -164,12 +177,14 @@ def _has_budget(budget):
     return budget[0] > 0 and (len(budget) < 2 or time.monotonic() < budget[1])
 
 
-def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=time.sleep):
+def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=time.sleep,
+         pattern=SYLLABUS_URL, name=""):
     """[(timestamp, original)] of syllabus-looking captures in one CDX index (a host prefix or the whole
     domain), read a page at a time. A big index takes several runs: `budget` (a one-item list) is the
     number of index pages this run may still read, shared by every index, and where each index stopped
     is remembered (cache, or `memory` for a dry run). A finished index is walked again after REWALK_DAYS.
-    None when the archive gave nothing and nothing was read before."""
+    None when the archive gave nothing and nothing was read before. `pattern` is the CDX filter; a walk
+    with another pattern keeps its own bookmark under `name`."""
     now = now or datetime.now(timezone.utc)
     memory = {} if memory is None else memory
     load = cache.listing_page if cache is not None else memory.get
@@ -180,7 +195,7 @@ def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=t
         else:
             memory[key] = {"_id": key, **doc}
 
-    key = f"discover:index:{match}:{url}"
+    key = f"discover:index:{match}:{url}" + (f":{name}" if name else "")
     state = load(key) or {}
     total, page = state.get("pages"), state.get("next", 0)
     finished = bool(total) and page >= total
@@ -194,7 +209,7 @@ def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=t
         start = page
         while total and page < total and _has_budget(budget):
             params = [("url", url), ("matchType", match), ("output", "json"), ("fl", "timestamp,original"),
-                      ("filter", "statuscode:200"), ("filter", SYLLABUS_URL), ("page", str(page))]
+                      ("filter", "statuscode:200"), ("filter", pattern), ("page", str(page))]
             answer = cdx_query(fetcher, params, f"{url} page {page}", sleep=sleep)
             if not isinstance(answer, list):
                 break  # offline: carry on from this page next run
@@ -214,13 +229,19 @@ def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=t
     return found
 
 
-def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_RUN, sleep=time.sleep, now=None):
+def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_RUN, sleep=time.sleep, now=None,
+               faculty_hosts=None, seeds=None):
     """{canonical url: newest capture timestamp} for every syllabus-looking file found so far.
-    Known hosts first, then the whole gmu.edu index with whatever page budget is left."""
+    Known hosts first, then the whole gmu.edu index with whatever page budget is left, then faculty
+    hosts by file name. Seeds have no capture (None): they are read live only."""
+    faculty_hosts = FACULTY_HOSTS if faculty_hosts is None else faculty_hosts
+    seeds = SEEDS if seeds is None else seeds
     found, offline, budget, memory = {}, 0, [pages_per_run, time.monotonic() + INDEX_MINUTES * 60], {}
-    targets = [(f"{host}/", "prefix") for host in hosts] + [("gmu.edu", "domain")]
-    for url, match in targets:
-        rows = walk(fetcher, url, match, budget, cache=cache, memory=memory, now=now, sleep=sleep)
+    targets = [(f"{host}/", "prefix", SYLLABUS_URL, "") for host in hosts] + [("gmu.edu", "domain", SYLLABUS_URL, "")]
+    targets += [(f"{host}/", "prefix", FILE_NAME_URL, "names") for host in faculty_hosts]
+    for url, match, pattern, name in targets:
+        rows = walk(fetcher, url, match, budget, cache=cache, memory=memory, now=now, sleep=sleep,
+                    pattern=pattern, name=name)
         if rows is None:
             offline += 1
             continue
@@ -228,6 +249,9 @@ def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_R
             if wanted(original):
                 canon = canonical(original)
                 found[canon] = max(found.get(canon, ""), timestamp)
+    for seed in seeds:
+        if wanted(seed):
+            found.setdefault(canonical(seed), None)
     if offline:
         log.warning("discover: the Internet Archive didn't answer for %d indexes; they wait for the next run", offline)
     return found
@@ -236,8 +260,10 @@ def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_R
 # ---------- reading one file ----------
 
 def _download(fetcher, url, timestamp):
-    """(href, response, bytes) from the live site, else the archive's copy, else (None, None, None)."""
-    for href, retries in ((url, 1), (wayback_url(timestamp, url), 2)):
+    """(href, response, bytes) from the live site, else the archive's copy (when there is a capture),
+    else (None, None, None)."""
+    tries = [(url, 1)] + ([(wayback_url(timestamp, url), 2)] if timestamp else [])
+    for href, retries in tries:
         res = fetcher.get(href, retries=retries)
         if res is not None and res.content:
             return href, res, res.content
@@ -298,7 +324,7 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
 
     found = candidates(fetcher, cache=cache, pages_per_run=pages_per_run, sleep=sleep)
     read, waiting, syllabi, not_syllabi = 0, 0, 0, 0
-    for url, timestamp in sorted(found.items(), key=lambda item: item[1], reverse=True):
+    for url, timestamp in sorted(found.items(), key=lambda item: item[1] or "9", reverse=True):
         key = f"discover:file:{url}"
         doc = cache.listing_page(key) if cache is not None else None
         if doc is None:

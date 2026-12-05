@@ -28,6 +28,7 @@ import OfferingRow from '../components/OfferingRow';
 import RequestSyllabus from '../components/RequestSyllabus';
 import SyllabusSummary from '../components/SyllabusSummary';
 import ShortText from '../components/ShortText';
+import { campusOf } from '../lib/campus';
 import { hasRollup } from '../lib/summary';
 import { groupByTerm, instructorsOf } from '../lib/terms';
 import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, schoolOf, withoutSchool } from '../lib/courses';
@@ -107,6 +108,7 @@ export default function Course() {
           code={course.code}
           display={course.display}
           rollup={course.rollup}
+          allMasonKorea={offerings.length > 0 && offerings.every((o) => campusOf(o, course.code) === 'Mason Korea')}
           term={term}
           setTerm={setTerm}
           terms={terms}
@@ -159,7 +161,7 @@ function CourseDetails({ course, school }) {
   );
 }
 
-function CourseSyllabi({ code, display, rollup, term, setTerm, terms, instructor, setInstructor, instructors, visible }) {
+function CourseSyllabi({ code, display, rollup, allMasonKorea, term, setTerm, terms, instructor, setInstructor, instructors, visible }) {
   const totalVisible = visible.reduce((sum, g) => sum + g.offerings.length, 0);
   const totalAll = terms.reduce((sum, g) => sum + g.offerings.length, 0);
   const filtered = term !== ALL || instructor !== ALL;
@@ -224,6 +226,12 @@ function CourseSyllabi({ code, display, rollup, term, setTerm, terms, instructor
           </TextField>
         </Stack>
       </Paper>
+
+      {allMasonKorea && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          All syllabi on file are from Mason Korea; Fairfax sections may differ.
+        </Typography>
+      )}
 
       <Stack spacing={3}>
         {visible.map((group) => (

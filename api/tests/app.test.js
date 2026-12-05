@@ -267,6 +267,16 @@ describe('catalog routes', () => {
     expect(unc.professors[0].courses).toEqual(['unc:COMP110']);
   });
 
+  test('the brief professor list has only names, links and courses, cached longer', async () => {
+    const deps = fakes();
+    deps.catalog.listOfferings = jest.fn().mockResolvedValue([
+      { code: 'CS310', termKey: '2024-3', section: '001', instructors: ['Smith, J'], fileId: FILE_ID },
+    ]);
+    const res = await createApp(deps)(event('GET', '/api/professors', { query: { brief: '1' } }));
+    expect(parse(res).professors).toEqual([{ name: 'Smith, J', slug: 'smith-j', courses: ['CS310'] }]);
+    expect(res.headers['Cache-Control']).toMatch(/stale-while-revalidate/);
+  });
+
   test('404s for unknown courses', async () => {
     const res = await createApp(fakes())(event('GET', '/api/courses/CS999'));
     expect(res.statusCode).toBe(404);
