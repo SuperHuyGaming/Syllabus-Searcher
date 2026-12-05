@@ -24,7 +24,7 @@ on:
         description: Oldest CS term to scrape
         default: Fall 2022
       sources:
-        description: Syllabus sources (cs, math, science, cehd, chss, masonkorea, seor, law, ece, ite, ist, schar, discover); blank = the weekly set
+        description: Syllabus sources (ocr = only OCR scanned PDFs; cs, math, science, cehd, chss, masonkorea, seor, law, ece, ite, ist, schar, discover); blank = the weekly set
         default: ''
       limit:
         description: Most new files per source this run (0 = no limit)
@@ -106,6 +106,8 @@ jobs:
           sudo apt-get install -y -qq tesseract-ocr > /dev/null
           if [ -n "${{ inputs.ocr_preview }}" ]; then python scrape.py --ocr-preview "${{ inputs.ocr_preview }}"; exit 0; fi
           playwright install --with-deps chromium
+          # sources=ocr: no scraping, only the text steps and OCR of up to `ocr` scanned PDFs (default 50).
+          if [ "${{ inputs.sources }}" = "ocr" ]; then python scrape.py --index-only --no-catalog --ocr "${{ inputs.ocr || '50' }}"; exit 0; fi
           python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || (github.event.schedule == '30 6 * * *' && 'discover,search' || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd,chss,masonkorea,seor,law,ece,ite,ist,schar,discover')) }}" --limit "${{ inputs.limit || '400' }}" ${{ (inputs.catalog == false || github.event.schedule == '30 6 * * *') && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }} --ocr "${{ inputs.ocr || (github.event.schedule == '0 9 * * 1' && '100' || '0') }}"
           # --coverage on its own only computes the report and exits, so it runs after the scrape.
           if [ "${{ inputs.coverage }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then python scrape.py --coverage; fi
