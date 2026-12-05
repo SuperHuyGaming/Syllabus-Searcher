@@ -22,6 +22,7 @@ import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import SettingsBrightnessOutlinedIcon from '@mui/icons-material/SettingsBrightnessOutlined';
 import ErrorBoundary from './ErrorBoundary';
+import BugReportDialog from './BugReportDialog';
 import Wrap from './Wrap';
 import { api } from '../api';
 import { DEFAULT_SCHOOL } from '../lib/courses';
@@ -45,12 +46,21 @@ function Page() {
   const updated = updatedLabel(status?.lastUpdated);
   const details = updatedDetails(status);
   const visits = useVisits('syllabus', 'findmysyllabus.bentruong.dev');
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { school, chosen } = useSchool();
+  const [bugOpen, setBugOpen] = useState(false);
   useAnalytics(pathname);
 
   const home = pathname === '/';
   const schoolQuery = chosen && school && school.key !== DEFAULT_SCHOOL ? `?school=${school.key}` : '';
+  const footerLinkSx = {
+    color: 'primary.main',
+    fontWeight: 500,
+    fontSize: '0.875rem',
+    minHeight: { xs: 44, sm: 36 },
+    display: 'inline-flex',
+    alignItems: 'center',
+  };
 
   // Only Courses would remain while Search is removed and Professors is hidden; the wordmark
   // links home, so omit a lone tab pill to keep the header balanced.
@@ -264,22 +274,24 @@ function Page() {
                   key={to}
                   component={RouterLink}
                   to={to}
-                  sx={{
-                    color: 'primary.main',
-                    fontWeight: 500,
-                    fontSize: '0.875rem',
-                    minHeight: { xs: 44, sm: 36 },
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                  }}
+                  sx={footerLinkSx}
                 >
                   {label}
                 </Link>
               ))}
+              <Link
+                component="button"
+                type="button"
+                onClick={() => setBugOpen(true)}
+                sx={footerLinkSx}
+              >
+                Report a bug
+              </Link>
             </Stack>
           </Stack>
         </Wrap>
       </Box>
+      <BugReportDialog open={bugOpen} onClose={() => setBugOpen(false)} page={`${pathname}${search}`} />
     </Box>
   );
 }

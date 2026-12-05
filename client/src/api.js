@@ -41,8 +41,9 @@ export const api = {
     return json(`/uploads?${query}`, { method: 'POST', headers: { 'Content-Type': type }, body: file });
   },
 
-  // A problem with one syllabus, and a request for a course that has none (api/src/routes/feedback.js).
+  // A problem with one syllabus, a site-wide bug report, and a request for a missing course (api/src/routes/feedback.js).
   report: (details) => post('/reports', details),
+  reportBug: (details) => post('/bug-reports', details),
   requestCount: (code) => json(`/requests/${encodeURIComponent(code)}`),
   requestSyllabus: (code) => post('/requests', { code }),
   adminFeedback: (token) => json('/admin/feedback', { token }),

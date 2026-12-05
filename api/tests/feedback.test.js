@@ -25,6 +25,7 @@ function fakes({ allow = true } = {}) {
     uploads: { adminEmail: jest.fn(async (t) => (t === 'good' ? 'admin@gmu.edu' : null)) },
     feedback: {
       report: jest.fn().mockResolvedValue(true),
+      bugReport: jest.fn().mockResolvedValue(true),
       request: jest.fn().mockResolvedValue(3),
       requestCount: jest.fn().mockResolvedValue(2),
       openReports: jest.fn().mockResolvedValue({ total: 1, reports: [{ id: FILE_ID, code: 'CS310', reason: 'broken-link' }] }),
@@ -72,6 +73,87 @@ describe('problem reports', () => {
     deps.feedback.report.mockResolvedValue(false);
     const res = await createApp(deps)(event('POST', '/api/reports', { body: { code: 'CS310', reason: 'removal', email: 'a@gmu.edu' } }));
     expect(res.statusCode).toBe(503);
+  });
+});
+
+describe('bug reports', () => {
+  test('stores a sanitized bug report', async () => {
+    const deps = fakes();
+    const res = await createApp(deps)(event('POST', '/api/bug-reports', {
+      body: {
+        note: '  Search stayed blank after clicking CS.  ',
+        page: '/courses/CS310?term=2024-3',
+        device: { width: 1440, height: 900, ua: 'Mozilla/5.0' },
+        email: ' student@gmu.edu ',
+      },
+    }));
+    expect(res.statusCode).toBe(201);
+    expect(res.headers['Cache-Control']).toBe('no-store');
+    expect(deps.catalog.hitRateLimit).toHaveBeenCalledWith(expect.stringMatching(/^bug:/), 5);
+    expect(deps.feedback.bugReport).toHaveBeenCalledWith({
+      note: 'Search stayed blank after clicking CS.',
+      page: '/courses/CS310?term=2024-3',
+      device: { width: 1440, height: 900, ua: 'Mozilla/5.0' },
+      email: 'student@gmu.edu',
+    });
+  });
+
+  test('rejects missing, short, or oversized notes with 400', async () => {
+    const app = createApp(fakes());
+    for (const note of [undefined, '   short   ', '123456789', 'x'.repeat(2001)]) {
+      const res = await app(event('POST', '/api/bug-reports', { body: { note } }));
+      expect(res.statusCode).toBe(400);
+      expect(parse(res).error).toBe('Tell us what went wrong');
+    }
+  });
+
+  test('rejects bad or oversized emails with 400', async () => {
+    const app = createApp(fakes());
+    const bad = await app(event('POST', '/api/bug-reports', { body: { note: 'Something broke on search', email: 'not-an-email' } }));
+    expect(bad.statusCode).toBe(400);
+    expect(parse(bad).error).toBe('That email address does not look right');
+
+    const tooLong = await app(event('POST', '/api/bug-reports', {
+      body: { note: 'Something broke on search', email: `${'a'.repeat(250)}@gmu.edu` },
+    }));
+    expect(tooLong.statusCode).toBe(400);
+  });
+
+  test('sanitizes page paths and clamps device fields', async () => {
+    const deps = fakes();
+    const app = createApp(deps);
+    await app(event('POST', '/api/bug-reports', {
+      body: {
+        note: 'Something broke on search',
+        page: 'https://evil.com/phish',
+        device: { width: -20, height: 99999, ua: 'u'.repeat(400) },
+      },
+    }));
+    await app(event('POST', '/api/bug-reports', {
+      body: { note: 'Something broke on search', page: '//evil.com/phish' },
+    }));
+    await app(event('POST', '/api/bug-reports', {
+      body: { note: 'Something broke on search', page: `/${'a'.repeat(350)}` },
+    }));
+
+    expect(deps.feedback.bugReport.mock.calls[0][0]).toMatchObject({
+      page: '',
+      device: { width: 0, height: 10000, ua: 'u'.repeat(300) },
+    });
+    expect(deps.feedback.bugReport.mock.calls[1][0].page).toBe('');
+    expect(deps.feedback.bugReport.mock.calls[2][0].page).toBe(`/${'a'.repeat(299)}`);
+  });
+
+  test('enforces rate limit and open report cap', async () => {
+    const limited = fakes({ allow: false });
+    const res429 = await createApp(limited)(event('POST', '/api/bug-reports', { body: { note: 'Something broke on search' } }));
+    expect(res429.statusCode).toBe(429);
+    expect(limited.feedback.bugReport).not.toHaveBeenCalled();
+
+    const deps = fakes();
+    deps.feedback.bugReport.mockResolvedValue(false);
+    const res503 = await createApp(deps)(event('POST', '/api/bug-reports', { body: { note: 'Something broke on search' } }));
+    expect(res503.statusCode).toBe(503);
   });
 });
 
@@ -146,5 +228,27 @@ describe('feedback repo', () => {
     expect(open.total).toBe(1);
     expect(open.reports[0]).toMatchObject({ code: 'CS310', status: 'open' });
     expect(await feedback.resolve('not-an-id', 'admin@gmu.edu')).toBe(false);
+  });
+
+  test('stores site-bug reports in reports collection', async () => {
+    const feedback = createFeedback({ db: memoryDb() });
+    const stored = await feedback.bugReport({
+      note: 'Broken filter on course page',
+      page: '/courses/CS310',
+      device: { width: 375, height: 812, ua: 'Mobile' },
+      email: 'a@gmu.edu',
+    });
+    expect(stored).toBe(true);
+    const open = await feedback.openReports();
+    expect(open.total).toBe(1);
+    expect(open.reports[0]).toMatchObject({
+      code: '',
+      reason: 'site-bug',
+      note: 'Broken filter on course page',
+      page: '/courses/CS310',
+      device: { width: 375, height: 812, ua: 'Mobile' },
+      email: 'a@gmu.edu',
+      status: 'open',
+    });
   });
 });
