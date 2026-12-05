@@ -136,9 +136,10 @@ export default function HomeSearch({ departments, onSubject, onModeChange, input
     placeholderData: keepPreviousData,
   });
   const { data: people } = useQuery({
-    queryKey: ['professors', school?.key],
-    queryFn: () => api.professors(school.key),
+    queryKey: ['professor-names', school?.key],
+    queryFn: () => api.professorNames(school.key),
     enabled: subjectMode,
+    staleTime: 10 * 60 * 1000,
   });
 
   const options = subjectMode
