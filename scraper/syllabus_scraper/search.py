@@ -566,12 +566,10 @@ def _process_result(
         return "skipped"
     seen_hashes.add(text_hash)
 
-    if link_only:
-        file_id = store.link_file(canonical_url, content_type, len(data))
-    else:
-        file_id = store.save_file(data, canonical_url, content_type)
-        if not file_id:
-            return "full"
+    file_id = listings.keep_file(store, data, canonical_url, content_type, link_only=link_only)
+    if not file_id:
+        return "full"
+    link_only = link_only and not content_type.startswith("text/html")
 
     term = parse_term_from_result(text, snippet=snippet, title=title, url=canonical_url)
     section = parse_section_from_text(text)

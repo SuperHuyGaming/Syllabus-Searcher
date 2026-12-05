@@ -180,7 +180,8 @@ jobs:
           # Only assets/ has hashed names that change with each build, so only those are cached forever.
           # Files from public/ keep their names (fonts.css, robots.txt, icons, share image), so they get
           # a one-hour cache and are invalidated below; index.html is always re-checked.
-          aws s3 sync assets "s3://${{ steps.stack.outputs.bucket }}/assets" --delete \
+          # No --delete here: tabs opened before a deploy still load the old build's page files.
+          aws s3 sync assets "s3://${{ steps.stack.outputs.bucket }}/assets" \
             --cache-control "public, max-age=31536000, immutable"
           aws s3 sync . "s3://${{ steps.stack.outputs.bucket }}" --delete \
             --exclude "assets/*" --exclude index.html --cache-control "public, max-age=3600"

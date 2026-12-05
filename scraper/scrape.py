@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import cehd, chss, cos, coverage, discover, gatech, listings, math, search, seor, sources, wayback
+from syllabus_scraper import business, cehd, chss, cos, coverage, discover, gatech, law, listings, math, search, seor, sources, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
@@ -43,6 +43,8 @@ LISTING_SOURCES = {
     "chss": chss.chss_rows,
     "masonkorea": chss.masonkorea_rows,
     "seor": seor.rows,
+    "business": business.rows,
+    "law": law.rows,
     # Old department folders found through the Internet Archive (syllabus_scraper/wayback.py).
     **{key: wayback.source(key) for key in wayback.HARVESTS},
     # Any *.gmu.edu file that reads like a syllabus of a catalog course (syllabus_scraper/discover.py).
@@ -51,10 +53,12 @@ LISTING_SOURCES = {
     "gatech": gatech.rows,
 }
 # Sources that get the store: to keep what they read from pages that no longer change, and to
-# drop courses missing from the catalog (seor, the archive harvests and discover).
-CACHED_SOURCES = {"cehd", "chss", "masonkorea", "seor", "discover", "gatech", *wayback.HARVESTS}
+# drop courses missing from the catalog (seor, law, the archive harvests and discover).
+CACHED_SOURCES = {"business", "cehd", "chss", "masonkorea", "seor", "law", "discover", "gatech", *wayback.HARVESTS}
 # Sources whose files stay on their public host; only a link (plus text and summary) is stored.
 LINK_ONLY_SOURCES = {"chss", "masonkorea", "gatech"}
+# Sources of generic master syllabi: only saved when a course has no syllabus yet, never replacing existing ones.
+FILL_ONLY_SOURCES = {"business"}
 # Link-only files still keep their searchable text (up to 60 KB each) in the main MongoDB database,
 # which the storage pool's caps don't count. A link-only source doesn't start when the main
 # cluster is past this, leaving room under the 470 MB cap (512 MB free tier).
@@ -269,8 +273,15 @@ def main(argv=None):
                              "; ".join(row.instructors), row.href)
                 continue
             # All of them, not just the chosen ones: older files stand in when the newest can't be used.
-            result = listings.save_all(store, fetcher, items, limit=args.limit, link_only=name in LINK_ONLY_SOURCES,
-                                          room_left=(lambda: main_has_room(store)) if name in LINK_ONLY_SOURCES else None)
+            result = listings.save_all(
+                store,
+                fetcher,
+                items,
+                limit=args.limit,
+                link_only=name in LINK_ONLY_SOURCES,
+                room_left=(lambda: main_has_room(store)) if name in LINK_ONLY_SOURCES else None,
+                fill_only=name in FILL_ONLY_SOURCES,
+            )
             log.info("%s: %d new files, %d already saved, %d skipped%s", name, result["saved"], result["exists"],
                      result["skipped"], " (storage full)" if result.get("full") else "")
 
@@ -348,6 +359,7 @@ def main(argv=None):
     if store:
         log.info("Made %d syllabi searchable", store.index_text(reindex=args.reindex))
         log.info("Filled in full professor names on %d syllabi", store.resolve_names())
+        log.info("Saved copies of %d linked syllabus pages", store.copy_linked_pages(fetcher))
         log.info("Made PDF copies of %d HTML syllabi", store.make_pdfs())
         log.info("%d departments have syllabi", store.count_syllabi())
     if store and not args.index_only:

@@ -5,6 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CssBaseline, ThemeProvider } from '@mui/material';
 import { theme } from './theme';
 import App from './App';
+import { reloadForNewVersion } from './lib/staleChunk';
+
+// A page file from an older build is gone after a deploy: load the new build instead of failing.
+window.addEventListener('vite:preloadError', (event) => {
+  if (reloadForNewVersion()) event.preventDefault();
+});
 
 // Syllabus data changes rarely, so keep fetched data fresh for 5 minutes.
 const queryClient = new QueryClient({

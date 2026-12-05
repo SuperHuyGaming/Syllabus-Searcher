@@ -23,6 +23,9 @@ class FakeStore:
     def resolve_names(self):
         return 0
 
+    def copy_linked_pages(self, fetcher):
+        return 0
+
     def make_pdfs(self):
         return 0
 
@@ -150,7 +153,7 @@ def test_only_link_only_sources_opt_into_link_only(monkeypatch):
     monkeypatch.setitem(scrape.LISTING_SOURCES, "chss", lambda fetcher, since, **kw: iter([]))
     monkeypatch.setitem(scrape.LISTING_SOURCES, "masonkorea", lambda fetcher, since, **kw: iter([]))
 
-    def fake_save_all(store, fetcher, items, limit=0, link_only=False, room_left=None):
+    def fake_save_all(store, fetcher, items, limit=0, link_only=False, room_left=None, fill_only=False):
         seen.append(link_only)
         return {"saved": 0, "exists": 0, "skipped": 0}
 
@@ -169,7 +172,7 @@ def test_link_only_sources_stop_when_the_main_database_is_nearly_full(monkeypatc
     monkeypatch.setitem(scrape.LISTING_SOURCES, "math", lambda fetcher, since, **kw: iter([]))
     monkeypatch.setitem(scrape.LISTING_SOURCES, "gatech", lambda fetcher, since, **kw: iter([]))
 
-    def fake_save_all(store, fetcher, items, limit=0, link_only=False, room_left=None):
+    def fake_save_all(store, fetcher, items, limit=0, link_only=False, room_left=None, fill_only=False):
         seen.append(link_only)
         return {"saved": 0, "exists": 0, "skipped": 0}
 

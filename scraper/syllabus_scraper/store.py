@@ -42,6 +42,8 @@ def named_instructors(offering, listed, text):
     return [(full_name(n, text) if needs_full_name(n) else None) or n for n in listed]
 
 
+COPY_PAGES_PER_RUN = 300  # link-only web pages copied per scrape run
+
 log = logging.getLogger("scraper")
 
 
@@ -378,6 +380,43 @@ class Store:
                 {"$set": {"instructors": list(dict.fromkeys(n for o in offerings for n in o["instructors"]))}},
             )
         return count
+
+    def copy_linked_pages(self, fetcher, limit=COPY_PAGES_PER_RUN):
+        """Saves a copy of syllabi that are only linked web pages, before the page goes away: from
+        the live page, or the Internet Archive's copy once it's gone. A page must still name its
+        course, so a dead link that redirects to a department home page isn't kept. Same storage
+        caps as every other save. Returns how many were copied."""
+        from . import docx, listings, sources  # listings and sources import this module's helpers
+
+        links = self.pool.stored_files
+        if links is None:
+            return 0
+        query = {"link": {"$type": "string"}, "storage": {"$exists": False},
+                 "metadata.contentType": {"$regex": "^text/html"}}
+        texts = self.db["syllabus_text"]
+        copied, by_file = 0, None
+        for doc in list(links.find(query, {"filename": 1, "metadata": 1, "link": 1}).limit(limit)):
+            url = doc["link"]
+            if "web.archive.org" in url:
+                continue  # the archive keeps its copies
+            data, _ = sources.fetch_file(fetcher, url)
+            if data and docx.is_docx(data):
+                data = docx.to_html(data, title=doc.get("filename") or "Syllabus")
+            if not data or len(data) > listings.MAX_FILE_BYTES:
+                continue
+            content_type = self.content_type(data, url)
+            codes = (texts.find_one({"_id": str(doc["_id"])}, {"codes": 1}) or {}).get("codes")
+            if not codes:
+                by_file = by_file if by_file is not None else self.offerings_by_file()
+                codes = [o["code"] for o in by_file.get(str(doc["_id"]), [])]
+            if not content_type or not content_type.startswith("text/html") or not codes                     or not listings.mentions_course(data, content_type, codes):
+                continue
+            metadata = {**(doc.get("metadata") or {}), "contentType": content_type, "sourceUrl": url}
+            if not self.pool.copy_linked(str(doc["_id"]), data, doc.get("filename") or "syllabus.html", metadata):
+                log.warning("Storage is full; %s stays a link", url)
+                break
+            copied += 1
+        return copied
 
     def make_pdfs(self):
         """Gives every HTML syllabus a PDF copy (pdfFileId on its offerings), so students can
