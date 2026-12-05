@@ -231,14 +231,17 @@ export function usePhoneSearchFocus({ isPhone, fieldRef, inputValue, open, onFoc
     };
   }, [isPhone, active, open, updateListboxMaxHeight]);
 
-  const activate = useCallback(() => {
-    if (isPhone) setPhoneFocused(true);
-  }, [isPhone]);
-
   const handleFocus = useCallback(() => {
     if (!isPhone || !mountedRef.current || programmaticFocusRef.current) return;
     setPhoneFocused(true);
   }, [isPhone]);
+
+  // A finished tap on a field that already has focus (it autofocuses on load) fires no focus
+  // event, so the click starts focus mode too. Click comes after the touch ends, once iOS has
+  // placed the caret, so moving the field then can't steal the tap.
+  const handleClick = useCallback(() => {
+    if (isPhone && fieldRef.current?.contains(document.activeElement)) setPhoneFocused(true);
+  }, [isPhone, fieldRef]);
 
   const handleBlur = useCallback(() => {
     if (isPhone) setPhoneFocused(false);
@@ -257,7 +260,7 @@ export function usePhoneSearchFocus({ isPhone, fieldRef, inputValue, open, onFoc
     }
   }, []);
 
-  return { active, listboxMaxHeight, activate, deactivate, handleFocus, handleBlur, runProgrammaticFocus };
+  return { active, listboxMaxHeight, deactivate, handleFocus, handleClick, handleBlur, runProgrammaticFocus };
 }
 
 export function phoneSearchSlotProps(isPhone, listboxMaxHeight) {
@@ -561,14 +564,14 @@ export default function HomeSearch({
           {subjectMode ? `Subject, course or professor at ${school.short}` : 'Your school'}
         </Typography>
       </HeroCollapse>
-      <Box component="form" role="search" ref={fieldRef} onPointerDown={phoneFocus.activate} onSubmit={handleSubmit}>
+      {/* Phone focus mode starts on focus or a finished tap, never on pointerdown: collapsing the
+          hero mid-tap moved the input out from under the finger, so iOS dropped the focus and
+          never showed the keyboard. */}
+      <Box component="form" role="search" ref={fieldRef} onClick={phoneFocus.handleClick} onSubmit={handleSubmit}>
         <Autocomplete
           id="home-search"
           open={open}
-          onOpen={() => {
-            setOpen(true);
-            phoneFocus.activate();
-          }}
+          onOpen={() => setOpen(true)}
           onClose={() => {
             setOpen(false);
             manualHighlightRef.current = null;

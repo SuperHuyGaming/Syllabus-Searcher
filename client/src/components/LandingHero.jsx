@@ -121,7 +121,7 @@ export default function LandingHero() {
           component="form"
           role="search"
           ref={fieldRef}
-          onPointerDown={phoneFocus.activate}
+          onClick={phoneFocus.handleClick}
           onSubmit={(e) => {
             e.preventDefault();
             if (input.trim() && options.length > 0) selectSchool(options[0].item.key);
@@ -132,10 +132,7 @@ export default function LandingHero() {
           <Autocomplete
             id="home-search"
             open={open}
-            onOpen={() => {
-              setOpen(true);
-              phoneFocus.activate();
-            }}
+            onOpen={() => setOpen(true)}
             onClose={() => setOpen(false)}
             onFocus={phoneFocus.handleFocus}
             onBlur={phoneFocus.handleBlur}
