@@ -15,6 +15,7 @@ def test_registration_in_scrape():
     assert scrape.LISTING_SOURCES["business"] is business.rows
     assert "business" in scrape.CACHED_SOURCES
     assert "business" not in scrape.LINK_ONLY_SOURCES
+    assert "business" in scrape.FILL_ONLY_SOURCES
 
 
 def test_undergrad_fixture_parsing():
@@ -165,3 +166,57 @@ def test_rows_handles_missing_index_page():
     fetcher = FakeFetcher({UNDERGRAD_URL: UNDERGRAD_HTML})
     items = list(business.rows(fetcher, listings.SINCE, today=date(2026, 12, 5)))
     assert len(items) == 113
+
+
+def test_business_scrape_uses_fill_only_and_never_removes_existing_offerings(monkeypatch):
+    from tests.test_listings import FakeStore as ListingsFakeStore
+    from tests.test_status import FakeStore as MainFakeStore
+
+    # 1. scrape.main passes fill_only=True for business and fill_only=False for other sources.
+    seen = []
+    main_store = MainFakeStore()
+    monkeypatch.setattr(scrape, "Store", lambda: main_store)
+    monkeypatch.setattr(scrape, "load_dotenv", lambda: None)
+    monkeypatch.setitem(scrape.LISTING_SOURCES, "math", lambda fetcher, since, **kw: iter([]))
+    monkeypatch.setitem(scrape.LISTING_SOURCES, "business", lambda fetcher, since, **kw: iter([]))
+
+    def spy_save_all(store, fetcher, items, limit=0, link_only=False, room_left=None, fill_only=False):
+        seen.append(fill_only)
+        return {"saved": 0, "exists": 0, "skipped": 0}
+
+    monkeypatch.setattr(scrape.listings, "save_all", spy_save_all)
+    assert scrape.main(["--no-catalog", "--sources", "math,business"]) == 0
+    assert seen == [False, True]
+
+    # 2. End-to-end with business.rows and listings.save_all(..., fill_only=True):
+    #    - ACCT203 already has an older real syllabus -> skipped
+    #    - MGMT303 has no syllabus -> saved
+    #    - remove_older is never called for business
+    html = """<html><body><article><ul>
+      <li>ACCT 203: Survey of Accounting Master Syllabus (<a href="/acct-203">PDF</a>)</li>
+      <li>MGMT 303: Principles of Management Master Syllabus (<a href="/mgmt-303">PDF</a>)</li>
+    </ul></article></body></html>"""
+    fetcher = FakeFetcher({UNDERGRAD_URL: html})
+    items = list(business.rows(fetcher, listings.SINCE, today=date(2026, 12, 5)))
+
+    monkeypatch.undo()
+    remove_calls = []
+    monkeypatch.setattr(listings, "remove_older", lambda *a: remove_calls.append(a))
+    monkeypatch.setattr(
+        listings.sources,
+        "fetch_file",
+        lambda f, href, ts=None: (b"<html><body>MGMT 303 ACCT 203 Grading: 100%</body></html>", href),
+    )
+    monkeypatch.setattr(listings, "extract_text", lambda data, ct: "MGMT 303 ACCT 203 Grading: 100%")
+
+    older_real = {
+        "PK": "COURSE#ACCT203", "SK": "TERM#2022-3#SEC#001#old",
+        "termKey": "2022-3", "termLabel": "Fall 2022", "source": "gmu-discover",
+        "sourceUrl": "https://mason.gmu.edu/~prof/acct203.pdf", "code": "ACCT203", "fileId": "old",
+    }
+    store = ListingsFakeStore({"ACCT203": [older_real]})
+    counts = listings.save_all(store, fetcher, items, fill_only="business" in scrape.FILL_ONLY_SOURCES)
+    assert counts == {"saved": 1, "exists": 0, "skipped": 1}
+    assert [code for _, code, *_ in store.saved] == ["MGMT303"]
+    assert store.removed == []
+    assert remove_calls == []

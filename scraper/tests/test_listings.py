@@ -255,3 +255,86 @@ def test_save_all_stops_when_room_runs_out(monkeypatch):
     counts = L.save_all(object(), None, items, room_left=room_left)
     assert counts["saved"] == L.ROOM_CHECK_EVERY and counts["full"] is True
     assert len(asked) == 1
+
+
+def test_save_one_fill_only_skips_existing_saves_empty_and_never_removes_older(monkeypatch):
+    calls = fake_fetch(monkeypatch)
+    remove_calls = []
+    real_remove_older = listings.remove_older
+
+    def spy_remove_older(store, code, term):
+        remove_calls.append((code, term))
+        return real_remove_older(store, code, term)
+
+    monkeypatch.setattr(listings, "remove_older", spy_remove_older)
+
+    existing = {
+        "PK": "COURSE#ACCT203", "SK": "TERM#2020-1#SEC#001#a", "termKey": SPRING.key,
+        "termLabel": "Spring 2020", "source": "gmu-discover",
+        "sourceUrl": "https://mason.gmu.edu/~prof/acct203.pdf", "code": "ACCT203", "fileId": "a",
+    }
+    store = FakeStore({"ACCT203": [existing]})
+
+    # (1) Skipped when course already has any syllabus (even an older term), without fetching or removing.
+    master_acct = listed("ACCT203", Term("Fall", 2026), section="All",
+                         href="https://business.gmu.edu/acct-203-master.pdf", names=("Staff",))
+    assert listings.save_one(store, None, master_acct, fill_only=True) == "skipped"
+    assert calls == []
+    assert store.saved == []
+    assert store.removed == []
+    assert remove_calls == []
+
+    # Cross-listed master syllabus is also skipped when either course already has an offering.
+    cross = Listed(Row(codes=["MSF732", "ACCT203"], section="All", title="Cross",
+                       instructors=["Staff"], href="https://business.gmu.edu/cross.pdf",
+                       term=Term("Fall", 2026), source="gmu-business"))
+    assert listings.save_one(store, None, cross, fill_only=True) == "skipped"
+    assert calls == []
+    assert remove_calls == []
+
+    # (2) Saved when course has no syllabus yet, and (3) remove_older is never called.
+    master_fian = listed("FNAN303", Term("Fall", 2026), section="All",
+                         href="https://business.gmu.edu/fnan-303-master.pdf", names=("Staff",))
+    assert listings.save_one(store, None, master_fian, fill_only=True) == "saved"
+    assert len(calls) == 1
+    assert len(store.saved) == 1 and store.saved[0][1] == "FNAN303"
+    assert remove_calls == []
+
+    # Later, a newer real syllabus from another source replaces the master one normally.
+    _, _, _, file_id, url = store.saved[0]
+    store.offerings["FNAN303"] = [{
+        "PK": "COURSE#FNAN303", "SK": f"TERM#2026-3#SEC#All#{file_id}",
+        "termKey": "2026-3", "termLabel": "Fall 2026", "source": "gmu-business",
+        "sourceUrl": url, "code": "FNAN303", "fileId": file_id,
+    }]
+    real_fian = listed("FNAN303", Term("Spring", 2027), section="001",
+                       href="https://mason.gmu.edu/~prof/fnan303-s27.pdf", names=("Doe, Jane",))
+    assert listings.save_one(store, None, real_fian) == "saved"
+    assert len(remove_calls) == 1
+    assert len(store.removed) == 1 and store.removed[0]["source"] == "gmu-business"
+
+
+def test_save_all_fill_only_passes_flag_to_primary_and_backup(monkeypatch):
+    def fetch(fetcher, href, timestamp=None):
+        return (b"PK   a docx" if href.endswith(".docx") else PDF), None
+
+    monkeypatch.setattr(listings.sources, "fetch_file", fetch)
+    monkeypatch.setattr(listings, "extract_text", lambda data, ct: data.decode("latin-1"))
+    remove_calls = []
+    monkeypatch.setattr(listings, "remove_older", lambda *a: remove_calls.append(a))
+
+    existing = {
+        "PK": "COURSE#ACCT203", "SK": "TERM#2019-3#SEC#001#a", "termKey": "2019-3",
+        "termLabel": "Fall 2019", "source": "gmu-discover",
+        "sourceUrl": "https://mason.gmu.edu/~prof/acct203.pdf", "code": "ACCT203", "fileId": "a",
+    }
+    store = FakeStore({"ACCT203": [existing]})
+    items = [
+        listed("ACCT203", Term("Fall", 2026), href="https://business.gmu.edu/acct-203.pdf"),
+        listed("MKTG303", Term("Fall", 2026), href="https://business.gmu.edu/mktg-303.docx"),
+        listed("MKTG303", Term("Spring", 2026), href="https://business.gmu.edu/mktg-303.pdf"),
+    ]
+    counts = listings.save_all(store, None, items, fill_only=True)
+    assert counts == {"saved": 1, "exists": 0, "skipped": 1}
+    assert [code for _, code, *_ in store.saved] == ["MKTG303"]
+    assert remove_calls == []

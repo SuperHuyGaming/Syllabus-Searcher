@@ -56,6 +56,8 @@ LISTING_SOURCES = {
 CACHED_SOURCES = {"business", "cehd", "chss", "masonkorea", "seor", "discover", "gatech", *wayback.HARVESTS}
 # Sources whose files stay on their public host; only a link (plus text and summary) is stored.
 LINK_ONLY_SOURCES = {"chss", "masonkorea", "gatech"}
+# Sources of generic master syllabi: only saved when a course has no syllabus yet, never replacing existing ones.
+FILL_ONLY_SOURCES = {"business"}
 # Link-only files still keep their searchable text (up to 60 KB each) in the main MongoDB database,
 # which the storage pool's caps don't count. A link-only source doesn't start when the main
 # cluster is past this, leaving room under the 470 MB cap (512 MB free tier).
@@ -270,8 +272,15 @@ def main(argv=None):
                              "; ".join(row.instructors), row.href)
                 continue
             # All of them, not just the chosen ones: older files stand in when the newest can't be used.
-            result = listings.save_all(store, fetcher, items, limit=args.limit, link_only=name in LINK_ONLY_SOURCES,
-                                          room_left=(lambda: main_has_room(store)) if name in LINK_ONLY_SOURCES else None)
+            result = listings.save_all(
+                store,
+                fetcher,
+                items,
+                limit=args.limit,
+                link_only=name in LINK_ONLY_SOURCES,
+                room_left=(lambda: main_has_room(store)) if name in LINK_ONLY_SOURCES else None,
+                fill_only=name in FILL_ONLY_SOURCES,
+            )
             log.info("%s: %d new files, %d already saved, %d skipped%s", name, result["saved"], result["exists"],
                      result["skipped"], " (storage full)" if result.get("full") else "")
 
