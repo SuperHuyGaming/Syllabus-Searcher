@@ -348,6 +348,7 @@ def main(argv=None):
     if store:
         log.info("Made %d syllabi searchable", store.index_text(reindex=args.reindex))
         log.info("Filled in full professor names on %d syllabi", store.resolve_names())
+        log.info("Saved copies of %d linked syllabus pages", store.copy_linked_pages(fetcher))
         log.info("Made PDF copies of %d HTML syllabi", store.make_pdfs())
         log.info("%d departments have syllabi", store.count_syllabi())
     if store and not args.index_only:

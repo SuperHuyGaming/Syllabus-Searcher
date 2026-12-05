@@ -79,6 +79,19 @@ def source_url(href):
     return unquote(href)
 
 
+def keep_file(store, data, url, content_type, link_only=False):
+    """Saves a syllabus file and returns its id, or None when storage is full.
+    Link-only sources keep only a link to PDFs and documents, which stay put on file hosts,
+    but web pages are copied: faculty and department pages move or vanish after a few years.
+    A page is linked after all when storage is full."""
+    if link_only and not content_type.startswith("text/html"):
+        return store.link_file(url, content_type, len(data))
+    file_id = store.save_file(data, url, content_type)
+    if file_id or not link_only:
+        return file_id
+    return store.link_file(url, content_type, len(data))
+
+
 def mentions_course(data, content_type, codes):
     """False for a web page that never names its course number. Dead syllabus links can
     redirect to a generic department page, and the archive saves that page instead.
@@ -203,12 +216,9 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
         log.warning("Skipped %s (a web page that never mentions %s, likely a redirect)", url, ",".join(row.codes))
         return "unusable"
 
-    if link_only:
-        file_id = store.link_file(url, content_type, len(data))
-    else:
-        file_id = store.save_file(data, url, content_type)
-        if not file_id:
-            return "full"
+    file_id = keep_file(store, data, url, content_type, link_only=link_only)
+    if not file_id:
+        return "full"
     # Only now, so a dead or unusable newer link never costs the course the copy it has.
     if keep_one:
         remove_older(store, row.codes[0], row.term)

@@ -255,3 +255,31 @@ def test_save_all_stops_when_room_runs_out(monkeypatch):
     counts = L.save_all(object(), None, items, room_left=room_left)
     assert counts["saved"] == L.ROOM_CHECK_EVERY and counts["full"] is True
     assert len(asked) == 1
+
+
+class KeepStore:
+    def __init__(self, full=False):
+        self.full, self.saved, self.linked = full, [], []
+
+    def save_file(self, data, url, content_type):
+        if self.full:
+            return None
+        self.saved.append(url)
+        return "copy"
+
+    def link_file(self, url, content_type, length=0, filename=None):
+        self.linked.append(url)
+        return "link"
+
+
+def test_keep_file_copies_web_pages_even_for_link_only_sources():
+    store = KeepStore()
+    assert listings.keep_file(store, b"<html>", "https://x.gmu.edu/a.html", "text/html; charset=utf-8", link_only=True) == "copy"
+    assert listings.keep_file(store, b"%PDF", "https://x.net/a.pdf", "application/pdf", link_only=True) == "link"
+    assert listings.keep_file(store, b"%PDF", "https://x.net/b.pdf", "application/pdf") == "copy"
+
+
+def test_keep_file_links_a_page_when_storage_is_full_but_copied_sources_report_full():
+    store = KeepStore(full=True)
+    assert listings.keep_file(store, b"<html>", "https://x.gmu.edu/a.html", "text/html", link_only=True) == "link"
+    assert listings.keep_file(store, b"<html>", "https://x.gmu.edu/b.html", "text/html") is None

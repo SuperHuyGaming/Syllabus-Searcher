@@ -403,12 +403,12 @@ def test_run_search_host_policies_hints_wayback_dedupe_and_politeness(monkeypatc
     assert counts["queries"] == 3
     assert counts["searched"] == 2
     assert counts["hints"] == 2
-    assert counts["linked"] == 2  # gmu_url + wayback_id (cs310-copy deduped by text hash)
-    assert counts["copied"] == 1  # github_url
+    assert counts["linked"] == 1  # wayback_id (cs310-copy deduped by text hash)
+    assert counts["copied"] == 2  # github_url, and gmu_url: web pages are copied, they go away
     assert counts["saved"] == 3
 
     # Verify LINK-ONLY vs COPY routing
-    assert gmu_url in store.linked and gmu_url not in store.copied
+    assert gmu_url in store.copied and gmu_url not in store.linked
     assert wayback_id in store.linked and wayback_id not in store.copied
     assert github_url in store.copied and github_url not in store.linked
 
@@ -576,6 +576,7 @@ def test_scrape_cli_search_source_and_budget_guard(monkeypatch):
         pool = type("P", (), {"report": lambda self: []})()
         index_text = lambda self, reindex=False: 0
         resolve_names = lambda self: 0
+        copy_linked_pages = lambda self, fetcher: 0
         make_pdfs = lambda self: 0
         count_syllabi = lambda self: 0
         mark_scraped = lambda self: None
