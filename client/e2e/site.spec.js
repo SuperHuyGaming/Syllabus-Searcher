@@ -44,15 +44,19 @@ test('search finds courses in other departments', async ({ page }) => {
   await expect(page.getByRole('option')).toHaveText([/MATH 113.*no syllabi yet/]);
 });
 
-test('a school page shows only the search until a subject is picked', async ({ page }) => {
+test('a school page shows only the search until a subject is picked', async ({ page }, testInfo) => {
   await page.goto('/?school=gmu');
   await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
   await expect(page.getByText(/At a glance/)).toHaveCount(0);
   await expect(page.getByRole('region', { name: /All .* courses/ })).toHaveCount(0);
 
-  // Clicking the empty box lists subjects, the ones with syllabi first.
+  // Clicking the empty box lists subjects on desktop, and Popular subjects with a hint on phones.
   await box(page).click();
-  await expect(page.getByRole('listbox')).toContainText(/Subjects.*Computer Science.*2 with syllabi.*Mathematics.*no syllabi yet/);
+  if (testInfo.project.name === 'phone') {
+    await expect(page.getByRole('listbox')).toContainText(/Type a course like CS 310, a subject, or a professor.*Popular subjects.*Software Engineering.*Computer Science.*2 with syllabi/);
+  } else {
+    await expect(page.getByRole('listbox')).toContainText(/Subjects.*Computer Science.*2 with syllabi.*Mathematics.*no syllabi yet/);
+  }
   await box(page).fill('math');
   await page.getByRole('option', { name: /^Mathematics/ }).click();
 
@@ -363,4 +367,91 @@ test('the page has standard site and social tags, and their files load', async (
   }
   const manifest = await (await request.get('/site.webmanifest')).json();
   expect(manifest.icons.length).toBeGreaterThan(1);
+});
+
+test('phone search enters focus mode near the top and keeps 5+ options visible above a simulated keyboard', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'phone viewport only');
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Simulate an iPhone visualViewport shrinking when the soft keyboard opens.
+  await page.addInitScript(() => {
+    const target = new EventTarget();
+    const vv = {
+      width: 390,
+      height: 844,
+      offsetTop: 0,
+      offsetLeft: 0,
+      pageTop: 0,
+      pageLeft: 0,
+      scale: 1,
+      addEventListener: target.addEventListener.bind(target),
+      removeEventListener: target.removeEventListener.bind(target),
+    };
+    window.__setKeyboardHeight = (height) => {
+      vv.height = height;
+      target.dispatchEvent(new Event('resize'));
+    };
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv });
+  });
+
+  await page.goto('/?school=gmu');
+  const searchInput = box(page);
+  await searchInput.click();
+
+  // Hero collapses smoothly (~180ms) and search sits just under the sticky header (<100px from top).
+  await page.waitForTimeout(260);
+  const inputBox = await searchInput.boundingBox();
+  expect(inputBox.y).toBeLessThan(100);
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeHidden();
+
+  // Simulate keyboard taking the bottom 320px (524px visible above keyboard).
+  await page.evaluate(() => window.__setKeyboardHeight(524));
+  await page.waitForTimeout(50);
+
+  const listbox = page.getByRole('listbox');
+  await expect(listbox).toBeVisible();
+  const listboxMetrics = await listbox.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const options = Array.from(el.querySelectorAll('[role="option"]'));
+    const visibleOptions = options.filter((o) => {
+      const r = o.getBoundingClientRect();
+      return r.top >= rect.top - 1 && r.bottom <= rect.bottom + 1;
+    }).length;
+    return {
+      maxHeight: parseFloat(getComputedStyle(el).maxHeight),
+      bottom: rect.bottom,
+      visibleOptions,
+    };
+  });
+  expect(listboxMetrics.maxHeight).toBeLessThan(450);
+  expect(listboxMetrics.bottom).toBeLessThanOrEqual(524);
+  expect(listboxMetrics.visibleOptions).toBeGreaterThanOrEqual(5);
+
+  // Blurring while empty restores the hero heading.
+  await page.evaluate(() => document.getElementById('home-search')?.blur());
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
+});
+
+test('phone subject page course list renders separate cards', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'phone viewport only');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?school=gmu&dept=CS');
+
+  const catalog = page.getByRole('region', { name: /All Computer Science courses/ });
+  const cards = catalog.locator('.MuiCard-root');
+  await expect(cards).toHaveCount(3);
+
+  const rects = await cards.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      return { top: r.top, bottom: r.bottom, borderWidth: parseFloat(s.borderTopWidth), boxShadow: s.boxShadow };
+    })
+  );
+  // Separate cards with spacing={2} (16px gap) and their own border and shadow.
+  expect(rects[1].top - rects[0].bottom).toBeGreaterThanOrEqual(12);
+  expect(rects[2].top - rects[1].bottom).toBeGreaterThanOrEqual(12);
+  for (const r of rects) {
+    expect(r.borderWidth).toBeGreaterThanOrEqual(1);
+    expect(r.boxShadow).not.toBe('none');
+  }
 });

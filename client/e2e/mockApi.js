@@ -10,7 +10,7 @@ const courses = [
 ];
 
 const schools = [
-  { key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA', departments: 2, courses: 4 },
+  { key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA', departments: 10, courses: 4 },
   { key: 'unc', name: 'University of North Carolina at Chapel Hill', short: 'UNC', city: 'Chapel Hill, NC', departments: 2, courses: 2 },
   { key: 'gatech', name: 'Georgia Institute of Technology', short: 'Georgia Tech', city: 'Atlanta, GA', departments: 0, courses: 0 },
 ];
@@ -20,6 +20,14 @@ const departments = {
   gmu: [
     { code: 'CS', display: 'CS', name: 'Computer Science', courses: 3, withSyllabi: 2 },
     { code: 'MATH', display: 'MATH', name: 'Mathematics', courses: 1, withSyllabi: 0 },
+    { code: 'SWE', display: 'SWE', name: 'Software Engineering', courses: 12, withSyllabi: 8 },
+    { code: 'IT', display: 'IT', name: 'Information Technology', courses: 15, withSyllabi: 6 },
+    { code: 'ECE', display: 'ECE', name: 'Electrical and Computer Engineering', courses: 18, withSyllabi: 5 },
+    { code: 'STAT', display: 'STAT', name: 'Statistics', courses: 10, withSyllabi: 4 },
+    { code: 'BIOL', display: 'BIOL', name: 'Biology', courses: 14, withSyllabi: 3 },
+    { code: 'CHEM', display: 'CHEM', name: 'Chemistry', courses: 11, withSyllabi: 1 },
+    { code: 'ENGH', display: 'ENGH', name: 'English', courses: 16, withSyllabi: 1 },
+    { code: 'HIST', display: 'HIST', name: 'History', courses: 9, withSyllabi: 0 },
   ],
   unc: [
     { code: 'unc:AERO', display: 'AERO', name: 'Aerospace Studies', courses: 1, withSyllabi: 0 },
