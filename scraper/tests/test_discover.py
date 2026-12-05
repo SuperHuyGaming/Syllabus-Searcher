@@ -1,7 +1,10 @@
 import io
 from html import escape
 import json
+import re
 import zipfile
+
+import pytest
 
 from syllabus_scraper import discover, docx, listings, sources
 from syllabus_scraper.parse import Term
@@ -281,3 +284,37 @@ def test_index_reading_stops_at_the_time_limit():
     assert discover.walk(fetcher, "gmu.edu", "domain", budget, cache=FakeCache()) == []
     assert fetcher.calls == []  # nothing asked once time is up
     assert discover._has_budget([3]) and not discover._has_budget([0])
+
+# ---------- faculty pages ----------
+
+@pytest.fixture(autouse=True)
+def no_seeds(monkeypatch):
+    """Other tests count every file read; the live seed list would add to them."""
+    monkeypatch.setattr(discover, "SEEDS", [])
+
+
+def test_file_name_pattern_finds_faculty_syllabi_without_the_word():
+    pattern = re.compile(discover.FILE_NAME_URL.removeprefix("urlkey:"))
+    for key in ["edu,gmu,cs,people)/~white/cs367/syllabus.html", "edu,gmu,mason)/~grobert1/211syl-07.html",
+                "edu,gmu,people,cs)/~kandrea/courses/f24/cs367.html", "edu,gmu,mason)/~x/math_113-fall.pdf"]:
+        assert pattern.fullmatch(key), key
+    for key in ["edu,gmu,mason)/~x/photo.jpg", "edu,gmu,mason)/~x/index.html", "edu,gmu,mason)/~x/cv2019.pdf"]:
+        assert not pattern.fullmatch(key), key
+
+
+def test_faculty_hosts_get_their_own_walk_and_seeds_are_read_live_only(monkeypatch):
+    seed = "https://people.cs.gmu.edu/~white/CS367/syllabus.html"
+    monkeypatch.setattr(discover, "SEEDS", [seed])
+    pages = {
+        "showNumPages": b"1",
+        "/cdx/search/cdx": cdx(("20240101000000", "http://people.cs.gmu.edu/~k/cs367.html")),
+    }
+    cache = FakeCache()
+    found = discover.candidates(FakeFetcher(pages), cache=cache, hosts=[], faculty_hosts=["people.cs.gmu.edu"])
+    assert found == {"https://people.cs.gmu.edu/~k/cs367.html": "20240101000000", seed: None}
+    assert "discover:index:prefix:people.cs.gmu.edu/:names" in cache.pages
+    assert "discover:index:prefix:people.cs.gmu.edu/" not in cache.pages
+
+    fetcher = FakeFetcher({})
+    assert discover.classify(fetcher, seed, None, lambda c: True) is None
+    assert fetcher.calls == [seed]  # no archive copy to fall back to
