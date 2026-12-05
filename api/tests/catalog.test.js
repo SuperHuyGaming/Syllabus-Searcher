@@ -209,3 +209,59 @@ describe('offerings list cache', () => {
     expect(state.scans).toBe(2);
   });
 });
+
+describe('offeringsForFile', () => {
+  test('queries each distinct course partition (with paging) when codes are given and never scans', async () => {
+    const calls = [];
+    const client = fakeClient((name, input) => {
+      calls.push({ name, input });
+      if (input.ExpressionAttributeValues[':pk'] === 'COURSE#CS310' && !input.ExclusiveStartKey) {
+        return {
+          Items: [{ PK: 'COURSE#CS310', SK: 'TERM#2024-3#SEC#001#f1', code: 'CS310', fileId: 'f1' }],
+          LastEvaluatedKey: { PK: 'COURSE#CS310', SK: 'TERM#2024-3#SEC#001#f1' },
+        };
+      }
+      if (input.ExpressionAttributeValues[':pk'] === 'COURSE#CS310' && input.ExclusiveStartKey) {
+        return {
+          Items: [{ PK: 'COURSE#CS310', SK: 'TERM#2025-1#SEC#001#f1', code: 'CS310', fileId: 'f1' }],
+        };
+      }
+      return {
+        Items: [{ PK: 'COURSE#CS321', SK: 'TERM#2024-3#SEC#001#f1', code: 'CS321', fileId: 'f1' }],
+      };
+    });
+    const catalog = createCatalog({ client, tableName: 'T' });
+    const items = await catalog.offeringsForFile('f1', ['CS310', 'CS321', 'CS310']);
+    expect(calls.every((c) => c.name === 'QueryCommand')).toBe(true);
+    expect(calls).toHaveLength(3);
+    expect(calls[0].input).toMatchObject({
+      TableName: 'T',
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :term)',
+      FilterExpression: 'fileId = :file',
+      ExpressionAttributeValues: { ':pk': 'COURSE#CS310', ':term': 'TERM#', ':file': 'f1' },
+    });
+    expect(items.map((i) => `${i.code}:${i.SK}`)).toEqual([
+      'CS310:TERM#2024-3#SEC#001#f1',
+      'CS310:TERM#2025-1#SEC#001#f1',
+      'CS321:TERM#2024-3#SEC#001#f1',
+    ]);
+  });
+
+  test('falls back to a table scan when codes is empty', async () => {
+    const calls = [];
+    const client = fakeClient((name, input) => {
+      calls.push({ name, input });
+      return { Items: [{ PK: 'COURSE#CS310', SK: 'TERM#2024-3#SEC#001#f1', code: 'CS310', fileId: 'f1' }] };
+    });
+    const catalog = createCatalog({ client, tableName: 'T' });
+    const items = await catalog.offeringsForFile('f1', []);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].name).toBe('ScanCommand');
+    expect(calls[0].input).toMatchObject({
+      TableName: 'T',
+      FilterExpression: 'begins_with(SK, :term) AND fileId = :file',
+      ExpressionAttributeValues: { ':term': 'TERM#', ':file': 'f1' },
+    });
+    expect(items).toHaveLength(1);
+  });
+});

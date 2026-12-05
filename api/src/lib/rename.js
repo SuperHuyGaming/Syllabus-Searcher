@@ -20,6 +20,7 @@ async function renameProfessor({ catalog, search }, from, to, { apply = false, b
     .sort((a, b) => a.old.code.localeCompare(b.old.code) || b.old.termKey.localeCompare(a.old.termKey));
 
   if (apply) {
+    const codesByFile = new Map();
     for (const { old, instructors } of changes) {
       await catalog.updateOffering(old, {
         dept: deptOf(old.code),
@@ -30,9 +31,20 @@ async function renameProfessor({ catalog, search }, from, to, { apply = false, b
         instructors,
       });
       await catalog.markCurated(old.sourceUrl, { action: 'edited', by });
+      if (!codesByFile.has(old.fileId)) codesByFile.set(old.fileId, new Set());
+      codesByFile.get(old.fileId).add(old.code);
     }
-    for (const fileId of new Set(changes.map((c) => c.old.fileId))) {
-      await search?.refresh(fileId, await catalog.offeringsForFile(fileId));
+    if (search) {
+      for (const [fileId, known] of codesByFile) {
+        let fromSearch = [];
+        try {
+          fromSearch = (await search.codesForFile?.(fileId)) || [];
+        } catch {
+          // Search is optional; fall back to the changed offerings' codes.
+        }
+        const codes = [...new Set([...known, ...fromSearch].filter(Boolean))];
+        await search.refresh(fileId, await catalog.offeringsForFile(fileId, codes));
+      }
     }
   }
 

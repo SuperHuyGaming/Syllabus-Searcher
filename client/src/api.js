@@ -58,7 +58,8 @@ export const api = {
   updateOffering: (changes, token) => post('/admin/offerings/update', changes, token),
   deleteOffering: ({ code, id }, token) => post('/admin/offerings/delete', { code, id }, token),
   saveSummary: (fileId, summary, token) => post(`/admin/summaries/${fileId}`, { summary }, token),
-  regenerateSummary: (fileId, token) => post(`/admin/summaries/${fileId}/regenerate`, {}, token),
+  // `code` (optional) names a course the file is listed under, so the API can look it up directly.
+  regenerateSummary: (fileId, token, code) => post(`/admin/summaries/${fileId}/regenerate`, code ? { code } : {}, token),
   adminProfessors: (token, school) => json(`/admin/professors?${withSchool({}, school)}`, { token }),
   adminCoverage: (token, school) => json(`/admin/coverage?${withSchool({}, school)}`, { token }),
   adminAnalytics: (token, days = 30) => json(`/admin/analytics?${new URLSearchParams({ days })}`, { token }),
