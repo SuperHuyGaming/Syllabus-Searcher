@@ -188,9 +188,9 @@ def remove_older(store, code, term):
         log.info("Replaced %s %s with a newer syllabus", code, offering["termLabel"])
 
 
-def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_topics=None):
-    """Returns "saved", "exists", "skipped" (a newer one is saved), "unusable" (missing or not a
-    PDF or web page) or "full"."""
+def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_topics=None, fill_only=False):
+    """Returns "saved", "exists", "skipped" (a newer one is saved, or any offering exists under
+    fill_only), "unusable" (missing or not a PDF or web page) or "full"."""
     row = item.row
     url = source_url(row.href)
     if store.is_curated(url):
@@ -201,7 +201,10 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
         special_topics = getattr(store, "is_special_topics", None)
     is_topics = is_special_topics_item(item, special_topics)
     keep_one = not (keeps_all(row.codes, keep_all, special_topics) or is_topics)
-    if keep_one and has_newer(store, row.codes[0], row.term):
+    if fill_only:
+        if any(store.course_offerings(code) for code in row.codes):
+            return "skipped"
+    elif keep_one and has_newer(store, row.codes[0], row.term):
         return "skipped"
 
     data, _ = sources.fetch_file(fetcher, row.href, item.timestamp)
@@ -220,7 +223,7 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
     if not file_id:
         return "full"
     # Only now, so a dead or unusable newer link never costs the course the copy it has.
-    if keep_one:
+    if keep_one and not fill_only:
         remove_older(store, row.codes[0], row.term)
     text = extract_text(data, content_type)
     catalog_title = store.course_title(row.codes[0])
@@ -251,22 +254,24 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
 ROOM_CHECK_EVERY = 25  # saves between checks of room_left
 
 
-def save_all(store, fetcher, items, limit=0, keep_all=KEEP_ALL, link_only=False, special_topics=None, room_left=None):
+def save_all(store, fetcher, items, limit=0, keep_all=KEEP_ALL, link_only=False, special_topics=None, room_left=None, fill_only=False):
     """Downloads every chosen file not saved yet. Returns counts by result.
 
     room_left, when given, is asked every ROOM_CHECK_EVERY saves; False stops the run as if storage
-    were full (link-only text goes to the main database, which the pool's caps don't count)."""
+    were full (link-only text goes to the main database, which the pool's caps don't count).
+    fill_only skips any course that already has an offering (any source or term) and never
+    removes existing offerings."""
     if special_topics is None:
         special_topics = getattr(store, "is_special_topics", None)
     counts = {"saved": 0, "exists": 0, "skipped": 0}
     others = backups(items, keep_all, special_topics=special_topics)
     for item in choose(items, keep_all, special_topics=special_topics):
-        result = save_one(store, fetcher, item, keep_all, link_only=link_only, special_topics=special_topics)
+        result = save_one(store, fetcher, item, keep_all, link_only=link_only, special_topics=special_topics, fill_only=fill_only)
         # Newest per course: when its file can't be used, the next newest one stands in.
         for backup in others.get(item.row.codes[0], []) if result == "unusable" else []:
             if backup is item or backup.row.term.key > item.row.term.key:
                 continue
-            result = save_one(store, fetcher, backup, keep_all, link_only=link_only, special_topics=special_topics)
+            result = save_one(store, fetcher, backup, keep_all, link_only=link_only, special_topics=special_topics, fill_only=fill_only)
             if result != "unusable":
                 break
         if result == "unusable":
