@@ -2,6 +2,7 @@ import { Component } from 'react';
 import { Link as RouterLink, useInRouterContext } from 'react-router-dom';
 import { Alert, Button, Paper, Stack, Typography } from '@mui/material';
 import { eyebrowSx } from '../theme';
+import { isStaleChunkError, reloadForNewVersion } from '../lib/staleChunk';
 
 function BackHomeButton({ onReset }) {
   const inRouter = useInRouterContext();
@@ -29,6 +30,8 @@ export default class ErrorBoundary extends Component {
   }
 
   componentDidCatch(error) {
+    // A page file from the build before a deploy: reload for the new one (once).
+    if (isStaleChunkError(error) && reloadForNewVersion()) return;
     console.error(error);
   }
 
