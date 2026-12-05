@@ -777,6 +777,7 @@ const SOURCES = {
   'gmu-chss': 'Scraped (CHSS)',
   'gmu-masonkorea': 'Scraped (Mason Korea)',
   'gmu-seor': 'Scraped (SEOR)',
+  'gmu-law': 'Scraped (Scalia Law)',
   'gmu-ece': 'Scraped (ECE, Internet Archive)',
   'gmu-ite': 'Scraped (IT/AIT, Internet Archive)',
   'gmu-ist': 'Scraped (IST, Internet Archive)',

@@ -16,6 +16,7 @@ const KNOWN_SOURCES = {
   'gmu-chss': { host: 'chss.gmu.edu', archived: false },
   'gmu-masonkorea': { host: 'masonkorea.gmu.edu', archived: false },
   'gmu-seor': { host: 'seor.gmu.edu', archived: false },
+  'gmu-law': { host: 'law.gmu.edu', archived: false },
   'gmu-ece': { host: 'ece.gmu.edu', archived: true },
   'gmu-ite': { host: 'ite.gmu.edu', archived: true },
   'gmu-ist': { host: 'ist.gmu.edu', archived: true },
