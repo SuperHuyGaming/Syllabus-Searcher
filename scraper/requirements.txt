@@ -5,3 +5,5 @@ pypdf==6.21.4
 python-dotenv==1.1.0
 requests==2.32.4
 playwright==1.52.0
+pypdfium2==5.15.2
+pillow==13.0.0

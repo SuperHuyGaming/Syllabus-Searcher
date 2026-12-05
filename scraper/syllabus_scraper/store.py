@@ -165,6 +165,9 @@ class Store:
     def save_text(self, file_id, doc):
         self.db["syllabus_text"].replace_one({"_id": file_id}, doc, upsert=True)
 
+    def has_summary(self, file_id):
+        return "Item" in self.table.get_item(Key={"PK": "SUMMARY", "SK": file_id}, ProjectionExpression="SK")
+
     def save_summary(self, file_id, summary, provider):
         """Same record the API's summaries use (PK=SUMMARY, api/src/lib/summary.js), so the
         Summarize syllabi workflow skips this file."""
