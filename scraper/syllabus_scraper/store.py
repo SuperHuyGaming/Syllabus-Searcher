@@ -17,11 +17,30 @@ from boto3.dynamodb.conditions import Attr, Key
 from pymongo import UpdateOne
 
 from .names import full_name, needs_full_name
+from .search import INSTRUCTOR_RE
 from .pdf import PdfMaker
 from .pool import Pool
 from .schools import DEFAULT_SCHOOL, school_code
 from .text import extract_text
 from .topics import is_special_topics_course
+
+# Listings that never name instructors (every row says "Staff"); the name comes from the syllabus itself.
+NAMELESS_SOURCES = {"gatech-library"}
+NAME_HEAD = 6000  # syllabi name their instructor near the top
+
+
+def named_instructors(offering, listed, text):
+    """The instructors to show for an offering: full names where the listing gave a short form,
+    and for a source that only says "Staff", the "Instructor: Becky James" line of the syllabus
+    ("James, Becky"). Keeps the listed names when the syllabus doesn't say."""
+    if listed == ["Staff"] and offering.get("source") in NAMELESS_SOURCES:
+        match = INSTRUCTOR_RE.search((text or "")[:NAME_HEAD])
+        if match:
+            words = match.group(1).split()
+            return [f"{words[-1]}, {' '.join(words[:-1])}"]
+        return listed
+    return [(full_name(n, text) if needs_full_name(n) else None) or n for n in listed]
+
 
 log = logging.getLogger("scraper")
 
@@ -344,7 +363,7 @@ class Store:
                 if offering.get("source") == "upload" or self.is_curated(offering.get("sourceUrl", "")):
                     continue
                 listed = offering.get("listedInstructors") or offering["instructors"]
-                resolved = [(full_name(n, text) if needs_full_name(n) else None) or n for n in listed]
+                resolved = named_instructors(offering, listed, text)
                 if resolved == offering["instructors"]:
                     continue
                 self.table.update_item(
