@@ -261,3 +261,23 @@ def test_link_only_works_without_supabase_member():
     assert pool.delete(file_id) is True
     assert pool.find({"metadata.sourceUrl": url}) is None
     assert pool.delete(file_id) is False
+
+
+def test_copy_linked_keeps_the_id_and_drops_the_link_record():
+    index, main = FakeIndex(), FakeMember("1", 100, 100)
+    pool = Pool([main], cap=470 * MB, budget=None, stored_files=index)
+    url = "https://cs.gmu.edu/~prof/cs310.html"
+    file_id = pool.link(url, "cs310.html", {"contentType": "text/html; charset=utf-8", "sourceUrl": url})
+
+    assert pool.copy_linked(file_id, b"<html>CS 310</html>", "cs310.html", {"contentType": "text/html", "sourceUrl": url})
+    assert main.files[file_id][1] == b"<html>CS 310</html>"
+    assert index.docs == {}  # no longer a link: served from the copy
+
+
+def test_copy_linked_respects_full_storage():
+    index, main = FakeIndex(), FakeMember("1", 470, 470)
+    pool = Pool([main], cap=470 * MB, budget=None, stored_files=index)
+    file_id = pool.link("https://x.gmu.edu/a.html", "a.html", {"contentType": "text/html"})
+
+    assert pool.copy_linked(file_id, b"<html>x</html>", "a.html", {"contentType": "text/html"}) is False
+    assert main.files == {} and ObjectId(file_id) in index.docs

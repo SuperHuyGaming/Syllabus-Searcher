@@ -473,6 +473,23 @@ class Pool:
         )
         return str(file_id)
 
+    def copy_linked(self, file_id, data, filename, metadata):
+        """Saves the bytes of a link-only record under the same id, so its offerings, text and
+        summary stay attached. Same caps as save(). Returns False when everything is full."""
+        oid = ObjectId(file_id)
+        for member in self.members:
+            if self.has_room(member, len(data)):
+                member.upload(data, filename, metadata, file_id=oid)
+                usage = self._usage.get(member.name)
+                if usage:
+                    usage[0] += len(data)
+                    usage[1] += len(data)
+                # R2 and Supabase replace the record; a database copy leaves it, so drop the link.
+                if not isinstance(member, (R2Member, SupabaseMember)) and self.stored_files is not None:
+                    self.stored_files.delete_one({"_id": oid, "link": {"$exists": True}, "storage": {"$exists": False}})
+                return True
+        return False
+
     def find(self, query, projection=None):
         """The first stored file record matching a query (GridFS files shape), from anywhere."""
         for member in self.members:

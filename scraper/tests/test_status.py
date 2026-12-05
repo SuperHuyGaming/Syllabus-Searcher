@@ -23,6 +23,9 @@ class FakeStore:
     def resolve_names(self):
         return 0
 
+    def copy_linked_pages(self, fetcher):
+        return 0
+
     def make_pdfs(self):
         return 0
 
