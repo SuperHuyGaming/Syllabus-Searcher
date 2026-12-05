@@ -176,3 +176,83 @@ describe('Requests and reports', () => {
     }));
   });
 });
+
+describe('Campus badges and Mason Korea notice', () => {
+  test('shows Mason Korea and Online chips on non-Fairfax rows, and omits chips for regular sections', async () => {
+    api.course.mockResolvedValue({
+      code: 'ECON103',
+      display: 'ECON 103',
+      title: 'Contemporary Microeconomic Principles',
+      school: 'gmu',
+      dept: 'ECON',
+      offerings: [
+        {
+          id: 'TERM#2026-3#SEC#001#a',
+          termKey: '2026-3',
+          termLabel: 'Fall 2026',
+          section: '001',
+          instructors: ['Fairfax Prof'],
+          fileId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+          source: 'gmu-chss',
+        },
+        {
+          id: 'TERM#2026-3#SEC#K01#b',
+          termKey: '2026-3',
+          termLabel: 'Fall 2026',
+          section: 'K01',
+          instructors: ['Korea Prof'],
+          fileId: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+          source: 'gmu-masonkorea',
+        },
+        {
+          id: 'TERM#2026-3#SEC#DL1#c',
+          termKey: '2026-3',
+          termLabel: 'Fall 2026',
+          section: 'DL1',
+          instructors: ['Online Prof'],
+          fileId: 'cccccccccccccccccccccccc',
+          source: 'gmu-chss',
+        },
+      ],
+    });
+
+    renderCourse('ECON103');
+    expect(await screen.findByText('Mason Korea')).toBeInTheDocument();
+    expect(screen.getByText('Online')).toBeInTheDocument();
+    expect(screen.queryByText('All syllabi on file are from Mason Korea; Fairfax sections may differ.')).not.toBeInTheDocument();
+  });
+
+  test('shows Mason Korea notice above the list when every syllabus is Mason Korea', async () => {
+    api.course.mockResolvedValue({
+      code: 'MK101',
+      display: 'MK 101',
+      title: 'Korea Only Course',
+      school: 'gmu',
+      dept: 'MK',
+      offerings: [
+        {
+          id: 'TERM#2026-3#SEC#K01#a',
+          termKey: '2026-3',
+          termLabel: 'Fall 2026',
+          section: 'K01',
+          instructors: ['Korea Prof'],
+          fileId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+          source: 'gmu-masonkorea',
+        },
+        {
+          id: 'TERM#2025-3#SEC#001K1#b',
+          termKey: '2025-3',
+          termLabel: 'Fall 2025',
+          section: '001K1',
+          instructors: ['Another Prof'],
+          fileId: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+          source: 'upload',
+        },
+      ],
+    });
+
+    renderCourse('MK101');
+    expect(await screen.findByText('All syllabi on file are from Mason Korea; Fairfax sections may differ.')).toBeInTheDocument();
+    expect(screen.getAllByText('Mason Korea')).toHaveLength(2);
+  });
+});

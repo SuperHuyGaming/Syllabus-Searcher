@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
-import { Box, Button, Collapse, Divider, IconButton, Link, Menu, MenuItem, Stack, Typography } from '@mui/material';
+import { Box, Button, Chip, Collapse, Divider, IconButton, Link, Menu, MenuItem, Stack, Typography } from '@mui/material';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
@@ -9,6 +9,7 @@ import ReportDialog from './ReportDialog';
 import SyllabusButtons from './SyllabusButtons';
 import SyllabusSummary from './SyllabusSummary';
 import { useSchool } from './School';
+import { campusOf } from '../lib/campus';
 import { formatOfferingLabel, schoolOf } from '../lib/courses';
 import { rateMyProfessorsUrl, removalRequestUrl } from '../lib/links';
 import { professorPath, professorSlug } from '../lib/professors';
@@ -37,6 +38,7 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
     id: o.id,
   });
   const details = [`Section ${o.section}`, o.source === 'upload' && 'Student upload'].filter(Boolean).join(' · ');
+  const campus = campusOf(o, courseCode);
 
   return (
     <Box
@@ -71,9 +73,12 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
             </span>
           ))}
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-          {details}
-        </Typography>
+        <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 0.25 }}>
+          <Typography variant="body2" color="text.secondary">
+            {details}
+          </Typography>
+          {campus && <Chip size="small" variant="outlined" label={campus} />}
+        </Stack>
       </Box>
       <Stack direction="row" sx={{ gap: { xs: 0.5, sm: 1 }, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
         {summarized && (
