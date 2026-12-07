@@ -203,7 +203,20 @@ export async function mockApi(page, { onUpload, onBugReport } = {}) {
     if (path === '/api/courses/CS310') return route.fulfill(json(cs310));
     if (path === '/api/courses/CS105') return route.fulfill(json(cs105));
     if (path.startsWith('/api/courses/')) return route.fulfill(json({ error: 'No syllabi found for CS999' }, 404));
-    if (path === '/api/professors') return route.fulfill(json({ school, professors: school === 'gmu' ? professors : [] }));
+    if (path === '/api/professors') {
+      // Mirrors the API: ?slug= for one professor, ?brief=1 for the short list with counts.
+      const list = school === 'gmu' ? professors : [];
+      const slug = url.searchParams.get('slug');
+      if (slug) {
+        const extended = list.filter((p) => p.slug.startsWith(`${slug}-`));
+        const professor = list.find((p) => p.slug === slug) || (extended.length === 1 ? extended[0] : null);
+        return route.fulfill(professor ? json({ school, professor }) : json({ error: 'No professor found. They may be listed under a slightly different name.' }, 404));
+      }
+      if (url.searchParams.get('brief') === '1') {
+        return route.fulfill(json({ school, professors: list.map(({ name, slug: s, courses, offerings }) => ({ name, slug: s, courses, syllabi: offerings.length })) }));
+      }
+      return route.fulfill(json({ school, professors: list }));
+    }
     if (path === '/api/status') {
       const lastUpdated = '2026-11-01T12:00:00.000Z';
       return route.fulfill(json({ lastUpdated, scrapedAt: lastUpdated, uploadedAt: null }));

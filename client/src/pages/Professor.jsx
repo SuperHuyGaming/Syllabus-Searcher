@@ -6,7 +6,6 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { api } from '../api';
 import SyllabusButtons from '../components/SyllabusButtons';
 import { groupByTerm } from '../lib/terms';
-import { findProfessor } from '../lib/professors';
 import { rateMyProfessorsUrl } from '../lib/links';
 import { countLabel } from '../lib/plural';
 import { professorMeta, usePageMeta } from '../lib/seo';
@@ -18,11 +17,12 @@ export default function Professor() {
   const { school, chosen } = useSchool();
   const ready = Boolean(chosen && school);
   const { data, isPending, error } = useQuery({
-    queryKey: ['professors', school?.key],
-    queryFn: () => api.professors(school.key),
+    queryKey: ['professor', school?.key, slug],
+    queryFn: () => api.professor(slug, school.key),
     enabled: ready,
+    retry: (count, err) => err?.status !== 404 && count < 2,
   });
-  const professor = data ? findProfessor(data.professors, slug) : null;
+  const professor = data?.professor || null;
   usePageMeta(
     ready ? (professor ? professorMeta(professor, school) : { title: `Professor · ${school.name}` }) : {}
   );
@@ -30,6 +30,7 @@ export default function Professor() {
   if (!ready) return <Navigate to="/" replace />;
 
   if (isPending) return <Skeleton variant="rounded" height={240} />;
+  if (error?.status === 404) return <Alert severity="info">{error.message}</Alert>;
   if (error) return <Alert severity="error">{error.message}</Alert>;
 
   if (!professor) return <Alert severity="info">No professor found. They may be listed under a slightly different name.</Alert>;
