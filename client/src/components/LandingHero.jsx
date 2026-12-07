@@ -22,6 +22,7 @@ import {
   SEARCH_HTML_INPUT_PROPS,
   describeOption,
   phoneSearchSlotProps,
+  phoneSearchSlots,
   renderSearchOption,
   toSchoolOption,
   usePhoneSearchFocus,
@@ -149,6 +150,7 @@ export default function LandingHero() {
             forcePopupIcon={false}
             noOptionsText={NO_SCHOOLS_TEXT}
             renderOption={renderSearchOption}
+            slots={phoneSearchSlots(isPhone)}
             slotProps={phoneSearchSlotProps(isPhone, phoneFocus.listboxMaxHeight)}
             renderInput={(params) => (
               <TextField

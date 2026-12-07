@@ -426,6 +426,13 @@ test('phone search enters focus mode near the top and keeps 5+ options visible a
   expect(listboxMetrics.bottom).toBeLessThanOrEqual(524);
   expect(listboxMetrics.visibleOptions).toBeGreaterThanOrEqual(5);
 
+  // The suggestions panel sits in the page flow and reaches down to the keyboard, so the page
+  // behind never peeks between the list and the keyboard.
+  const paper = await page.locator('.MuiAutocomplete-paper').boundingBox();
+  expect(paper.y + paper.height).toBeGreaterThan(524 - 20);
+  expect(paper.y + paper.height).toBeLessThanOrEqual(524);
+  expect(await page.locator('.MuiAutocomplete-popper').evaluate((el) => getComputedStyle(el).position)).toBe('static');
+
   // Blurring while empty restores the hero heading.
   await page.evaluate(() => document.getElementById('home-search')?.blur());
   await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
