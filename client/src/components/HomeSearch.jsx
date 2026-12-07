@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Autocomplete, Box, Button, InputAdornment, Link, ListSubheader, TextField, Typography, useMediaQuery } from '@mui/material';
@@ -169,6 +169,10 @@ export function usePhoneSearchFocus({ isPhone, fieldRef, inputValue, open, onFoc
   const programmaticFocusRef = useRef(false);
 
   const active = isPhone && (phoneFocused || Boolean(inputValue.trim()));
+  const activeRef = useRef(active);
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -189,10 +193,19 @@ export function usePhoneSearchFocus({ isPhone, fieldRef, inputValue, open, onFoc
       setListboxMaxHeight('60vh');
       return;
     }
-    const rect = el.getBoundingClientRect();
+    // Measure the input row only: on phones the suggestions render inside the form too.
+    const field = el.querySelector('.MuiAutocomplete-root') ?? el;
+    const rect = field.getBoundingClientRect();
     const vvBottom = (vv.offsetTop || 0) + vv.height;
+    // In focus mode the field settles 8px under the sticky header once the headline has folded,
+    // so measure from there instead of from wherever the fold animation has it right now.
+    let fieldBottom = rect.bottom;
+    if (activeRef.current) {
+      const headerBottom = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+      fieldBottom = (vv.offsetTop || 0) + headerBottom + 8 + field.offsetHeight;
+    }
     // Subtract 14px (4px Paper mt + 2px Paper border + 8px clearance above keyboard).
-    const available = Math.floor(vvBottom - rect.bottom - 14);
+    const available = Math.floor(vvBottom - fieldBottom - 14);
     setListboxMaxHeight(`${Math.max(140, available)}px`);
   }, [isPhone, fieldRef]);
 
@@ -263,12 +276,32 @@ export function usePhoneSearchFocus({ isPhone, fieldRef, inputValue, open, onFoc
   return { active, listboxMaxHeight, deactivate, handleFocus, handleClick, handleBlur, runProgrammaticFocus };
 }
 
+// On phones the suggestions sit in the page flow right under the field, like a search screen,
+// instead of floating in a Popper. A floating list let the page show through around it and
+// jumped while the headline folded and the page scrolled; an in-flow list moves with the field.
+const InlinePopup = forwardRef(function InlinePopup(props, ref) {
+  // Drop the Popper-only props so they don't land on the div.
+  // eslint-disable-next-line no-unused-vars
+  const { open, anchorEl, disablePortal, keepMounted, modifiers, placement, popperOptions, popperRef, transition, ownerState, style, className, children, ...rest } = props;
+  if (!open) return null;
+  return (
+    <div ref={ref} className={className} {...rest} style={{ position: 'static', width: '100%', textAlign: 'left' }}>
+      {children}
+    </div>
+  );
+});
+
+export function phoneSearchSlots(isPhone) {
+  return isPhone ? { popper: InlinePopup } : undefined;
+}
+
 export function phoneSearchSlotProps(isPhone, listboxMaxHeight) {
   if (!isPhone) return undefined;
   return {
     listbox: { sx: { maxHeight: listboxMaxHeight } },
-    paper: { sx: { mt: '4px' } },
-    popper: { modifiers: [{ name: 'flip', enabled: false }] },
+    // At least as tall as the room above the keyboard, so the page below is pushed out of view
+    // instead of peeking between the list and the keyboard.
+    paper: { sx: { mt: '4px', minHeight: listboxMaxHeight, boxShadow: 'none' } },
   };
 }
 
@@ -644,6 +677,7 @@ export default function HomeSearch({
           loading={subjectMode && typed.length >= 2 && isFetching && !options.length}
           noOptionsText={noOptions}
           renderOption={renderSearchOption}
+          slots={phoneSearchSlots(isPhone)}
           slotProps={phoneSearchSlotProps(isPhone, phoneFocus.listboxMaxHeight)}
           renderInput={(params) => (
             <TextField
