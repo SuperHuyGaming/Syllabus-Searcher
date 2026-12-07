@@ -26,6 +26,12 @@ function storedId(storage, key) {
   }
 }
 
+// Read-only counts for the admin page ("here now" and "today" are shown only there).
+export async function readVisits(site, fetchImpl = fetch) {
+  const res = await fetchImpl(`${API}?site=${encodeURIComponent(site)}`);
+  return res.ok ? res.json() : null;
+}
+
 export function countsAsVisitor(win = window) {
   const nav = win.navigator || {};
   return !nav.webdriver && !BOT.test(nav.userAgent || '') && !isOwnerDevice(win) && !isOptedOut(win);

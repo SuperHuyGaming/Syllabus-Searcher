@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const config = require('../config');
 const { json, HttpError, bodyBuffer, clientIp } = require('../lib/http');
 const { analyzeSyllabus } = require('../lib/azure');
-const { parseDetails, requireDepartment } = require('../lib/details');
+const { parseUploadDetails, requireDepartment } = require('../lib/details');
 const { sanitizePdf, PdfRejected } = require('../lib/pdfcheck');
 const { checkUpload: aiCheck } = require('../lib/ai');
 const { fileText } = require('../lib/text');
@@ -24,7 +24,7 @@ module.exports = ({ catalog, departments, files, uploads, analyze = analyzeSylla
     method: 'POST',
     path: /^\/api\/uploads$/,
     async handler({ event, query }) {
-      const details = parseDetails(query);
+      const details = parseUploadDetails(query);
       await requireDepartment(departments, details.code);
 
       const file = bodyBuffer(event);
