@@ -255,8 +255,6 @@ function Page() {
               )}
               {visits && (
                 <>
-                  {visits.live} here now,{' '}
-                  {Number.isFinite(visits.today) && <>{visits.today.toLocaleString()} today, </>}
                   {visits.total.toLocaleString()} visitors.{' '}
                 </>
               )}
@@ -268,7 +266,6 @@ function Page() {
                 // [`/professors${schoolQuery}`, 'Professors'],
                 ['/privacy', 'Privacy'],
                 ['/copyright', 'Copyright & removal'],
-                ['/admin', 'Admin'],
               ].map(([to, label]) => (
                 <Link
                   key={to}

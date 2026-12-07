@@ -19,6 +19,7 @@ import {
 import DownloadIcon from '@mui/icons-material/Download';
 import { api } from '../api';
 import { countLabel } from '../lib/plural';
+import { readVisits } from '../lib/visits';
 
 const RANGES = [7, 30, 90];
 const PAGE_NAMES = {
@@ -120,6 +121,8 @@ function TopList({ title, rows, name = (key) => key, empty }) {
 
 export default function AnalyticsTab({ token }) {
   const [days, setDays] = useState(30);
+  // Live counts come from the shared visitor counter, read-only (the admin's browser is never counted).
+  const { data: live } = useQuery({ queryKey: ['visits-live'], queryFn: () => readVisits('syllabus').catch(() => null), refetchInterval: 30000 });
   const { data, isPending, error } = useQuery({
     queryKey: ['admin-analytics', days],
     queryFn: () => api.adminAnalytics(token, days),
@@ -160,6 +163,12 @@ export default function AnalyticsTab({ token }) {
       )}
 
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+        {live && (
+          <>
+            <Stat label="Here now" value={n(live.live)} hint="open tabs in the last minute" />
+            {Number.isFinite(live.today) && <Stat label="Visitors today" value={n(live.today)} hint={`${n(live.total)} all time`} />}
+          </>
+        )}
         <Stat label="Page views" value={n(totals.pageViews)} hint={`${data.from} to ${data.to}`} />
         <Stat label="Visits" value={n(totals.visits)} hint="new visit after 30 idle minutes" />
         <Stat
