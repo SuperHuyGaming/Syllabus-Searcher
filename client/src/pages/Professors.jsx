@@ -38,8 +38,9 @@ export default function Professors() {
       : {}
   );
   const { data, isPending, error } = useQuery({
-    queryKey: ['professors', school?.key],
-    queryFn: () => api.professors(school.key),
+    // The short list (names, courses, syllabus counts) is all this page shows.
+    queryKey: ['professor-names', school?.key],
+    queryFn: () => api.professorNames(school.key),
     enabled: ready,
   });
   const [query, setQuery] = useState('');
@@ -156,11 +157,11 @@ export default function Professors() {
                       {p.name}
                     </Typography>
                   </Stack>
-                  {p.offerings && (
+                  {Number.isFinite(p.syllabi) && (
                     <Chip
                       size="small"
                       variant="outlined"
-                      label={countLabel(p.offerings.length, 'syllabus', 'syllabi')}
+                      label={countLabel(p.syllabi, 'syllabus', 'syllabi')}
                       sx={{ flexShrink: 0 }}
                     />
                   )}

@@ -274,8 +274,22 @@ describe('catalog routes', () => {
       { code: 'CS310', termKey: '2024-3', section: '001', instructors: ['Smith, J'], fileId: FILE_ID },
     ]);
     const res = await createApp(deps)(event('GET', '/api/professors', { query: { brief: '1' } }));
-    expect(parse(res).professors).toEqual([{ name: 'Smith, J', slug: 'smith-j', courses: ['CS310'] }]);
+    expect(parse(res).professors).toEqual([{ name: 'Smith, J', slug: 'smith-j', courses: ['CS310'], syllabi: 1 }]);
     expect(res.headers['Cache-Control']).toMatch(/stale-while-revalidate/);
+  });
+
+  test('returns one professor by slug, accepts a slug only one longer name extends, and 404s otherwise', async () => {
+    const deps = fakes();
+    deps.catalog.listOfferings = jest.fn().mockResolvedValue([
+      { code: 'CS310', termKey: '2024-3', section: '001', instructors: ['Smith, John'], fileId: FILE_ID },
+      { code: 'CS211', termKey: '2024-3', section: '002', instructors: ['Lee, Ann'], fileId: FILE_ID },
+    ]);
+    const app = createApp(deps);
+    const one = parse(await app(event('GET', '/api/professors', { query: { slug: 'smith-john' } })));
+    expect(one.professor).toMatchObject({ name: 'Smith, John', courses: ['CS310'] });
+    expect(one.professor.offerings).toHaveLength(1);
+    expect(parse(await app(event('GET', '/api/professors', { query: { slug: 'smith' } }))).professor.name).toBe('Smith, John');
+    expect((await app(event('GET', '/api/professors', { query: { slug: 'nobody' } }))).statusCode).toBe(404);
   });
 
   test('404s for unknown courses', async () => {
