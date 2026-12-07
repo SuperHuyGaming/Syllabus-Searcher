@@ -39,7 +39,7 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
     fileId: o.fileId,
     id: o.id,
   });
-  const details = [`Section ${o.section}`, o.source === 'upload' && 'Student upload'].filter(Boolean).join(' · ');
+  const details = [/^all$/i.test(o.section) ? 'All sections' : `Section ${o.section}`, o.source === 'upload' && 'Student upload'].filter(Boolean).join(' · ');
   const campus = campusOf(o, courseCode);
 
   return (
@@ -68,7 +68,7 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
               {PLACEHOLDER.test(name) ? (
                 name
               ) : (
-                <Link component={RouterLink} to={professorPath(professorSlug(name), schoolKey)} color="inherit">
+                <Link component={RouterLink} to={professorPath(professorSlug(name), schoolKey)} underline="always" sx={{ textDecorationColor: 'currentColor', textUnderlineOffset: '3px', textDecorationThickness: '1px' }}>
                   {name}
                 </Link>
               )}
