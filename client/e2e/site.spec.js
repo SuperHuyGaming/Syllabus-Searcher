@@ -98,14 +98,21 @@ test('a course page links back to its department', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /All Computer Science courses/ })).toBeVisible();
 });
 
-test('course page groups syllabi by term, newest first', async ({ page }) => {
+test('course page groups syllabi by term, newest first', async ({ page }, testInfo) => {
   await page.goto('/courses/CS310');
   const terms = page.getByRole('heading', { level: 2 });
   await expect(terms).toHaveText(['Fall 2024', 'Spring 2023']);
 
-  const first = page.getByRole('link', { name: 'View syllabus' }).first();
-  await expect(first).toHaveAttribute('href', `/api/syllabi/${FILE_A}`);
-  await expect(first).toHaveAttribute('target', '_blank');
+  const views = page.getByRole('link', { name: 'View syllabus' });
+  await expect(views.first()).toHaveAttribute('href', `/api/syllabi/${FILE_A}`);
+  if (testInfo.project.name === 'phone') {
+    // Phones open in the same tab (Back returns here), and a web-page syllabus opens its PDF copy.
+    await expect(views.first()).not.toHaveAttribute('target', '_blank');
+    await expect(views.nth(1)).toHaveAttribute('href', `/api/syllabi/${FILE_C}`);
+  } else {
+    await expect(views.first()).toHaveAttribute('target', '_blank');
+    await expect(views.nth(1)).toHaveAttribute('href', `/api/syllabi/${FILE_B}`);
+  }
 });
 
 test('a syllabus summary opens under its card', async ({ page }) => {
