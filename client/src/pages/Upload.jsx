@@ -119,13 +119,20 @@ export default function Upload() {
               </MenuItem>
             ))}
           </TextField>
-          <TextField label="Section" placeholder="001" value={form.section} onChange={set('section')} required />
+          <TextField
+            label="Section (optional)"
+            placeholder="001"
+            value={form.section}
+            onChange={set('section')}
+            helperText="Leave blank if you don't know it"
+          />
           <ProfessorField
             school={ready ? school.key : null}
             course={form.course}
             value={form.instructor}
             onChange={(instructor) => setForm((f) => ({ ...f, instructor }))}
-            required
+            label="Professor (optional)"
+            helperText="Last name, first name. Leave blank if you don't know it"
           />
           <Button
             component="label"

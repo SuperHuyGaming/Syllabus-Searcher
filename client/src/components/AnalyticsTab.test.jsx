@@ -8,6 +8,7 @@ import { api } from '../api';
 globalThis.React = React;
 
 vi.mock('../api', () => ({ api: { adminAnalytics: vi.fn() } }));
+vi.mock('../lib/visits', () => ({ readVisits: vi.fn(async () => ({ live: 3, today: 12, total: 900 })) }));
 
 const REPORT = {
   from: '2026-10-31',
@@ -50,6 +51,10 @@ describe('AnalyticsTab', () => {
     expect(screen.getByText('Course pages')).toBeTruthy();
     expect(screen.getByText('reddit.com')).toBeTruthy();
     expect(api.adminAnalytics).toHaveBeenCalledWith('admin-token', 30);
+    // Live counts the public footer no longer shows.
+    expect(await screen.findByText('Here now')).toBeTruthy();
+    expect(screen.getByText('Visitors today')).toBeTruthy();
+    expect(screen.getByText('900 all time')).toBeTruthy();
   });
 
   test('switching the range asks for that many days', async () => {

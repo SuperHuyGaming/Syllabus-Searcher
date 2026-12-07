@@ -128,14 +128,13 @@ describe('Header and footer navigation', () => {
     expect(screen.queryByRole('link', { name: 'Courses' })).not.toBeInTheDocument();
   });
 
-  test('the footer links to Privacy, Copyright & removal, and Admin', async () => {
+  test('the footer links to Privacy and Copyright & removal, not Admin', async () => {
     renderLayout();
     const footerNav = await screen.findByRole('navigation', { name: 'Footer' });
     const links = within(footerNav).getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Privacy', '/privacy'],
       ['Copyright & removal', '/copyright'],
-      ['Admin', '/admin'],
     ]);
     expect(within(footerNav).getByRole('button', { name: 'Report a bug' })).toBeInTheDocument();
   });
@@ -149,17 +148,12 @@ describe('Header and footer navigation', () => {
 });
 
 describe('Footer visitor counts', () => {
-  test('shows here now, today and the total', async () => {
+  test('shows only the total; live and today are for admins', async () => {
     visitCounts.current = { live: 2, today: 14, total: 1234 };
     renderLayout();
-    expect(await screen.findByText(/2 here now, 14 today, 1,234 visitors\./)).toBeInTheDocument();
-    visitCounts.current = null;
-  });
-
-  test('leaves out today when the counter does not send it', async () => {
-    visitCounts.current = { live: 1, total: 857 };
-    renderLayout();
-    expect(await screen.findByText(/1 here now, 857 visitors\./)).toBeInTheDocument();
+    expect(await screen.findByText(/1,234 visitors\./)).toBeInTheDocument();
+    expect(screen.queryByText(/here now/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/14 today/)).not.toBeInTheDocument();
     visitCounts.current = null;
   });
 });

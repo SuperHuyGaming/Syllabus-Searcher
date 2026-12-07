@@ -58,6 +58,14 @@ function parseDetails(input) {
   };
 }
 
+// Students may not know the section or professor: blank ones get the site's existing
+// placeholders ("All" sections, "Staff"), which the reviewer can correct before approving.
+function parseUploadDetails(input) {
+  const section = String(input.section || '').trim() || 'All';
+  const instructor = String(input.instructor || '').trim() || 'Staff';
+  return parseDetails({ ...input, section, instructor });
+}
+
 // The admin review form, like the edit form, takes several professors separated by ";".
 // `instructor` keeps them joined so it still fits the upload's single text column.
 function parseReviewDetails(input) {
@@ -65,4 +73,4 @@ function parseReviewDetails(input) {
   return { ...parseDetails({ ...input, instructor: instructors[0] }), instructor: instructors.join('; '), instructors };
 }
 
-module.exports = { parseCourse, requireDepartment, deptOf, parseTermInput, parseSection, parseInstructor, parseInstructors, parseDetails, parseReviewDetails };
+module.exports = { parseCourse, requireDepartment, deptOf, parseTermInput, parseSection, parseInstructor, parseInstructors, parseDetails, parseUploadDetails, parseReviewDetails };

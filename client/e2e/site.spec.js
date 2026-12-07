@@ -130,14 +130,16 @@ test('a syllabus summary opens under its card', async ({ page }) => {
   await expect(summary).toHaveCount(0);
 });
 
-test('the course rollup shows an overview and opens for details', async ({ page }) => {
+test('the course rollup leads the page, then the catalog prerequisites; details open on request', async ({ page }) => {
   await page.goto('/courses/CS310');
   const rollup = page.getByTestId('course-rollup');
   await expect(rollup).toContainText('Across all syllabi for CS 310');
   await expect(rollup).toContainText('usually covers lists, trees and hashing');
   await expect(page.getByTestId('course-rollup-details')).toHaveCount(0);
+  // Our summary replaces the catalog description; the official link stays.
+  await expect(page.getByRole('link', { name: /Official GMU catalog entry/ })).toBeVisible();
 
-  await rollup.getByRole('button', { name: 'Topics, grading and differences' }).click();
+  await rollup.getByRole('button', { name: 'More details' }).click();
   const details = page.getByTestId('course-rollup-details');
   await expect(details.getByText('Hash tables')).toBeVisible();
   await expect(details.getByRole('cell', { name: '30-40%' })).toBeVisible();
