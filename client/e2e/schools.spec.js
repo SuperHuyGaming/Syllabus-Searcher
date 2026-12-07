@@ -52,7 +52,8 @@ test('a shared link opens the school and department it names, and the school sti
   await expect(page.getByRole('heading', { name: `Find a syllabus at ${UNC}` })).toBeVisible();
 
   await expect(page.getByRole('banner').getByRole('link', { name: 'Professors' })).toHaveCount(0);
-  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Professors' })).toHaveCount(0);
+  // Professors is a footer link only, and keeps the school.
+  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Professors' })).toHaveAttribute('href', '/professors?school=unc');
   await page.goto('/professors?school=unc');
   await expect(page.getByText('Every UNC professor with a syllabus on file')).toBeVisible();
   await page.goto('/professors');

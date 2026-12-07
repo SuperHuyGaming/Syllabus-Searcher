@@ -489,6 +489,15 @@ test('footer Report a bug opens the dialog, submits a report, and shows thanks',
   await expect(dialog).toBeHidden();
 });
 
+test('course rows say "All sections", professor names are links, and the grade marks are explained', async ({ page }) => {
+  await page.goto('/courses/CS310');
+  await expect(page.getByText('CS 211 (C) and MATH 113 (C)')).toBeVisible();
+  await expect(page.getByText('A letter in parentheses is the minimum grade needed, like (C) for a C or better.')).toBeVisible();
+  await expect(page.getByText('All sections')).toBeVisible();
+  await expect(page.getByText('Section All')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Russell, K' }).first()).toHaveCSS('text-decoration-line', 'underline');
+});
+
 test('a school page lists the subjects with the most syllabi under the search', async ({ page }) => {
   await page.goto('/?school=gmu');
   const list = page.getByRole('region', { name: 'Subjects with the most syllabi' });

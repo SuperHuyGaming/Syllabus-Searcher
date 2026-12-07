@@ -119,20 +119,22 @@ describe('Theme menu', () => {
 });
 
 describe('Header and footer navigation', () => {
-  test('the header has no school picker (the school is chosen on the home page) and hides Search/Professors/Courses links', async () => {
+  test('the header has no school picker (the school is chosen on the home page) and hides Search/Professors/Courses links in the header', async () => {
     renderLayout();
     expect(await screen.findByRole('link', { name: 'findmysyllabus home' })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'School' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Search' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Professors' })).not.toBeInTheDocument();
+    const header = screen.getByRole('banner');
+    expect(within(header).queryByRole('link', { name: 'Professors' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Courses' })).not.toBeInTheDocument();
   });
 
-  test('the footer links to Privacy and Copyright & removal, not Admin', async () => {
+  test('the footer links to Professors, Privacy and Copyright & removal, not Admin', async () => {
     renderLayout();
     const footerNav = await screen.findByRole('navigation', { name: 'Footer' });
     const links = within(footerNav).getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Professors', '/professors'],
       ['Privacy', '/privacy'],
       ['Copyright & removal', '/copyright'],
     ]);

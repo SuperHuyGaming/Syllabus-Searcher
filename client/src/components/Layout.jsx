@@ -262,8 +262,7 @@ function Page() {
             </Typography>
             <Stack direction="row" component="nav" aria-label="Footer" sx={{ gap: 2.5, flexWrap: 'wrap', flexShrink: 0 }}>
               {[
-                // Professors tab hidden for now; re-enable by uncommenting
-                // [`/professors${schoolQuery}`, 'Professors'],
+                [`/professors${schoolQuery}`, 'Professors'],
                 ['/privacy', 'Privacy'],
                 ['/copyright', 'Copyright & removal'],
               ].map(([to, label]) => (
