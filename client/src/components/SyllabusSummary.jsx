@@ -8,7 +8,9 @@ import ShortText from './ShortText';
 // `record` is { summary, provider, generatedAt, editedAt } from the API.
 // The course rollup uses it too, as { rollup, provider, generatedAt, fileIds },
 // with the overview shown above it rather than inside.
-export default function SyllabusSummary({ record, hideOverview = false }) {
+// `hideBackground` drops the AI's guess at prerequisites where the catalog's own list is shown;
+// `hideGradingMix` drops the bar when the page already shows it above.
+export default function SyllabusSummary({ record, hideOverview = false, hideBackground = false, hideGradingMix = false }) {
   const s = record.summary || record.rollup;
   const policies = POLICIES.filter(({ field }) => s.policies?.[field]);
 
@@ -19,8 +21,8 @@ export default function SyllabusSummary({ record, hideOverview = false }) {
       <Part title="Languages and tools" items={s.tools} chips />
       {s.grading?.length > 0 && (
         <Part title="Grading">
-          <GradingMix grading={s.grading} />
-          {!isGradingRedundant(s.grading) && (
+          {!hideGradingMix && <GradingMix grading={s.grading} />}
+          {(hideGradingMix || !isGradingRedundant(s.grading)) && (
             <Box
               sx={{
                 mt: 1,
@@ -60,7 +62,7 @@ export default function SyllabusSummary({ record, hideOverview = false }) {
       <Part title="Workload" items={s.workload} />
       <Part title="Textbooks" items={s.textbooks} />
       <Part title="How professors differ" items={s.differences} />
-      {s.prerequisites && <Part title="Background">{s.prerequisites}</Part>}
+      {s.prerequisites && !hideBackground && <Part title="Background">{s.prerequisites}</Part>}
       {policies.length > 0 && (
         <Part title="Policies">
           <Stack spacing={0.5}>

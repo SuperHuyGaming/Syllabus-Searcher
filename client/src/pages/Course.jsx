@@ -26,6 +26,7 @@ import SummarizeIcon from '@mui/icons-material/Summarize';
 import { api } from '../api';
 import OfferingRow from '../components/OfferingRow';
 import RequestSyllabus from '../components/RequestSyllabus';
+import GradingMix from '../components/GradingMix';
 import SyllabusSummary from '../components/SyllabusSummary';
 import ShortText from '../components/ShortText';
 import { campusOf } from '../lib/campus';
@@ -76,6 +77,10 @@ export default function Course() {
     );
   }
 
+  // With our own summary of the syllabi, it leads the page and the catalog's description is
+  // left to the official catalog link; the catalog's prerequisites follow the summary.
+  const summarized = offerings.length > 0 && hasRollup(course.rollup?.rollup);
+
   return (
     <>
       <Button
@@ -99,8 +104,15 @@ export default function Course() {
         <Typography variant="h4" component="p" color="text.secondary" sx={{ mb: { xs: 1.25, sm: 2 } }}>
           {course.title}
         </Typography>
-        <CourseDetails course={course} school={school} />
+        <CourseDetails course={course} school={school} summarized={summarized} />
       </Box>
+
+      {summarized && (
+        <>
+          <CourseRollup display={course.display} record={course.rollup} />
+          <CoursePrereqs course={course} school={school} />
+        </>
+      )}
 
       {offerings.length === 0 ? (
         <Stack spacing={{ xs: 1.5, sm: 2 }}>
@@ -112,7 +124,7 @@ export default function Course() {
         <CourseSyllabi
           code={course.code}
           display={course.display}
-          rollup={course.rollup}
+          hideBackground={Boolean(course.prereqs)}
           allMasonKorea={offerings.length > 0 && offerings.every((o) => campusOf(o, course.code) === 'Mason Korea')}
           term={term}
           setTerm={setTerm}
@@ -127,12 +139,10 @@ export default function Course() {
   );
 }
 
-// Credits, a short catalog description (3 sentences, "Show more" for the rest),
-// prerequisites and a reference link to the official catalog entry.
-function CourseDetails({ course, school }) {
+function CatalogLink({ course, school }) {
   const catalogUrl = catalogCourseUrl(course.code);
-  if (!course.description && !course.credits && !course.prereqs && !catalogUrl) return null;
-  const catalogLink = catalogUrl && (
+  if (!catalogUrl) return null;
+  return (
     <Link
       href={catalogUrl}
       target="_blank"
@@ -143,19 +153,44 @@ function CourseDetails({ course, school }) {
       Official {school?.short || schoolOf(course.code).toUpperCase()} catalog entry <OpenInNewIcon sx={{ fontSize: 15 }} aria-hidden />
     </Link>
   );
+}
+
+// The catalog's prerequisites and the official catalog link, under our summary.
+function CoursePrereqs({ course, school }) {
+  return (
+    <Box sx={{ mb: { xs: 2, sm: 3 }, display: 'grid', gap: 0.75 }}>
+      {course.prereqs && (
+        <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '68ch' }}>
+          <strong>Prerequisites:</strong> {course.prereqs}
+        </Typography>
+      )}
+      <Typography variant="body2">
+        <CatalogLink course={course} school={school} />
+      </Typography>
+    </Box>
+  );
+}
+
+// Credits, then (when there's no summary of our own) a short catalog description,
+// prerequisites and a reference link to the official catalog entry.
+function CourseDetails({ course, school, summarized }) {
+  const catalogLink = <CatalogLink course={course} school={school} />;
+  const credits = course.credits && (
+    <Chip
+      size="small"
+      sx={{ mb: { xs: 1, sm: 1.5 }, bgcolor: 'surface.soft', color: 'primary.main', borderColor: 'transparent' }}
+      label={countLabel(course.credits, 'credit')}
+    />
+  );
+  if (summarized) return credits || null;
+  if (!course.description && !course.credits && !course.prereqs && !catalogCourseUrl(course.code)) return null;
   return (
     <Box>
-      {course.credits && (
-        <Chip
-          size="small"
-          sx={{ mb: { xs: 1, sm: 1.5 }, bgcolor: 'surface.soft', color: 'primary.main', borderColor: 'transparent' }}
-          label={countLabel(course.credits, 'credit')}
-        />
-      )}
+      {credits}
       {course.description ? (
         <ShortText text={course.description} sentences={3} after={catalogLink} sx={{ mb: 1, maxWidth: '68ch' }} />
       ) : (
-        catalogLink && <Typography sx={{ mb: 1 }}>{catalogLink}</Typography>
+        catalogCourseUrl(course.code) && <Typography sx={{ mb: 1 }}>{catalogLink}</Typography>
       )}
       {course.prereqs && (
         <Typography variant="body2" color="text.secondary">
@@ -166,14 +201,13 @@ function CourseDetails({ course, school }) {
   );
 }
 
-function CourseSyllabi({ code, display, rollup, allMasonKorea, term, setTerm, terms, instructor, setInstructor, instructors, visible }) {
+function CourseSyllabi({ code, display, hideBackground, allMasonKorea, term, setTerm, terms, instructor, setInstructor, instructors, visible }) {
   const totalVisible = visible.reduce((sum, g) => sum + g.offerings.length, 0);
   const totalAll = terms.reduce((sum, g) => sum + g.offerings.length, 0);
   const filtered = term !== ALL || instructor !== ALL;
 
   return (
     <>
-      <CourseRollup display={display} record={rollup} />
       <Paper
         variant="outlined"
         sx={{
@@ -275,7 +309,7 @@ function CourseSyllabi({ code, display, rollup, allMasonKorea, term, setTerm, te
               {group.offerings.map((o, i) => (
                 <Box key={o.id || `${o.fileId}-${o.section}-${i}`}>
                   {i > 0 && <Divider />}
-                  <OfferingRow offering={o} courseCode={code} courseDisplay={display} />
+                  <OfferingRow offering={o} courseCode={code} courseDisplay={display} hideBackground={hideBackground} />
                 </Box>
               ))}
             </Card>
@@ -293,10 +327,11 @@ function CourseSyllabi({ code, display, rollup, allMasonKorea, term, setTerm, te
 
 // "Across all professors, CS 310 usually covers...": one AI overview made from the
 // summaries of the course's syllabi. Only courses with two or more have one.
+// It opens with one sentence and the grading bar; everything else sits behind "More details".
 function CourseRollup({ display, record }) {
   const [open, setOpen] = useState(false);
   if (!hasRollup(record?.rollup)) return null;
-  const { overview } = record.rollup;
+  const { overview, grading } = record.rollup;
   return (
     <Card
       variant="outlined"
@@ -313,7 +348,8 @@ function CourseRollup({ display, record }) {
         >
           <SummarizeIcon fontSize="small" color="primary" /> Across all syllabi for {display}
         </Typography>
-        {overview && <ShortText text={overview} sentences={4} />}
+        {overview && <ShortText text={overview} sentences={1} />}
+        {grading?.length > 0 && <GradingMix grading={grading} />}
         <Box>
           <Button
             size="small"
@@ -323,12 +359,12 @@ function CourseRollup({ display, record }) {
             endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
             sx={{ minHeight: { xs: 44, sm: 34 } }}
           >
-            {open ? 'Less' : 'Topics, grading and differences'}
+            {open ? 'Fewer details' : 'More details'}
           </Button>
         </Box>
         <Collapse in={open} unmountOnExit>
           <Divider sx={{ my: 1 }} />
-          <SyllabusSummary record={record} hideOverview />
+          <SyllabusSummary record={record} hideOverview hideBackground hideGradingMix />
         </Collapse>
       </CardContent>
     </Card>

@@ -21,7 +21,7 @@ const PLACEHOLDER = /^(staff|all|all instructors|all professors|tba)$/i;
 
 // One syllabus as one row: who taught it, the section, and actions with an optional
 // expandable AI summary. Reused on the Course page and in the landing preview slice.
-export default function OfferingRow({ offering: o, courseCode, courseDisplay, defaultOpen = false }) {
+export default function OfferingRow({ offering: o, courseCode, courseDisplay, defaultOpen = false, hideBackground = false }) {
   const { school } = useSchool();
   const schoolKey = school?.key || schoolOf(courseCode);
   const [open, setOpen] = useState(defaultOpen);
@@ -175,7 +175,7 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
       {summarized && (
         <Collapse in={open} unmountOnExit sx={{ flexBasis: '100%' }}>
           <Divider sx={{ my: { xs: 1.5, sm: 2 } }} />
-          <SyllabusSummary record={o.summary} />
+          <SyllabusSummary record={o.summary} hideBackground={hideBackground} />
         </Collapse>
       )}
     </Box>
