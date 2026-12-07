@@ -497,3 +497,14 @@ test('course rows say "All sections", professor names are links, and the grade m
   await expect(page.getByText('Section All')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Russell, K' }).first()).toHaveCSS('text-decoration-line', 'underline');
 });
+
+test('a school page lists the subjects with the most syllabi under the search', async ({ page }) => {
+  await page.goto('/?school=gmu');
+  const list = page.getByRole('region', { name: 'Subjects with the most syllabi' });
+  await expect(list.getByRole('link', { name: /Computer Science/ })).toContainText('2 courses with syllabi');
+  // Subjects without any syllabi aren't offered as a starting point.
+  await expect(list.getByRole('link', { name: /Mathematics/ })).toHaveCount(0);
+  await list.getByRole('link', { name: /Computer Science/ }).click();
+  await expect(page).toHaveURL(/dept=CS/);
+  await expect(page.getByRole('region', { name: 'Subjects with the most syllabi' })).toHaveCount(0);
+});

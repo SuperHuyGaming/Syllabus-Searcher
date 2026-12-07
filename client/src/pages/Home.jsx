@@ -26,6 +26,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import { api } from '../api';
 import HomeSearch, { HeroCollapse } from '../components/HomeSearch';
 import LandingHero from '../components/LandingHero';
+import PopularSubjects from '../components/PopularSubjects';
 import Wrap from '../components/Wrap';
 import { MONO, RADIUS, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 import { useSchool } from '../components/School';
@@ -346,6 +347,12 @@ export default function Home() {
           </Grid>
         </Box>
       </Wrap>
+
+      {!showSubject && searchMode === 'subject' && !phoneSearchActive && (
+        <Wrap sx={{ pb: { xs: 3, md: 6 } }}>
+          <PopularSubjects school={school} departments={departments} />
+        </Wrap>
+      )}
 
       {showSubject && (
       <Wrap component="section" aria-labelledby="courses-heading" sx={{ pb: { xs: 3, md: 6 } }}>
