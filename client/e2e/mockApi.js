@@ -10,7 +10,7 @@ const courses = [
 ];
 
 const schools = [
-  { key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA', departments: 2, courses: 4 },
+  { key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA', departments: 10, courses: 4 },
   { key: 'unc', name: 'University of North Carolina at Chapel Hill', short: 'UNC', city: 'Chapel Hill, NC', departments: 2, courses: 2 },
   { key: 'gatech', name: 'Georgia Institute of Technology', short: 'Georgia Tech', city: 'Atlanta, GA', departments: 0, courses: 0 },
 ];
@@ -20,6 +20,14 @@ const departments = {
   gmu: [
     { code: 'CS', display: 'CS', name: 'Computer Science', courses: 3, withSyllabi: 2 },
     { code: 'MATH', display: 'MATH', name: 'Mathematics', courses: 1, withSyllabi: 0 },
+    { code: 'SWE', display: 'SWE', name: 'Software Engineering', courses: 12, withSyllabi: 8 },
+    { code: 'IT', display: 'IT', name: 'Information Technology', courses: 15, withSyllabi: 6 },
+    { code: 'ECE', display: 'ECE', name: 'Electrical and Computer Engineering', courses: 18, withSyllabi: 5 },
+    { code: 'STAT', display: 'STAT', name: 'Statistics', courses: 10, withSyllabi: 4 },
+    { code: 'BIOL', display: 'BIOL', name: 'Biology', courses: 14, withSyllabi: 3 },
+    { code: 'CHEM', display: 'CHEM', name: 'Chemistry', courses: 11, withSyllabi: 1 },
+    { code: 'ENGH', display: 'ENGH', name: 'English', courses: 16, withSyllabi: 1 },
+    { code: 'HIST', display: 'HIST', name: 'History', courses: 9, withSyllabi: 0 },
   ],
   unc: [
     { code: 'unc:AERO', display: 'AERO', name: 'Aerospace Studies', courses: 1, withSyllabi: 0 },
@@ -165,7 +173,7 @@ const professors = [
 
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-export async function mockApi(page, { onUpload } = {}) {
+export async function mockApi(page, { onUpload, onBugReport } = {}) {
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -173,6 +181,10 @@ export async function mockApi(page, { onUpload } = {}) {
     if (path.startsWith('/api/requests/')) return route.fulfill(json({ code: decodeURIComponent(path.slice(14)), count: 0 }));
     if (path === '/api/requests') return route.fulfill(json({ code: JSON.parse(route.request().postData() || '{}').code, count: 1 }));
     if (path === '/api/reports') return route.fulfill(json({ ok: true }, 201));
+    if (path === '/api/bug-reports' && route.request().method() === 'POST') {
+      onBugReport?.(route.request().postDataJSON());
+      return route.fulfill(json({ ok: true }, 201));
+    }
     if (path === '/api/schools') return route.fulfill(json({ schools }));
     if (path === '/api/departments') return route.fulfill(json({ school, departments: departments[school] || [] }));
     if (path === '/api/courses') {

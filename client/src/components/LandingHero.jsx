@@ -12,9 +12,22 @@ import {
   Stack,
   TextField,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
-import { NO_SCHOOLS_TEXT, describeOption, renderSearchOption, toSchoolOption, useSlashFocus } from './HomeSearch';
+import {
+  HeroCollapse,
+  NO_SCHOOLS_TEXT,
+  SEARCH_HTML_INPUT_PROPS,
+  describeOption,
+  phoneSearchSlotProps,
+  phoneSearchSlots,
+  renderSearchOption,
+  toSchoolOption,
+  usePhoneSearchFocus,
+  useSlashFocus,
+} from './HomeSearch';
 import { schoolHome, useSchool } from './School';
 import { DEFAULT_SCHOOL } from '../lib/courses';
 import { matchSchools } from '../lib/suggest';
@@ -25,13 +38,21 @@ import { RADIUS, SERIF, pillSearchButtonSx } from '../theme';
 export default function LandingHero() {
   const { schools, setSchool } = useSchool();
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
   const [input, setInput] = useState('');
+  const [open, setOpen] = useState(false);
   const inputRef = useRef(null);
+  const fieldRef = useRef(null);
+  const phoneFocus = usePhoneSearchFocus({ isPhone, fieldRef, inputValue: input, open });
 
   useSlashFocus(inputRef);
 
   const selectSchool = (key) => {
+    setOpen(false);
     setInput('');
+    phoneFocus.deactivate();
+    inputRef.current?.blur();
     setSchool(key);
     navigate(schoolHome(key));
   };
@@ -49,8 +70,10 @@ export default function LandingHero() {
         alignItems: 'center',
         textAlign: 'center',
         px: { xs: 2, sm: 3, md: 4 },
-        pt: { xs: '8vh', sm: '11vh', md: '14vh' },
+        pt: { xs: phoneFocus.active ? 1 : '8vh', sm: '11vh', md: '14vh' },
         pb: { xs: 5, sm: 7 },
+        transition: { xs: 'padding-top 180ms cubic-bezier(0.2, 0, 0, 1)', sm: 'none' },
+        '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
       }}
     >
       <Box
@@ -62,38 +85,44 @@ export default function LandingHero() {
           alignItems: 'center',
         }}
       >
-        <Typography
-          variant="h1"
-          sx={{
-            fontFamily: SERIF,
-            fontWeight: 600,
-            color: 'text.primary',
-            fontSize: 'clamp(40px, 6vw, 72px)',
-            lineHeight: 1.05,
-            letterSpacing: '-0.025em',
-            maxWidth: '14ch',
-            textWrap: 'balance',
-            mb: 2,
-          }}
-        >
-          Find a syllabus at your school
-        </Typography>
+        <HeroCollapse collapsed={phoneFocus.active}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+            <Typography
+              variant="h1"
+              sx={{
+                fontFamily: SERIF,
+                fontWeight: 600,
+                color: 'text.primary',
+                fontSize: 'clamp(40px, 6vw, 72px)',
+                lineHeight: 1.05,
+                letterSpacing: '-0.025em',
+                maxWidth: '14ch',
+                textWrap: 'balance',
+                mb: 2,
+              }}
+            >
+              Find a syllabus at your school
+            </Typography>
 
-        <Typography
-          sx={{
-            color: 'text.secondary',
-            fontSize: { xs: '1rem', sm: '1.125rem' },
-            lineHeight: 1.5,
-            maxWidth: '52ch',
-            mb: { xs: 3, sm: 4 },
-          }}
-        >
-          Past syllabi, grading breakdowns and policies shared by students.
-        </Typography>
+            <Typography
+              sx={{
+                color: 'text.secondary',
+                fontSize: { xs: '1rem', sm: '1.125rem' },
+                lineHeight: 1.5,
+                maxWidth: '52ch',
+                mb: { xs: 3, sm: 4 },
+              }}
+            >
+              Past syllabi, grading breakdowns and policies shared by students.
+            </Typography>
+          </Box>
+        </HeroCollapse>
 
         <Box
           component="form"
           role="search"
+          ref={fieldRef}
+          onClick={phoneFocus.handleClick}
           onSubmit={(e) => {
             e.preventDefault();
             if (input.trim() && options.length > 0) selectSchool(options[0].item.key);
@@ -103,6 +132,11 @@ export default function LandingHero() {
         >
           <Autocomplete
             id="home-search"
+            open={open}
+            onOpen={() => setOpen(true)}
+            onClose={() => setOpen(false)}
+            onFocus={phoneFocus.handleFocus}
+            onBlur={phoneFocus.handleBlur}
             options={options}
             value={null}
             inputValue={input}
@@ -116,6 +150,8 @@ export default function LandingHero() {
             forcePopupIcon={false}
             noOptionsText={NO_SCHOOLS_TEXT}
             renderOption={renderSearchOption}
+            slots={phoneSearchSlots(isPhone)}
+            slotProps={phoneSearchSlotProps(isPhone, phoneFocus.listboxMaxHeight)}
             renderInput={(params) => (
               <TextField
                 {...params}
@@ -147,6 +183,7 @@ export default function LandingHero() {
                   },
                   htmlInput: {
                     ...(params.slotProps?.htmlInput ?? params.inputProps),
+                    ...SEARCH_HTML_INPUT_PROPS,
                     'aria-label': 'Your school',
                   },
                 }}

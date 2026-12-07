@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { matchCourses, matchSchools, matchSubjects, subjectSuggestions } from './suggest';
+import { matchCourses, matchSchools, matchSubjects, popularSubjects, subjectSuggestions } from './suggest';
 
 const schools = [
   { key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA' },
@@ -58,6 +58,24 @@ describe('matchSubjects', () => {
 
   test('still respects the limit while typing', () => {
     expect(matchSubjects(departments, 'comp', 2).map((d) => d.code)).toEqual(['CS', 'CSI']);
+  });
+});
+
+describe('popularSubjects', () => {
+  test('returns top 8 subjects ordered by syllabus count, then course count, then name', () => {
+    const many = [
+      { code: 'A', display: 'A', name: 'Art', courses: 10, withSyllabi: 0 },
+      { code: 'B', display: 'B', name: 'Biology', courses: 20, withSyllabi: 3 },
+      { code: 'C', display: 'C', name: 'Chemistry', courses: 15, withSyllabi: 8 },
+      { code: 'D', display: 'D', name: 'Dance', courses: 5, withSyllabi: 0 },
+      { code: 'E', display: 'E', name: 'Economics', courses: 12, withSyllabi: 5 },
+      { code: 'F', display: 'F', name: 'Finance', courses: 18, withSyllabi: 5 },
+      { code: 'G', display: 'G', name: 'Geology', courses: 8, withSyllabi: 1 },
+      { code: 'H', display: 'H', name: 'History', courses: 14, withSyllabi: 2 },
+      { code: 'I', display: 'I', name: 'Italian', courses: 4, withSyllabi: 0 },
+      { code: 'CS', display: 'CS', name: 'Computer Science', courses: 30, withSyllabi: 52 },
+    ];
+    expect(popularSubjects(many).map((d) => d.code)).toEqual(['CS', 'C', 'F', 'E', 'B', 'H', 'G', 'A']);
   });
 });
 

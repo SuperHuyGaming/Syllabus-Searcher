@@ -33,6 +33,20 @@ export function matchSchools(schools, text, limit = 6) {
     .slice(0, limit);
 }
 
+export const POPULAR_SUBJECT_LIMIT = 8;
+
+// Top subjects by syllabus count (then course count, then A to Z) for phone empty-state suggestions.
+export function popularSubjects(departments, limit = POPULAR_SUBJECT_LIMIT) {
+  return [...departments]
+    .sort(
+      (a, b) =>
+        (b.withSyllabi ?? 0) - (a.withSyllabi ?? 0) ||
+        (b.courses ?? 0) - (a.courses ?? 0) ||
+        a.name.localeCompare(b.name)
+    )
+    .slice(0, limit);
+}
+
 // Departments whose code starts with the typed text ("cs", "math 113" -> MATH) or whose name
 // matches its words ("comp sci"). An exact code comes first, then other code matches,
 // then name matches, each in the list's order. With nothing typed, every subject A to Z.

@@ -30,7 +30,7 @@ function LocationEcho() {
   return <div data-testid="location">{pathname + search}</div>;
 }
 
-function renderSearch(extra = null, onSubject = vi.fn()) {
+function renderSearch(extra = null, onSubject = vi.fn(), customDepartments = departments, onPhoneFocusChange = undefined) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return {
     onSubject,
@@ -38,7 +38,7 @@ function renderSearch(extra = null, onSubject = vi.fn()) {
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/?school=gmu']}>
           <SchoolProvider>
-            <HomeSearch departments={departments} onSubject={onSubject} />
+            <HomeSearch departments={customDepartments} onSubject={onSubject} onPhoneFocusChange={onPhoneFocusChange} />
             <LocationEcho />
             {extra}
           </SchoolProvider>
@@ -48,9 +48,25 @@ function renderSearch(extra = null, onSubject = vi.fn()) {
   };
 }
 
+function mockMatchMedia(isPhone) {
+  window.matchMedia = vi.fn().mockImplementation((query) => ({
+    matches: isPhone && /max-width:\s*599/.test(query),
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }));
+}
+
+const originalMatchMedia = window.matchMedia;
+
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
+  window.matchMedia = originalMatchMedia;
   api.schools.mockResolvedValue({
     schools: [{ key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA' }],
   });
@@ -61,6 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.matchMedia = originalMatchMedia;
 });
 
 describe('HomeSearch "/" keyboard shortcut', () => {
@@ -198,5 +215,82 @@ describe('HomeSearch exact course code and missing course handling', () => {
     expect(onSubject).not.toHaveBeenCalled();
     fireEvent.click(subjectOption);
     expect(onSubject).toHaveBeenCalledWith(departments[0]);
+  });
+});
+
+describe('HomeSearch phone empty state and mobile input attributes', () => {
+  const manyDepartments = [
+    { code: 'ACCT', display: 'ACCT', name: 'Accounting', courses: 10, withSyllabi: 0 },
+    { code: 'BIOL', display: 'BIOL', name: 'Biology', courses: 12, withSyllabi: 3 },
+    { code: 'CHEM', display: 'CHEM', name: 'Chemistry', courses: 8, withSyllabi: 1 },
+    { code: 'CS', display: 'CS', name: 'Computer Science', courses: 30, withSyllabi: 42 },
+    { code: 'ECE', display: 'ECE', name: 'Electrical and Computer Engineering', courses: 18, withSyllabi: 7 },
+    { code: 'ENGH', display: 'ENGH', name: 'English', courses: 14, withSyllabi: 2 },
+    { code: 'HIST', display: 'HIST', name: 'History', courses: 11, withSyllabi: 4 },
+    { code: 'IT', display: 'IT', name: 'Information Technology', courses: 16, withSyllabi: 9 },
+    { code: 'MATH', display: 'MATH', name: 'Mathematics', courses: 20, withSyllabi: 6 },
+    { code: 'SWE', display: 'SWE', name: 'Software Engineering', courses: 12, withSyllabi: 15 },
+  ];
+
+  test('sets mobile keyboard and autocorrect attributes on the search input', () => {
+    renderSearch();
+    const input = screen.getByLabelText('Subject, course or professor at GMU');
+    expect(input).toHaveAttribute('enterkeyhint', 'search');
+    expect(input).toHaveAttribute('inputmode', 'search');
+    expect(input).toHaveAttribute('autocomplete', 'off');
+    expect(input).toHaveAttribute('autocorrect', 'off');
+    expect(input).toHaveAttribute('autocapitalize', 'off');
+    expect(input).toHaveAttribute('spellcheck', 'false');
+  });
+
+  test('shows hint row and top 8 Popular subjects when empty on phones', async () => {
+    mockMatchMedia(true);
+    const onPhoneFocus = vi.fn();
+    renderSearch(null, vi.fn(), manyDepartments, onPhoneFocus);
+    const input = screen.getByLabelText('Subject, course or professor at GMU');
+
+    fireEvent.mouseDown(input);
+    const listbox = await screen.findByRole('listbox');
+    expect(listbox).toHaveTextContent('Popular subjects');
+    expect(screen.queryByText('Subjects')).not.toBeInTheDocument();
+
+    const hint = screen.getByRole('option', { name: 'Type a course like CS 310, a subject, or a professor' });
+    expect(hint).toHaveAttribute('aria-disabled', 'true');
+
+    // Top 8 by withSyllabi: CS (42), SWE (15), IT (9), ECE (7), MATH (6), HIST (4), BIOL (3), ENGH (2).
+    // CHEM (1) and ACCT (0) are excluded from the empty-input list.
+    const subjectOptions = screen.getAllByRole('option').slice(1);
+    expect(subjectOptions).toHaveLength(8);
+    expect(subjectOptions[0]).toHaveTextContent('Computer Science');
+    expect(subjectOptions[1]).toHaveTextContent('Software Engineering');
+    expect(subjectOptions[7]).toHaveTextContent('English');
+    expect(screen.queryByRole('option', { name: /Accounting/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Chemistry/ })).not.toBeInTheDocument();
+
+    // Pressing down alone must not collapse the hero: moving the field mid-tap makes iOS drop
+    // the focus and skip the keyboard. Focus mode starts on focus and restores on empty blur.
+    fireEvent.pointerDown(input);
+    expect(onPhoneFocus).not.toHaveBeenCalledWith(true);
+    fireEvent.focus(input);
+    expect(onPhoneFocus).toHaveBeenLastCalledWith(true);
+    fireEvent.blur(input);
+    expect(onPhoneFocus).toHaveBeenLastCalledWith(false);
+  });
+
+  test('still shows the full A-Z Subjects list when empty on desktop', async () => {
+    mockMatchMedia(false);
+    renderSearch(null, vi.fn(), manyDepartments);
+    const input = screen.getByLabelText('Subject, course or professor at GMU');
+
+    fireEvent.mouseDown(input);
+    const listbox = await screen.findByRole('listbox');
+    expect(listbox).toHaveTextContent('Subjects');
+    expect(screen.queryByText('Popular subjects')).not.toBeInTheDocument();
+    expect(screen.queryByText('Type a course like CS 310, a subject, or a professor')).not.toBeInTheDocument();
+
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(10);
+    expect(options[0]).toHaveTextContent('Accounting');
+    expect(options[9]).toHaveTextContent('Software Engineering');
   });
 });
