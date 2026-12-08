@@ -1,6 +1,7 @@
 // Full-text search over syllabus contents. The scraper fills the "syllabus_text"
 // collection and its text index (scraper/syllabus_scraper/store.py: index_text).
-const { getDb } = require('./files');
+const { getDb, connect } = require('./files');
+const config = require('../config');
 const { DEFAULT_SCHOOL } = require('../lib/terms');
 
 const RESULT_LIMIT = 20;
@@ -45,8 +46,30 @@ function schoolFilter(school) {
   return school === DEFAULT_SCHOOL ? { codes: { $not: /:/ } } : { codes: { $regex: `^${escape(school)}:` } };
 }
 
-function createSearch({ db } = {}) {
-  const database = () => (db ? Promise.resolve(db) : getDb());
+function createSearch({ db, textDb } = {}) {
+  let warned = false;
+  const warnOnce = (msg) => {
+    if (warned) return;
+    warned = true;
+    console.warn(msg);
+  };
+
+  const database = () => {
+    if (textDb) return Promise.resolve(textDb);
+    if (db) return Promise.resolve(db);
+    const cluster = config.textCluster;
+    if (cluster === 1 || cluster === undefined || cluster === null) return getDb();
+    if (!Number.isInteger(cluster) || cluster < 1) {
+      warnOnce(`Invalid TEXT_CLUSTER (${cluster}); falling back to main cluster`);
+      return getDb();
+    }
+    const uri = config.mongoPoolUris?.[cluster - 2];
+    if (!uri) {
+      warnOnce(`TEXT_CLUSTER=${cluster} URI is missing; falling back to main cluster`);
+      return getDb();
+    }
+    return connect(uri);
+  };
 
   return {
     async search(query, school = DEFAULT_SCHOOL) {

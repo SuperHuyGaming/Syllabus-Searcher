@@ -103,7 +103,7 @@ def read_scan(data, ocr_page=tesseract, images=page_images):
 def run(store, fetcher, limit=50, preview=False, read=read_scan):
     """OCRs up to `limit` scanned syllabi. Returns counts: tried, filled, unreadable, not_pdf, missing."""
     counts = {"tried": 0, "filled": 0, "unreadable": 0, "not_pdf": 0, "missing": 0}
-    db = store.db
+    db = getattr(store, "text_db", None) or store.db
     short, untried = count_short(db)
     log.info("OCR: %d syllabi have under %d characters of text; %d not tried yet", short, MIN_CHARS, untried)
     texts = db["syllabus_text"]

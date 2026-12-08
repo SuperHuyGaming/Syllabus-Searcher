@@ -31,7 +31,7 @@ from syllabus_scraper import business, cehd, chss, cos, coverage, discover, gate
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
-from syllabus_scraper.store import Store, detect_content_type
+from syllabus_scraper.store import Store, cluster_db, detect_content_type, move_text, parse_text_cluster
 
 from syllabus_scraper.listings import MAX_FILE_BYTES, mentions_course
 
@@ -171,6 +171,10 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true", help="Parse and list rows without downloading or writing")
     parser.add_argument("--move-files", type=float, default=None, metavar="MB",
                         help="First move up to MB of files from the Atlas clusters to Supabase Storage (0 = all)")
+    parser.add_argument("--move-text", type=int, default=None, metavar="N",
+                        help="Copy syllabus_text documents and indexes from cluster 1 to cluster N and print counts")
+    parser.add_argument("--drop-old-text", action="store_true",
+                        help="With --move-text N, drop cluster 1's syllabus_text after verifying all docs on cluster N and TEXT_CLUSTER=N")
     parser.add_argument("--limit", type=int, default=0, help="Stop after this many new files (per source)")
     parser.add_argument("--sources", default="cs," + ",".join(LISTING_SOURCES),
                         help='Syllabus sources to scrape, e.g. "math" (default: cs and every listing source)')
@@ -207,9 +211,34 @@ def main(argv=None):
     except ValueError as err:
         parser.error(f"--search-budget: {err}")
 
+    if args.drop_old_text and args.move_text is None:
+        parser.error("--drop-old-text requires --move-text N")
+    if args.move_text is not None:
+        if args.move_text < 2:
+            parser.error("--move-text requires a cluster number >= 2")
+        src_db = cluster_db(1)
+        dst_db = cluster_db(args.move_text)
+        if dst_db is None:
+            log.error("MONGODB_URI_%d is not set; cannot move syllabus_text", args.move_text)
+            return 1
+        current_cluster, _ = parse_text_cluster()
+        res = move_text(
+            src_db,
+            dst_db,
+            args.move_text,
+            drop_old=args.drop_old_text,
+            current_text_cluster=current_cluster,
+        )
+        return 1 if (args.drop_old_text and not res["dropped"]) else 0
+
     if args.coverage:
         cov_store = Store()
-        doc = coverage.run_coverage(cov_store.db, school=args.school, write=not args.dry_run)
+        doc = coverage.run_coverage(
+            cov_store.db,
+            school=args.school,
+            write=not args.dry_run,
+            text_db=getattr(cov_store, "text_db", None),
+        )
         print(coverage.format_summary(doc))
         return 0
 

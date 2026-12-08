@@ -61,6 +61,7 @@ jobs:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           MONGODB_URI_2: ${{ secrets.MONGODB_URI_2 }}
           MONGODB_URI_3: ${{ secrets.MONGODB_URI_3 }}
+          TEXT_CLUSTER: ${{ vars.TEXT_CLUSTER || '1' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           MONGODB_DB: ${{ matrix.environment == 'production' && 'syllabus_searcher' || 'syllabus_searcher_staging' }}

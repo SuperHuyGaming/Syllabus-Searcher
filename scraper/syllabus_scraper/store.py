@@ -14,12 +14,12 @@ from datetime import datetime, timezone
 import boto3
 from botocore.config import Config as BotoConfig
 from boto3.dynamodb.conditions import Attr, Key
-from pymongo import UpdateOne
+from pymongo import MongoClient, ReplaceOne, UpdateOne
 
 from .names import full_name, needs_full_name
 from .search import INSTRUCTOR_RE
 from .pdf import PdfMaker
-from .pool import Pool
+from .pool import Pool, pool_uris
 from .schools import DEFAULT_SCHOOL, school_code
 from .text import extract_text
 from .topics import is_special_topics_course
@@ -46,6 +46,159 @@ COPY_PAGES_PER_RUN = 300  # link-only web pages copied per scrape run
 
 log = logging.getLogger("scraper")
 
+_text_db_cache = {}
+_warned_text_clusters = set()
+
+
+def parse_text_cluster(env=None):
+    """Parses TEXT_CLUSTER (default 1). Returns (cluster_int_or_None, raw_value)."""
+    env = os.environ if env is None else env
+    raw = (env.get("TEXT_CLUSTER") or "").strip()
+    if not raw:
+        return 1, None
+    try:
+        cluster = int(raw)
+    except ValueError:
+        return None, raw
+    if cluster < 1:
+        return None, raw
+    return cluster, raw
+
+
+def cluster_db(cluster, env=None, client_factory=MongoClient):
+    """Returns the MongoDB database for cluster `cluster` (1 = MONGODB_URI, N >= 2 = MONGODB_URI_N),
+    or None if a numbered cluster URI is missing. Reuses cached client connections."""
+    env = os.environ if env is None else env
+    db_name = env.get("MONGODB_DB", "syllabus_searcher")
+    if cluster == 1:
+        uri = pool_uris(env)[0]
+    else:
+        uri = (env.get(f"MONGODB_URI_{cluster}") or "").strip()
+        if not uri:
+            return None
+    key = (uri, db_name)
+    if key not in _text_db_cache:
+        _text_db_cache[key] = client_factory(uri)[db_name]
+    return _text_db_cache[key]
+
+
+def get_text_db(env=None, main_db=None, pool=None, client_factory=MongoClient):
+    """Returns the MongoDB database holding `syllabus_text` according to TEXT_CLUSTER.
+    Reuses pool connections or cached clients; falls back to main_db with one warning when missing."""
+    env = os.environ if env is None else env
+
+    def fallback_main():
+        if main_db is not None:
+            return main_db
+        if pool is not None and getattr(pool, "main", None) is not None:
+            return pool.main.db
+        return cluster_db(1, env=env, client_factory=client_factory)
+
+    cluster, raw = parse_text_cluster(env)
+    if cluster is None:
+        if ("invalid", raw) not in _warned_text_clusters:
+            _warned_text_clusters.add(("invalid", raw))
+            log.warning("Invalid TEXT_CLUSTER=%r; falling back to main cluster", raw)
+        return fallback_main()
+
+    if cluster == 1:
+        return fallback_main()
+
+    target_uri = (env.get(f"MONGODB_URI_{cluster}") or "").strip()
+    if not target_uri:
+        if ("missing", cluster) not in _warned_text_clusters:
+            _warned_text_clusters.add(("missing", cluster))
+            log.warning("TEXT_CLUSTER=%s has no MONGODB_URI_%s configured; falling back to main cluster", cluster, cluster)
+        return fallback_main()
+
+    if pool is not None:
+        uris = pool_uris(env)
+        if target_uri in uris:
+            idx = uris.index(target_uri)
+            clusters = getattr(pool, "clusters", None) or []
+            if idx < len(clusters):
+                return clusters[idx].db
+
+    return cluster_db(cluster, env=env, client_factory=client_factory)
+
+
+def _copy_indexes(src_col, dst_col):
+    """Copies non-_id indexes (including text indexes with weights/options) from src_col to dst_col."""
+    existing = {idx["name"] for idx in dst_col.list_indexes()}
+    for idx in src_col.list_indexes():
+        name = idx.get("name")
+        if not name or name == "_id_" or name in existing:
+            continue
+        key_spec = idx.get("key") or {}
+        if "_fts" in key_spec:
+            keys = [(k, v) for k, v in key_spec.items() if k not in ("_fts", "_ftsx")]
+            weights = idx.get("weights") or {}
+            keys.extend((field, "text") for field in weights)
+            if not keys:
+                continue
+        else:
+            keys = list(key_spec.items())
+        opts = {"name": name}
+        for opt in ("weights", "default_language", "language_override", "unique", "sparse",
+                    "expireAfterSeconds", "partialFilterExpression", "collation", "hidden"):
+            if opt in idx:
+                val = idx[opt]
+                opts[opt] = dict(val) if opt == "weights" else val
+        dst_col.create_index(keys, **opts)
+
+
+def move_text(src_db, dst_db, target_cluster, *, drop_old=False, current_text_cluster=1, batch_size=500):
+    """Copies `syllabus_text` documents (batched upsert by _id) and indexes from cluster 1 to
+    cluster `target_cluster`. Prints counts on both sides. Drops cluster 1's collection only when
+    `drop_old` is True, `current_text_cluster == target_cluster`, and every _id is verified on
+    the target cluster."""
+    src_col = src_db["syllabus_text"]
+    dst_col = dst_db["syllabus_text"]
+
+    copied = 0
+    batch = []
+    for doc in src_col.find({}):
+        batch.append(ReplaceOne({"_id": doc["_id"]}, doc, upsert=True))
+        if len(batch) >= batch_size:
+            dst_col.bulk_write(batch, ordered=False)
+            copied += len(batch)
+            batch = []
+    if batch:
+        dst_col.bulk_write(batch, ordered=False)
+        copied += len(batch)
+
+    _copy_indexes(src_col, dst_col)
+
+    src_count = src_col.count_documents({})
+    dst_count = dst_col.count_documents({})
+    print(f"syllabus_text: copied {copied} doc(s); cluster 1 = {src_count}, cluster {target_cluster} = {dst_count}")
+
+    dropped = False
+    missing_count = 0
+    if drop_old:
+        src_ids = {d["_id"] for d in src_col.find({}, {"_id": 1})}
+        dst_ids = {d["_id"] for d in dst_col.find({}, {"_id": 1})}
+        missing = src_ids - dst_ids
+        missing_count = len(missing)
+        if current_text_cluster != target_cluster:
+            log.warning("Refusing --drop-old-text: TEXT_CLUSTER is %s, expected %s",
+                        current_text_cluster, target_cluster)
+        elif dst_count < src_count or missing:
+            log.warning("Refusing --drop-old-text: cluster %s is missing %d document(s) (cluster 1=%d, cluster %s=%d)",
+                        target_cluster, missing_count, src_count, target_cluster, dst_count)
+        else:
+            src_col.drop()
+            dropped = True
+            print(f"Dropped cluster 1 syllabus_text ({len(src_ids)} id(s) verified on cluster {target_cluster})")
+
+    return {
+        "copied": copied,
+        "src_count": src_count,
+        "dst_count": dst_count,
+        "missing": missing_count,
+        "dropped": dropped,
+    }
+
 
 def detect_content_type(data, url):
     head = data[:512].lstrip().lower()
@@ -59,8 +212,9 @@ def detect_content_type(data, url):
 class Store:
     def __init__(self):
         self.pool = Pool.from_env()
-        # Search text and catalogs stay on the main cluster.
+        # Catalogs and uploads stay on the main cluster; syllabus_text follows TEXT_CLUSTER.
         self.db = self.pool.main.db
+        self.text_db = get_text_db(os.environ, main_db=self.db, pool=self.pool)
         dynamo = boto3.resource(
             "dynamodb",
             region_name=os.environ.get("AWS_REGION", "us-east-1"),
@@ -72,6 +226,14 @@ class Store:
         self.table = dynamo.Table(os.environ.get("TABLE_NAME", "SyllabusSearcher"))
         self._curated = None
         self._special_topics = None
+
+    @property
+    def text_db(self):
+        return self._text_db if getattr(self, "_text_db", None) is not None else self.db
+
+    @text_db.setter
+    def text_db(self, value):
+        self._text_db = value
 
     def is_curated(self, source_url):
         """True if an admin edited or deleted this file on the site; the scraper must not undo that."""
@@ -151,19 +313,19 @@ class Store:
         """Deletes one offering; its file, text and summary go too unless another course still lists it."""
         self.table.delete_item(Key={"PK": offering["PK"], "SK": offering["SK"]})
         file_id = offering["fileId"]
-        text = self.db["syllabus_text"].find_one({"_id": file_id}, {"codes": 1}) or {}
+        text = self.text_db["syllabus_text"].find_one({"_id": file_id}, {"codes": 1}) or {}
         others = [c for c in text.get("codes", []) if c != offering["code"]]
         if others:
-            self.db["syllabus_text"].update_one({"_id": file_id}, {"$set": {"codes": others}})
+            self.text_db["syllabus_text"].update_one({"_id": file_id}, {"$set": {"codes": others}})
             return
         self.pool.delete(file_id)
         if offering.get("pdfFileId"):
             self.pool.delete(offering["pdfFileId"])
-        self.db["syllabus_text"].delete_one({"_id": file_id})
+        self.text_db["syllabus_text"].delete_one({"_id": file_id})
         self.table.delete_item(Key={"PK": "SUMMARY", "SK": file_id})
 
     def save_text(self, file_id, doc):
-        self.db["syllabus_text"].replace_one({"_id": file_id}, doc, upsert=True)
+        self.text_db["syllabus_text"].replace_one({"_id": file_id}, doc, upsert=True)
 
     def has_summary(self, file_id):
         return "Item" in self.table.get_item(Key={"PK": "SUMMARY", "SK": file_id}, ProjectionExpression="SK")
@@ -317,7 +479,7 @@ class Store:
     def index_text(self, reindex=False):
         """Extracts text from every syllabus file that isn't searchable yet.
         Also picks up uploads approved since the last run. Returns how many were indexed."""
-        collection = self.db["syllabus_text"]
+        collection = self.text_db["syllabus_text"]
         collection.create_index([("codes", "text"), ("title", "text"), ("text", "text")],
                                 weights={"codes": 10, "title": 5, "text": 1}, name="search")
         done = set() if reindex else {doc["_id"] for doc in collection.find({}, {"_id": 1})}
@@ -357,7 +519,7 @@ class Store:
         ("Zhu, Ziwei"), so students can search by first name. Keeps the listed form in
         listedInstructors. Skips student uploads and anything an admin fixed by hand.
         Returns how many offerings changed."""
-        texts = self.db["syllabus_text"]
+        texts = self.text_db["syllabus_text"]
         count = 0
         for file_id, offerings in self.offerings_by_file().items():
             doc = texts.find_one({"_id": file_id}, {"text": 1})
@@ -396,7 +558,7 @@ class Store:
             return 0
         query = {"link": {"$type": "string"}, "storage": {"$exists": False},
                  "metadata.contentType": {"$regex": "^text/html"}}
-        texts = self.db["syllabus_text"]
+        texts = self.text_db["syllabus_text"]
         copied, by_file = 0, None
         for doc in list(links.find(query, {"filename": 1, "metadata": 1, "link": 1}).limit(limit)):
             url = doc["link"]

@@ -42,6 +42,9 @@ jobs:
           APPLY: ${{ inputs.apply && '--apply' || '' }}
           # Same names the deploy workflow gives each environment's stack and database.
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_URI_2: ${{ secrets.MONGODB_URI_2 }}
+          MONGODB_URI_3: ${{ secrets.MONGODB_URI_3 }}
+          TEXT_CLUSTER: ${{ vars.TEXT_CLUSTER || '1' }}
           MONGODB_DB: ${{ inputs.environment == 'production' && 'syllabus_searcher' || 'syllabus_searcher_staging' }}
           TABLE_NAME: ${{ inputs.environment == 'production' && 'syllabus-searcher-catalog' || 'syllabus-searcher-staging-catalog' }}
           AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
