@@ -919,3 +919,15 @@ def test_engines_take_the_next_courses_in_order_and_stop_on_their_own():
     assert counts["errors"] == 1 and counts["searched"] == 4
     assert store.db["search_usage"].find_one({"_id": "serper:total"})["queries"] == 2400
     assert store.db["search_usage"].find_one({"_id": "jina:total"})["queries"] == 2
+
+
+def test_one_time_engines_can_search_more_than_100_a_day():
+    now = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
+    store = FakeStore(search_usage=[{"_id": "serper:2026-12-09", "queries": 150}])
+    tracker = search.BudgetTracker(store.db, limit=300, today=now.date(), prefix="serper:", total_limit=2400,
+                                   max_daily=300)
+    assert tracker.remaining() == 150
+    google = search.BudgetTracker(store.db, limit=95, today=now.date())
+    assert google.limit == 95 and search.BudgetTracker(store.db, limit=500, today=now.date()).limit == 100
+    caps = {name: daily for name, _, _, daily, _, _ in search.MORE_ENGINES}
+    assert caps["Serper"] == 300 and caps["Jina"] == 150
