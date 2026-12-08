@@ -189,9 +189,17 @@ def classify_host(url):
 
 def is_listing_page(url):
     """True for the course catalog and class schedule pages, which name many courses."""
+    match = WAYBACK_RE.match((url or "").strip())
+    if match:
+        return is_listing_page(match.group("orig"))
     parts = urlsplit(url)
-    host = (parts.hostname or "").lower().rstrip(".")
-    return host in LISTING_HOSTS or bool(LISTING_PATH_RE.search(parts.path or ""))
+    host = (parts.hostname or "").lower().rstrip(".").removeprefix("www.")
+    path = parts.path or ""
+    if host in LISTING_HOSTS or LISTING_PATH_RE.search(path):
+        return True
+    if host == "cehd.gmu.edu" and re.search(r"^/courses/[A-Za-z]{2,5}-\d{3}(?:/|$)", path, re.I):
+        return True
+    return False
 
 
 # Look like course codes but aren't: sections, rooms, labs, standards, HTTP statuses.

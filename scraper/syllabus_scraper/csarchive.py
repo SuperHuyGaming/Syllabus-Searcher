@@ -79,9 +79,11 @@ def parse_codes(text, default_dept="CS"):
     """
     upper = clean(text).upper()
     codes, pending_depts, last_dept = [], [], default_dept
-    for match in re.finditer(r"(?P<dept>[A-Z]{2,5})|(?P<num>(?<!\d)\d{3}(?!\d))", upper):
+    for match in re.finditer(r"(?P<dept>[A-Z]{2,5})|(?P<num>(?<!\d)[1-9]\d{2}(?!\d))", upper):
         dept = match.group("dept")
         if dept:
+            if dept in {"AND", "OR"}:
+                continue
             pending_depts.append(dept)
             continue
         num = match.group("num")
@@ -103,7 +105,7 @@ def parse_sections(text):
     if "all" in cleaned.lower():
         return "All"
     # Strip cross-list course prefixes like '450-004/550-005' so 450/550 aren't read as sections.
-    stripped = re.sub(r"\b\d{3}-", "", cleaned)
+    stripped = re.sub(r"\b[1-9]\d{2}-", "", cleaned)
     tokens = []
     for tok in SECTION_TOKEN.findall(stripped):
         up = tok.upper()
@@ -158,11 +160,15 @@ def _file_instructors(names):
     names = re.sub(r"(?:CS|SWE|ISA|IT|INFS|COMP|CYSE)-$", "", names, flags=re.I).strip("_-. ")
     if not names:
         return ["Staff"]
-    if names.lower().startswith("all"):
+    if names == "All":
         return ["All instructors"]
     parts = [p for p in names.split("_") if p and not re.fullmatch(r"[A-Z]\.?", p)]
     if not parts:
         return ["Staff"]
+    if parts[-1].endswith("All") and len(parts[-1]) > 3:
+        parts[-1] = parts[-1][:-3]
+    if parts == ["All"]:
+        return ["All instructors"]
     single = re.match(r"^(.*[a-z])([A-Z]{1,2})$", parts[-1])
     if single:
         surname = " ".join(parts[:-1] + [single.group(1)])
