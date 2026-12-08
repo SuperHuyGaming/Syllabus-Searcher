@@ -654,4 +654,4 @@ def test_rejects_catalog_and_cehd_course_description_pages():
 def test_offsite_faculty_hosts_are_wanted_but_other_sites_are_not():
     assert discover.wanted("https://dkepplinger.org/pub/syllabus/stat463_f2023.pdf")
     assert not discover.wanted("https://example.org/stat463.pdf")
-    assert "https://mason.gmu.edu/~csutton/syl344.html" in open(discover.__file__, encoding="utf-8").read()
+    assert "https://coscc.science.gmu.edu/wp-content/uploads/2024/05/CHEM-322_Quantitative-Chemical-Analysis-Lecture.pdf" in open(discover.__file__, encoding="utf-8").read()
