@@ -46,7 +46,8 @@ export default function PopularSubjects({ school, departments, limit = 9 }) {
   );
 }
 
-function StartList({ id, title, items }) {
+// A titled grid of link rows (name, then a detail line), shared with the course page.
+export function StartList({ id, title, items }) {
   return (
     <Box component="section" aria-labelledby={id}>
       <Typography id={id} variant="h6" component="h2" sx={{ mb: { xs: 1, sm: 1.5 } }}>

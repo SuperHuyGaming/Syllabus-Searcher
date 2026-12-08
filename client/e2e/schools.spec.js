@@ -27,7 +27,7 @@ test('the home page search picks a school and lists that school', async ({ page 
   await catalog.getByRole('link', { name: /COMP 110/ }).click();
   await expect(page).toHaveURL(/\/courses\/unc:COMP110$/);
   await expect(page.getByRole('heading', { name: 'UNC COMP 110' })).toBeVisible();
-  await expect(page.getByText('No syllabi for COMP 110 yet.')).toBeVisible();
+  await expect(page.getByText('No syllabus yet.')).toBeVisible();
 
   await page.getByRole('link', { name: 'All COMP courses' }).click();
   await expect(page).toHaveURL(/\/\?school=unc&dept=COMP$/);
@@ -72,7 +72,7 @@ test("an upload from another school's course page is sent for that school", asyn
   let sent;
   await mockApi(page, { onUpload: (params) => (sent = params) });
   await page.goto('/courses/unc:COMP110');
-  await page.getByRole('main').getByRole('link', { name: 'Upload', exact: true }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Upload a syllabus' }).click();
 
   await expect(page).toHaveURL(/\/upload\?course=COMP\+110&school=unc$/);
   await expect(page.getByText(/This one is for University of North Carolina at Chapel Hill/)).toBeVisible();

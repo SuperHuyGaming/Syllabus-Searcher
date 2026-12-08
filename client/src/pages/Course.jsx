@@ -26,6 +26,7 @@ import SummarizeIcon from '@mui/icons-material/Summarize';
 import { api } from '../api';
 import OfferingRow from '../components/OfferingRow';
 import RequestSyllabus from '../components/RequestSyllabus';
+import { StartList } from '../components/PopularSubjects';
 import GradingMix from '../components/GradingMix';
 import SyllabusSummary from '../components/SyllabusSummary';
 import ShortText from '../components/ShortText';
@@ -37,7 +38,7 @@ import { useSchool } from '../components/School';
 import { catalogCourseUrl } from '../lib/links';
 import { countLabel } from '../lib/plural';
 import { courseJsonLd, courseMeta, usePageMeta } from '../lib/seo';
-import { eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
+import { RADIUS, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
 const ALL = 'all';
 
@@ -126,10 +127,9 @@ export default function Course() {
       )}
 
       {offerings.length === 0 ? (
-        <Stack spacing={{ xs: 1.5, sm: 2 }}>
-          <Alert severity="info">No syllabi for {course.display} yet.</Alert>
-          <RequestSyllabus key={course.code} code={course.code} display={course.display} />
-          <UploadPrompt code={code} first hasOnlineHint={Boolean(course.hasOnlineHint)} />
+        <Stack spacing={{ xs: 3, sm: 4 }}>
+          <NoSyllabusYet course={course} />
+          <NearbyCourses code={course.code} />
         </Stack>
       ) : (
         <CourseSyllabi
@@ -388,33 +388,85 @@ function CourseRollup({ display, record }) {
   );
 }
 
-function UploadPrompt({ code, first, hasOnlineHint }) {
+// A course with no syllabus: one block with both ways to fill the gap. Requests move the course to
+// the front of the daily web search (scraper/syllabus_scraper/search.py select_targets).
+function NoSyllabusYet({ course }) {
+  return (
+    <Box
+      component="section"
+      aria-labelledby="no-syllabus-heading"
+      sx={{
+        p: { xs: 2, sm: 3 },
+        border: 1,
+        borderColor: 'surface.cardBorder',
+        borderRadius: `${RADIUS.md}px`,
+        bgcolor: 'background.paper',
+      }}
+    >
+      <Typography id="no-syllabus-heading" variant="h6" component="h2" sx={{ mb: 0.5 }}>
+        No syllabus yet.
+      </Typography>
+      <Typography color="text.secondary" sx={{ mb: 2 }}>
+        Asking moves it to the front of our daily search. Took this course? Upload its syllabus so other students can see it.
+      </Typography>
+      {course.hasOnlineHint && (
+        <Typography variant="body2" sx={{ mb: 2, fontWeight: 500 }}>
+          A syllabus for this course was spotted online. Took it? Upload it.
+        </Typography>
+      )}
+      <RequestSyllabus key={course.code} code={course.code} display={course.display}>
+        <Button
+          component={RouterLink}
+          to={uploadPath(course.code)}
+          variant="outlined"
+          sx={{ minHeight: { xs: 44, sm: 40 } }}
+        >
+          Upload a syllabus
+        </Button>
+      </RequestSyllabus>
+    </Box>
+  );
+}
+
+// Courses in the same subject that do have syllabi, closest course numbers first, so a page with
+// nothing yet still leads somewhere. Shares the subject list's cache with the home page.
+function NearbyCourses({ code }) {
+  const dept = deptOf(code);
+  const { data } = useQuery({ queryKey: ['courses', dept], queryFn: () => api.courses(dept) });
+  const number = (c) => parseInt(String(c).replace(/^.*?(\d+).*$/, '$1'), 10) || 0;
+  const near = (data?.courses || [])
+    .filter((c) => c.hasSyllabi && c.code !== code)
+    .sort((a, b) => Math.abs(number(a.code) - number(code)) - Math.abs(number(b.code) - number(code)))
+    .slice(0, 3)
+    .sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }));
+  if (near.length === 0) return null;
+  return (
+    <StartList
+      id="nearby-courses-heading"
+      title={`Other ${withoutSchool(dept)} courses with syllabi`}
+      items={near.map((c) => ({ key: c.code, to: `/courses/${c.code}`, name: displayCourse(c.code), detail: c.title }))}
+    />
+  );
+}
+
+const uploadPath = (code) =>
+  `/upload?${new URLSearchParams({
+    course: displayCourse(code),
+    ...(schoolOf(code) !== DEFAULT_SCHOOL && { school: schoolOf(code) }),
+  })}`;
+
+function UploadPrompt({ code }) {
   return (
     <Alert
       severity="success"
       variant="outlined"
       action={
-        <Button
-          component={RouterLink}
-          to={`/upload?${new URLSearchParams({
-            course: displayCourse(code),
-            ...(schoolOf(code) !== DEFAULT_SCHOOL && { school: schoolOf(code) }),
-          })}`}
-          color="inherit"
-          sx={{ minHeight: { xs: 44, sm: 40 } }}
-        >
+        <Button component={RouterLink} to={uploadPath(code)} color="inherit" sx={{ minHeight: { xs: 44, sm: 40 } }}>
           Upload
         </Button>
       }
     >
-      {first
-        ? 'Took this course? Upload its syllabus so other students can see it.'
-        : 'Have a syllabus for this course that’s missing here? Share it.'}
-      {first && hasOnlineHint && (
-        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 500 }}>
-          A syllabus for this course was spotted online. Took it? Upload it.
-        </Typography>
-      )}
+      Have a syllabus for this course that’s missing here? Share it.
     </Alert>
   );
 }

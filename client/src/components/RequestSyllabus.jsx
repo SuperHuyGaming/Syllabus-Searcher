@@ -37,7 +37,8 @@ function remember(code) {
 
 // On a course with no syllabus: lets a student say they want one. The counts tell the admin which
 // courses to look for first, and tell students who took the course that others need it.
-export default function RequestSyllabus({ code, display }) {
+// `children` (the Upload button) sits beside the request button.
+export default function RequestSyllabus({ code, display, children }) {
   const client = useQueryClient();
   const [asked, setAsked] = useState(() => requestedBefore(code));
   const { data } = useQuery({ queryKey: ['requests', code], queryFn: () => api.requestCount(code) });
@@ -52,11 +53,20 @@ export default function RequestSyllabus({ code, display }) {
   const count = data?.count || 0;
 
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-      <Button variant="outlined" onClick={() => send.mutate()} disabled={asked || send.isPending}>
-        {asked ? 'Requested' : `Request the ${display} syllabus`}
-      </Button>
-      <Typography variant="body2" color="text.secondary">
+    <Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+        <Button
+          variant="contained"
+          disableElevation
+          onClick={() => send.mutate()}
+          disabled={asked || send.isPending}
+          sx={{ minHeight: { xs: 44, sm: 40 } }}
+        >
+          {asked ? 'Requested' : `Request the ${display} syllabus`}
+        </Button>
+        {children}
+      </Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
         {count > 0 ? `${countLabel(count, 'student has', 'students have')} asked for this syllabus.` : 'Be the first to ask for it.'}
       </Typography>
       <Box role="status" sx={SCREEN_READER_ONLY}>
