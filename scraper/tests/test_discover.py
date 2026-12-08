@@ -649,3 +649,9 @@ def test_rejects_catalog_and_cehd_course_description_pages():
         fetcher = FakeFetcher({url: SYLLABUS_HTML})
         assert discover.classify(fetcher, url, "20240101000000", lambda _: True) is None
         assert fetcher.calls == []
+
+
+def test_offsite_faculty_hosts_are_wanted_but_other_sites_are_not():
+    assert discover.wanted("https://dkepplinger.org/pub/syllabus/stat463_f2023.pdf")
+    assert not discover.wanted("https://example.org/stat463.pdf")
+    assert "https://mason.gmu.edu/~csutton/syl344.html" in open(discover.__file__, encoding="utf-8").read()

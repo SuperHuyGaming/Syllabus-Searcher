@@ -73,7 +73,69 @@ FACULTY_HOSTS = [
 ]
 # Live, dated syllabi on faculty sites that the archive doesn't hold yet (checked 2026-12-08). They are read
 # like any other candidate (each verdict is kept), without an archive copy to fall back to.
+# Personal sites of GMU faculty outside gmu.edu that post their GMU syllabi (checked by hand).
+OFFSITE_FACULTY_HOSTS = {"dkepplinger.org", "jauerbach.github.io"}
+
 SEEDS = [
+    # CHEM, BIOL, STAT and other science faculty syllabi on personal sites (found 2026-12-08, verified 200).
+    "https://coscc.science.gmu.edu/wp-content/uploads/2024/05/CHEM-322_Quantitative-Chemical-Analysis-Lecture.pdf",
+    "https://coscc.science.gmu.edu/wp-content/uploads/2024/12/BIOL-400_News-and-Views_Selected-Topics.pdf",
+    "https://coscc.science.gmu.edu/wp-content/uploads/2025/12/BIOL-215_Cell-Structure-and-Function-Laboratory-All.pdf",
+    "https://dkepplinger.org/pub/syllabus/stat463_f2023.pdf",
+    "https://dkepplinger.org/pub/syllabus/stat463_f2024.html",
+    "https://dkepplinger.org/pub/syllabus/stat507_s2025.html",
+    "https://dkepplinger.org/pub/syllabus/stat634_s2021.pdf",
+    "https://dkepplinger.org/pub/syllabus/stat634_s2022.pdf",
+    "https://dkepplinger.org/pub/syllabus/stat665_f2021.pdf",
+    "https://dkepplinger.org/pub/syllabus/stat665_f2023.pdf",
+    "https://dkepplinger.org/pub/syllabus/stat778_s2023.pdf",
+    "https://dkepplinger.org/pub/syllabus/stat778_s2024.pdf",
+    "https://dkepplinger.org/pub/syllabus/stat778_s2025.html",
+    "https://mason.gmu.edu/~alaemmer/bio102/syllabus-summer-2026.pdf",
+    "https://mason.gmu.edu/~bbishop1/Chem468%20combined%20syllabus-2015.pdf",
+    "https://mason.gmu.edu/~bbishop1/chem660syllabus.html",
+    "https://mason.gmu.edu/~csutton/syl346.html",
+    "https://mason.gmu.edu/~csutton/syl472.html",
+    "https://mason.gmu.edu/~csutton/syl544.html",
+    "https://mason.gmu.edu/~csutton/syl554.html",
+    "https://mason.gmu.edu/~csutton/syl652.html",
+    "https://mason.gmu.edu/~csutton/syl652002.html",
+    "https://mason.gmu.edu/~csutton/syl672.html",
+    "https://mason.gmu.edu/~csutton/sylnew652.html",
+    "https://mason.gmu.edu/~ggrant1/images/BIOL213.pdf",
+    "https://mason.gmu.edu/~ggrant1/images/BIOL484.pdf",
+    "https://mason.gmu.edu/~ggrant1/images/BIOL485.pdf",
+    "https://mason.gmu.edu/~ggrant1/images/BIOL498.pdf",
+    "https://mason.gmu.edu/~ggrant1/images/BIOL585.pdf",
+    "https://mason.gmu.edu/~ggrant1/images/BIOS740.pdf",
+    "https://mason.gmu.edu/~grobert1/2020syl641.htm",
+    "https://mason.gmu.edu/~grobert1/211syl_Fall2020.htm",
+    "https://mason.gmu.edu/~grobert1/212syl_Summer2019.htm",
+    "https://mason.gmu.edu/~grobert1/441syl2017.htm",
+    "https://mason.gmu.edu/~grobert1/441syl2019.htm",
+    "https://mason.gmu.edu/~grobert1/441syl2020.htm",
+    "https://mason.gmu.edu/~hjing2/Syllabus/Chem%20336%20Syllabus-18%20Spring.pdf",
+    "https://mason.gmu.edu/~jschreif/211/211syl/211syl.htm",
+    "https://mason.gmu.edu/~jschreif/212/syl/212syl.htm",
+    "https://mason.gmu.edu/~jschreif/422/syl/422.htm",
+    "https://mason.gmu.edu/~jschreif/728/728syl.htm",
+    "https://mason.gmu.edu/~kdavies/211SYL-07.html",
+    "https://mason.gmu.edu/~kdavies/446SYL-Fall-11.html",
+    "https://mason.gmu.edu/~kknierie/syllabus.html",
+    "https://mason.gmu.edu/~lliotta/Spring%202008%20Bios%20743%20Syllabus.htm",
+    "https://mason.gmu.edu/~lrockwoo/308%20Lecture%20Syllabus_Summer2014.doc",
+    "https://mason.gmu.edu/~lrockwoo/648%20Syllabus%20fall%202014.doc",
+    "https://mason.gmu.edu/~lrockwoo/New%20syllabus%20of%20543.doc",
+    "https://mason.gmu.edu/~mghani4/Syllabus.html",
+    "https://mason.gmu.edu/~mkocache/BIOL305%20Summer%20Syllabus.doc",
+    "https://mason.gmu.edu/~mkocache/SYLLABUS.fall.DOC",
+    "https://mason.gmu.edu/~mkocache/Syllabus.DOC",
+    "https://mason.gmu.edu/~rhoneych/313syllb.pdf",
+    "https://mason.gmu.edu/~rhoneych/617syllb.pdf",
+    "https://mason.gmu.edu/~sslayden/Chem350/info/350syll.htm",
+    "https://mason.gmu.edu/~sslayden/lec/313/313-syll.htm",
+    "https://mason.gmu.edu/~vthomps2/syllabus.html",
+    "https://www3.gmu.edu/schools/vse/seor/syllabi/14B/OR719.pdf",
     "https://people.cs.gmu.edu/~xiao/Teaching/CS480_Spring2026/syllabus.html",
     "https://people.cs.gmu.edu/~kandrea/courses/F24/CS367_Syllabus_F24.html",
     # Health Administration's Spring 2026 syllabi on webdocs (found 2026-12-08, not archived yet).
@@ -305,7 +367,7 @@ def wanted(original):
         return False
     parts = urlsplit(original)
     host = (parts.hostname or "").lower().removeprefix("www.")
-    if not (host == "gmu.edu" or host.endswith(".gmu.edu")) or host in SKIP_HOSTS:
+    if not (host == "gmu.edu" or host.endswith(".gmu.edu") or host in OFFSITE_FACULTY_HOSTS) or host in SKIP_HOSTS:
         return False
     last = unquote(parts.path).rsplit("/", 1)[-1]
     return not last or bool(DOCUMENT.search(last))
