@@ -147,12 +147,65 @@ def _short_term(tag):
     return parse_term(text) if text and len(text) <= 30 else None
 
 
-def _surrounding_text(tag):
+def _surrounding_text(tag, base=""):
     parent = tag.find_parent(["td", "li", "p"])
     if not parent:
         return ""
+    if base:
+        syllabus_links = sum(
+            1
+            for a in parent.find_all("a", href=True)
+            if is_syllabus_link(urljoin(base, a["href"].strip()).split("#", 1)[0])
+        )
+        if syllabus_links > 1:
+            return ""
     text = clean(parent.get_text(" "))
     return text if len(text) <= 180 else ""
+
+
+def _subjects(codes):
+    return {re.match(r"([A-Z]+)", c).group(1) for c in codes if re.match(r"([A-Z]+)", c)}
+
+
+def _trailing_surname(href):
+    stem = unquote(urlsplit(href).path).rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    match = re.search(r"_([A-Za-zÀ-ÿ'’]{2,})$", stem)
+    if not match:
+        return None
+    word = match.group(1)
+    if word.lower() in NOISE_WORDS or TERM_TOKEN.fullmatch(word) or FILE_SECTION.fullmatch(word):
+        return None
+    return word
+
+
+def _resolve_instructors(rows):
+    """Resolves single-word file-name instructors (and Staff with _Surname) against full 'Last, First' names on the page."""
+    full_names = []
+    for r in rows:
+        for name in r.instructors:
+            if "," in name and name not in full_names:
+                full_names.append(name)
+
+    def match_full(word):
+        low = word.lower()
+        matches = []
+        for full in full_names:
+            last, first = [p.strip() for p in full.split(",", 1)]
+            first_tok = first.split()[0] if first else ""
+            if low in (last.lower(), first.lower(), first_tok.lower()):
+                matches.append(full)
+        return matches[0] if len(matches) == 1 else word
+
+    for r in rows:
+        if r.instructors == ["Staff"]:
+            surname = _trailing_surname(r.href)
+            if surname:
+                r.instructors[:] = [match_full(surname)]
+            continue
+        r.instructors[:] = [
+            match_full(name) if name != "Staff" and "," not in name and len(name.split()) == 1 else name
+            for name in r.instructors
+        ]
 
 
 def parse_page(html, base):
@@ -161,12 +214,17 @@ def parse_page(html, base):
     main = soup.find("main") or soup
     rows = []
     heading_term = None
+    active_accordion = None
 
     for tag in main.find_all(["section", "h2", "h3", "h4", "strong", "b", "a"]):
+        if active_accordion is not None and tag is not active_accordion and active_accordion not in tag.parents:
+            heading_term = None
+            active_accordion = None
         if tag.name == "section":
             if "accordion" in (tag.get("class") or []):
                 label = tag.select_one("header.accordion__label")
                 heading_term = _short_term(label) if label else None
+                active_accordion = tag
             continue
         if tag.name != "a":
             if tag.find_parent("section", class_="accordion") is None:
@@ -183,19 +241,28 @@ def parse_page(html, base):
             continue
 
         link_text = clean(tag.get_text(" "))
-        parent_text = _surrounding_text(tag)
-        parsed = _parse_course_text(link_text) or _parse_course_text(parent_text)
-        if parsed:
-            codes, section, title = parsed
-        else:
-            codes = _codes_from_filename(href)
-            if not codes:
-                continue
+        parent_text = _surrounding_text(tag, base)
+        link_parsed = _parse_course_text(link_text)
+        file_codes = _codes_from_filename(href)
+        if link_parsed:
+            codes, section, title = link_parsed
+            if file_codes and _subjects(codes) != _subjects(file_codes):
+                codes = file_codes
+        elif file_codes:
+            codes = file_codes
             section, title = "", ""
+            parent_parsed = _parse_course_text(parent_text)
+            if parent_parsed and parent_parsed[0] == file_codes:
+                section, title = parent_parsed[1], parent_parsed[2]
+        else:
+            parent_parsed = _parse_course_text(parent_text)
+            if not parent_parsed:
+                continue
+            codes, section, title = parent_parsed
 
         if not section:
             section = _sections_from_filename(href) or "N/A"
-        term = heading_term or parse_term(link_text) or parse_term(parent_text) or cos.url_term(href)
+        term = cos.url_term(href) or parse_term(link_text) or parse_term(parent_text) or heading_term
         if not term:
             continue
 
@@ -210,6 +277,7 @@ def parse_page(html, base):
                 source=SOURCE_NAME,
             )
         )
+    _resolve_instructors(rows)
     return rows
 
 
@@ -259,9 +327,14 @@ def _fetch_page_rows(fetcher, url, cache=None, now=None):
     if res is not None:
         html = res.content.decode("utf-8", errors="replace")
         page_rows = parse_page(html, url)
-        if cache is not None:
-            cache.save_listing_page(url, _to_doc(page_rows, now))
-        return page_rows, False
+        if page_rows:
+            if cache is not None:
+                cache.save_listing_page(url, _to_doc(page_rows, now))
+            return page_rows, False
+        if doc:
+            log.warning("HAPI: parsed 0 rows from %s; using cached rows from %s", url, fetched)
+            return _from_doc(doc), True
+        return [], False
 
     if doc:
         log.warning("HAPI: couldn't read %s; using cached rows from %s", url, fetched)

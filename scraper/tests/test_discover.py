@@ -636,3 +636,16 @@ def test_new_discover_hosts_and_wanted():
     assert discover.wanted("https://c4i.gmu.edu/~pcosta/syllabi/CYSE700_S25_Syllabus.pdf")
     assert discover.wanted("https://seor.vse.gmu.edu/~klaskey/SYST664/Syllabus.html")
     assert discover.wanted("http://physics.gmu.edu/~dmaria/phys260spring2011/syllabusphys260.html")
+
+
+def test_rejects_catalog_and_cehd_course_description_pages():
+    from syllabus_scraper import search
+
+    cehd_course = "https://cehd.gmu.edu/courses/HIST-100"
+    catalog_course = "https://catalog.gmu.edu/courses/cs/"
+    for url in (cehd_course, catalog_course, f"https://web.archive.org/web/20240101000000id_/{cehd_course}"):
+        assert not discover.wanted(url)
+        assert search.is_listing_page(url)
+        fetcher = FakeFetcher({url: SYLLABUS_HTML})
+        assert discover.classify(fetcher, url, "20240101000000", lambda _: True) is None
+        assert fetcher.calls == []
