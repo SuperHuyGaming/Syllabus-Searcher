@@ -430,13 +430,18 @@ def _demand(db, school, now):
     return demand
 
 
-_TTL_INDEXES_ENSURED = set()
-
-
 def _ensure_ttl_index(db, collection_name, field, days):
     """Creates a TTL index on `collection_name`.`field` once per db instance, guarded."""
-    key = (id(db), collection_name, field)
-    if key in _TTL_INDEXES_ENSURED:
+    # Keyed by the db object itself (not id(), which Python reuses after garbage collection).
+    key = (collection_name, field)
+    done = getattr(db, "_ttl_indexes_ensured", None)
+    if done is None:
+        done = set()
+        try:
+            setattr(db, "_ttl_indexes_ensured", done)
+        except (AttributeError, TypeError):
+            pass
+    if key in done:
         return
     col = db[collection_name]
     if hasattr(col, "create_index"):
@@ -444,7 +449,7 @@ def _ensure_ttl_index(db, collection_name, field, days):
             col.create_index(field, expireAfterSeconds=days * 86400)
         except Exception as err:  # noqa: BLE001
             log.warning("Could not create TTL index on %s.%s: %s", collection_name, field, err)
-    _TTL_INDEXES_ENSURED.add(key)
+    done.add(key)
 
 
 def _should_skip_course(display, title=""):
