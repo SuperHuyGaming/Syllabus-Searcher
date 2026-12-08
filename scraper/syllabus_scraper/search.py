@@ -66,8 +66,34 @@ JINA_URL = "https://s.jina.ai/"  # 10M tokens once, about 10,000 tokens a search
 DEFAULT_DAILY_BUDGET = 95
 MAX_DAILY_BUDGET = 100
 SEARCH_COOLDOWN_DAYS = 90
+SEARCH_LOG_TTL_DAYS = 120
+SEARCH_REJECT_TTL_DAYS = 180
 MIN_DOWNLOAD_DELAY = 1.0
 SOURCE_NAME = "gmu-search"
+
+# Courses that almost never have a public syllabus (skipped in select_targets unless requested).
+# Special topics courses are intentionally NOT skipped.
+SKIP_TITLE_KEYWORDS = (
+    "thesis",
+    "dissertation",
+    "independent study",
+    "directed study",
+    "directed reading",
+    "internship",
+    "practicum",
+    "continuous registration",
+)
+SKIP_TITLE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(kw) for kw in SKIP_TITLE_KEYWORDS) + r")s?\b",
+    re.I,
+)
+# "Research" only when the title is mainly research (not "Operations Research" or "Research Methods").
+SKIP_RESEARCH_TITLE_RE = re.compile(
+    r"^(?:research(?:\s+(?:in|on)\b.*)?|"
+    r"(?:doctoral|graduate|undergraduate|directed|independent|individual|supervised|honors|senior|master'?s)\s+research)$",
+    re.I,
+)
+SKIP_GRAD_NUMBER_SUFFIXES = ("798", "799", "998", "999")
 
 DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DOC_CONTENT_TYPE = doc.DOC_CONTENT_TYPE
@@ -404,9 +430,40 @@ def _demand(db, school, now):
     return demand
 
 
+_TTL_INDEXES_ENSURED = set()
+
+
+def _ensure_ttl_index(db, collection_name, field, days):
+    """Creates a TTL index on `collection_name`.`field` once per db instance, guarded."""
+    key = (id(db), collection_name, field)
+    if key in _TTL_INDEXES_ENSURED:
+        return
+    col = db[collection_name]
+    if hasattr(col, "create_index"):
+        try:
+            col.create_index(field, expireAfterSeconds=days * 86400)
+        except Exception as err:  # noqa: BLE001
+            log.warning("Could not create TTL index on %s.%s: %s", collection_name, field, err)
+    _TTL_INDEXES_ENSURED.add(key)
+
+
+def _should_skip_course(display, title=""):
+    """True for courses that almost never have a public syllabus (by catalog title or grad number)."""
+    title = (title or "").strip()
+    if title and (SKIP_TITLE_RE.search(title) or SKIP_RESEARCH_TITLE_RE.match(title)):
+        return True
+    match = re.search(r"\d+", display or "")
+    if match:
+        num_str = match.group()
+        if int(num_str) >= 500 and num_str.endswith(SKIP_GRAD_NUMBER_SUFFIXES):
+            return True
+    return False
+
+
 def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COOLDOWN_DAYS, text_db=None):
     """Returns uncovered course display codes in the order worth searching, skipping courses
-    searched within `cooldown_days`. The daily search budget is small (about 30 queries), so:
+    searched within `cooldown_days` and low-yield courses (thesis/internship/etc., unless requested).
+    The daily search budget is small (about 30 queries), so:
 
     1. courses students asked for (most requests first),
     2. then courses students opened (most page views first),
@@ -422,7 +479,14 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
     cov = coverage.get_or_compute_coverage(db, school=school, now=now, text_db=text_db)
     demand = _demand(db, school, now)
 
+    titles = {}
+    for doc in db["courses"].find({}, {"_id": 1, "title": 1}):
+        cid = doc.get("_id")
+        if cid and doc.get("title"):
+            titles[coverage.canonical_code(cid, school=school)] = doc["title"]
+
     candidates = []
+    skipped_low_yield = 0
     state_col = db["search_state"]
     for dept in cov.get("departments") or []:
         size = dept.get("courses", 0)
@@ -436,11 +500,17 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
                 if _as_utc(state["lastSearched"]) > cutoff:
                     continue
             requests_, views = demand.get(display, (0, 0))
+            title = titles.get(coverage.canonical_code(display, school=school), "")
+            if requests_ == 0 and _should_skip_course(display, title):
+                skipped_low_yield += 1
+                continue
             level = _course_level(display)
             turn[level] = turn.get(level, 0) + 1
             candidates.append(
                 (-requests_, -views, level, turn[level], -size, coverage.natural_sort_key(display), display)
             )
+    if skipped_low_yield:
+        log.info("search: skipped %d low-yield courses (thesis/internship/research/etc.)", skipped_low_yield)
     candidates.sort()
     seen, targets = set(), []
     for *_, display in candidates:
@@ -721,6 +791,54 @@ def _download(session, url, delay, sleep):
     return res.content, (res.headers or {}).get("Content-Type")
 
 
+def _reject_id(url, course):
+    return f"{course}|{url}"
+
+
+def _is_rejected(db, url, course):
+    return db["search_rejects"].find_one({"_id": _reject_id(url, course)}) is not None
+
+
+def _record_reject(db, url, course, now):
+    _ensure_ttl_index(db, "search_rejects", "at", SEARCH_REJECT_TTL_DAYS)
+    rid = _reject_id(url, course)
+    db["search_rejects"].replace_one(
+        {"_id": rid},
+        {"_id": rid, "url": url, "course": course, "at": now},
+        upsert=True,
+    )
+
+
+def _log_search_query(db, *, engine, school, course, query, results, saved, hints, at):
+    _ensure_ttl_index(db, "search_log", "at", SEARCH_LOG_TTL_DAYS)
+    db["search_log"].insert_one({
+        "engine": engine,
+        "school": school,
+        "course": course,
+        "query": query,
+        "results": results,
+        "saved": saved,
+        "hints": hints,
+        "at": at,
+    })
+
+
+def hit_rates(db, days=7, now=None):
+    """Returns per-engine {queries, saved, rate} from `search_log` over the last `days` days."""
+    now = now if now is not None else datetime.now(timezone.utc)
+    since = now - timedelta(days=days)
+    stats = {}
+    for doc in db["search_log"].find({"at": {"$gte": since}}):
+        eng = doc.get("engine") or "unknown"
+        entry = stats.setdefault(eng, {"queries": 0, "saved": 0, "rate": 0.0})
+        entry["queries"] += 1
+        entry["saved"] += int(doc.get("saved") or 0)
+    for entry in stats.values():
+        q = entry["queries"]
+        entry["rate"] = entry["saved"] / q if q else 0.0
+    return stats
+
+
 def _has_text_hash(db, text_hash):
     return db["syllabus_text"].find_one({"textHash": text_hash}, {"_id": 1}) is not None
 
@@ -773,6 +891,9 @@ def _process_result(
         return "skipped"
 
     canonical_url = unquote(target_url)
+    if _is_rejected(store.db, canonical_url, display_code):
+        return "skipped"
+
     if canonical_url in seen_urls:
         return "skipped"
     seen_urls.add(canonical_url)
@@ -782,10 +903,12 @@ def _process_result(
 
     data, hdr_ct = _download(session, target_url, delay=delay, sleep=sleep)
     if not data:
+        _record_reject(store.db, canonical_url, display_code, now)
         return "skipped"
 
     verified = verify_syllabus(data, target_url, compact_code, header_content_type=hdr_ct)
     if not verified:
+        _record_reject(store.db, canonical_url, display_code, now)
         return "skipped"
 
     content_type, text, text_hash = verified
@@ -955,6 +1078,13 @@ def run_search(
             break
         _search_courses(store, session, engine, counts, school=school, limit=limit, delay=delay,
                         sleep=sleep, now=now, seen_urls=seen_urls, seen_hashes=seen_hashes)
+    rates = hit_rates(store.db, now=now)
+    if rates:
+        summary = ", ".join(
+            f"{eng}: {info['saved']}/{info['queries']} ({info['rate']:.1%})"
+            for eng, info in sorted(rates.items())
+        )
+        log.info("search: 7d hit rates: %s", summary)
     return counts
 
 
@@ -997,12 +1127,18 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
                 counts["errors"] += 1
                 failures_in_a_row += 1
                 log.warning("%s search returned %s for %r", provider, err, query)
+                _log_search_query(
+                    store.db, engine=provider, school=school, course=display,
+                    query=query, results=0, saved=0, hints=0, at=now,
+                )
                 if err.fatal or failures_in_a_row >= MAX_FAILURES_IN_A_ROW:
                     stop = True
                     break
                 continue
             failures_in_a_row = 0
             answered += 1
+            query_saved = 0
+            query_hints = 0
             for item in items:
                 if limit and counts["saved"] >= limit:
                     break
@@ -1027,10 +1163,16 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
                     counts[outcome] += 1
                     counts["saved"] += 1
                     saved_for_course += 1
+                    query_saved += 1
                 elif outcome == "hint":
                     counts["hints"] += 1
+                    query_hints += 1
                 else:
                     counts["skipped"] += 1
+            _log_search_query(
+                store.db, engine=provider, school=school, course=display,
+                query=query, results=len(items), saved=query_saved, hints=query_hints, at=now,
+            )
             if counts["full"] or (limit and counts["saved"] >= limit):
                 break
 

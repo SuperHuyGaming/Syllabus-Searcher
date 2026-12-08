@@ -36,6 +36,13 @@ VALID_PDF = b"%PDF-1.4 CS 310 Spring 2025 Grading: Exams 100% Office Hours: Mon 
 class FakeMongoCollection:
     def __init__(self, docs=None):
         self.docs = list(docs or [])
+        self.indexes = []
+
+    def create_index(self, keys, **kwargs):
+        self.indexes.append((keys, kwargs))
+
+    def insert_one(self, doc):
+        self.docs.append(dict(doc))
 
     def _match(self, doc, filt):
         if not filt:
@@ -81,14 +88,16 @@ class FakeMongoCollection:
 
 class FakeStore:
     def __init__(
-        self, coverage_doc=None, search_usage=None, search_state=None, syllabus_text=None, full=False, requests=None, daily=None
+        self, coverage_doc=None, search_usage=None, search_state=None, syllabus_text=None, full=False, requests=None, daily=None, courses=None
     ):
         self.db = {
             "coverage": FakeMongoCollection([coverage_doc] if coverage_doc else []),
-            "courses": FakeMongoCollection([]),
+            "courses": FakeMongoCollection(courses or []),
             "syllabus_text": FakeMongoCollection(syllabus_text or []),
             "search_usage": FakeMongoCollection(search_usage or []),
             "search_state": FakeMongoCollection(search_state or []),
+            "search_log": FakeMongoCollection([]),
+            "search_rejects": FakeMongoCollection([]),
             "syllabus_hints": FakeMongoCollection([]),
             "syllabus_requests": FakeMongoCollection(requests or []),
             "analytics_daily": FakeMongoCollection(daily or []),
@@ -931,3 +940,160 @@ def test_one_time_engines_can_search_more_than_100_a_day():
     assert google.limit == 95 and search.BudgetTracker(store.db, limit=500, today=now.date()).limit == 100
     caps = {name: daily for name, _, _, daily, _, _ in search.MORE_ENGINES}
     assert caps["Serper"] == 300 and caps["Jina"] == 150
+
+
+def test_search_log_records_per_query_counts_ttl_and_hit_rates(monkeypatch, caplog):
+    monkeypatch.setattr(search, "extract_text", lambda data, ct: data.decode("latin-1"))
+    now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+    cov = {
+        "_id": "gmu", "school": "gmu",
+        "departments": [{"dept": "CS", "courses": 2, "missingCourses": ["CS 310", "CS 321"]}],
+    }
+    store = FakeStore(coverage_doc=cov)
+    # Seed an older log entry (10 days ago) that should be excluded from 7-day hit_rates
+    store.db["search_log"].insert_one({
+        "engine": "Google", "school": "gmu", "course": "CS 101",
+        "query": "old", "results": 5, "saved": 5, "hints": 0,
+        "at": now - timedelta(days=10),
+    })
+
+    gmu_url = "https://cs.gmu.edu/cs310.html"
+    studocu_url = "https://www.studocu.com/en-us/document/gmu/cs310/1"
+    session = FakeSession(
+        search_responses={
+            '"CS 310" syllabus "George Mason"': [
+                {"link": gmu_url, "title": "CS 310", "snippet": "Syllabus"},
+                {"link": studocu_url, "title": "CS 310", "snippet": "Hint"},
+            ],
+            '"CS 321" syllabus "George Mason"': [],
+            "CS321 syllabus gmu": [],
+        },
+        downloads={gmu_url: (VALID_HTML, "text/html")},
+    )
+
+    with caplog.at_level("INFO", logger="scraper"):
+        search.run_search(store, budget=10, api_key="k", cx="c", session=session, sleep=lambda _: None, now=now)
+
+    # 3 queries sent -> 3 new log docs (+1 seeded = 4 total)
+    recent_logs = [d for d in store.db["search_log"].docs if d["at"] == now]
+    assert len(recent_logs) == 3
+    assert recent_logs[0] == {
+        "engine": "Google", "school": "gmu", "course": "CS 310",
+        "query": '"CS 310" syllabus "George Mason"',
+        "results": 2, "saved": 1, "hints": 1, "at": now,
+    }
+    assert recent_logs[1]["course"] == "CS 321" and recent_logs[1]["results"] == 0 and recent_logs[1]["saved"] == 0
+    assert recent_logs[2]["course"] == "CS 321" and recent_logs[2]["query"] == "CS321 syllabus gmu"
+
+    # TTL index created once on search_log.at for 120 days
+    assert store.db["search_log"].indexes == [("at", {"expireAfterSeconds": 120 * 86400})]
+
+    # hit_rates(days=7) excludes the 10-day-old entry
+    rates = search.hit_rates(store.db, days=7, now=now)
+    assert rates == {"Google": {"queries": 3, "saved": 1, "rate": pytest.approx(1 / 3)}}
+    assert "7d hit rates: Google: 1/3 (33.3%)" in caplog.text
+
+
+def test_select_targets_skips_low_yield_courses_unless_requested(caplog):
+    now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+    missing = [
+        "CS 310",   # keep: normal course
+        "CS 399",   # keep: undergrad number ending 99, not grad 799/999
+        "CS 490",   # keep: "Special Topics in Computer Science"
+        "CS 491",   # keep: "Operations Research"
+        "CS 492",   # keep: "Research Methods"
+        "CS 493",   # keep: "Organic Synthesis" (must not match "thesis")
+        "CS 495",   # skip: "Independent Study"
+        "CS 496",   # skip: "Directed Readings"
+        "CS 497",   # skip: "Internship in Computing"
+        "CS 590",   # skip: "Practicum"
+        "CS 690",   # skip: "Research in Artificial Intelligence"
+        "CS 691",   # skip: "Directed Research"
+        "CS 790",   # skip: "Continuous Registration"
+        "CS 798",   # skip: grad number 798
+        "CS 799",   # skip: "Master's Thesis" + grad number 799
+        "CS 998",   # skip: "Doctoral Dissertation" + grad number 998
+        "CS 999",   # KEEP: requested in syllabus_requests!
+    ]
+    courses = [
+        {"_id": "CS310", "title": "Data Structures"},
+        {"_id": "CS399", "title": "Topics in Computing"},
+        {"_id": "CS490", "title": "Special Topics in Computer Science"},
+        {"_id": "CS491", "title": "Operations Research"},
+        {"_id": "CS492", "title": "Research Methods"},
+        {"_id": "CS493", "title": "Organic Synthesis"},
+        {"_id": "CS495", "title": "Independent Study"},
+        {"_id": "CS496", "title": "Directed Readings"},
+        {"_id": "CS497", "title": "Internship in Computing"},
+        {"_id": "CS590", "title": "Practicum"},
+        {"_id": "CS690", "title": "Research in Artificial Intelligence"},
+        {"_id": "CS691", "title": "Directed Research"},
+        {"_id": "CS790", "title": "Continuous Registration"},
+        {"_id": "CS798", "title": "Research Project"},
+        {"_id": "CS799", "title": "Master's Thesis"},
+        {"_id": "CS998", "title": "Doctoral Dissertation"},
+        {"_id": "CS999", "title": "Doctoral Dissertation"},
+    ]
+    cov = {"_id": "gmu", "school": "gmu", "departments": [{"dept": "CS", "courses": len(missing), "missingCourses": missing}]}
+    store = FakeStore(coverage_doc=cov, courses=courses, requests=[{"_id": "CS999", "school": "gmu", "count": 1}])
+
+    with caplog.at_level("INFO", logger="scraper"):
+        targets = search.select_targets(store.db, school="gmu", now=now)
+
+    assert targets == ["CS 999", "CS 310", "CS 399", "CS 490", "CS 491", "CS 492", "CS 493"]
+    assert "skipped 10 low-yield courses" in caplog.text
+
+
+def test_search_rejects_skips_same_course_on_later_run_but_allows_other_course(monkeypatch):
+    monkeypatch.setattr(search, "extract_text", lambda data, ct: data.decode("latin-1"))
+    now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+    bad_url = "https://cs.gmu.edu/wrong-course.html"
+    # Page is a valid syllabus for CS 321, so it's rejected for CS 310!
+    cs321_html = (
+        b"<!doctype html><html><body>"
+        b"<h1>CS 321 Software Engineering - Fall 2025</h1>"
+        b"<p>Grading: 100% exams. Office hours: Mon 2pm. Attendance required.</p>"
+        b"</body></html>"
+    )
+    cov_310 = {"_id": "gmu", "school": "gmu", "departments": [{"dept": "CS", "courses": 1, "missingCourses": ["CS 310"]}]}
+    store = FakeStore(coverage_doc=cov_310)
+    session1 = FakeSession(
+        search_responses={
+            '"CS 310" syllabus "George Mason"': [{"link": bad_url, "title": "Syllabus", "snippet": ""}],
+            "CS310 syllabus gmu": [],
+        },
+        downloads={bad_url: (cs321_html, "text/html")},
+    )
+    counts1 = search.run_search(store, budget=10, api_key="k", cx="c", session=session1, sleep=lambda _: None, now=now)
+    assert counts1["saved"] == 0
+    assert len(session1.download_calls) == 1
+    assert len(store.db["search_rejects"].docs) == 1
+    assert store.db["search_rejects"].docs[0]["url"] == bad_url
+    assert store.db["search_rejects"].docs[0]["course"] == "CS 310"
+    assert store.db["search_rejects"].indexes == [("at", {"expireAfterSeconds": 180 * 86400})]
+
+    # Second run for CS 310 (after cooldown): same URL is skipped WITHOUT downloading
+    store.db["search_state"].docs.clear()
+    session2 = FakeSession(
+        search_responses={
+            '"CS 310" syllabus "George Mason"': [{"link": bad_url, "title": "Syllabus", "snippet": ""}],
+            "CS310 syllabus gmu": [],
+        },
+        downloads={bad_url: (cs321_html, "text/html")},
+    )
+    counts2 = search.run_search(store, budget=10, api_key="k", cx="c", session=session2, sleep=lambda _: None, now=now)
+    assert counts2["saved"] == 0
+    assert session2.download_calls == []
+
+    # Run for CS 321: same URL IS downloaded and saved because it was only rejected for CS 310!
+    store.db["coverage"].replace_one(
+        {"_id": "gmu"},
+        {"_id": "gmu", "school": "gmu", "departments": [{"dept": "CS", "courses": 1, "missingCourses": ["CS 321"]}]},
+    )
+    session3 = FakeSession(
+        search_responses={'"CS 321" syllabus "George Mason"': [{"link": bad_url, "title": "CS 321", "snippet": ""}]},
+        downloads={bad_url: (cs321_html, "text/html")},
+    )
+    counts3 = search.run_search(store, budget=10, api_key="k", cx="c", session=session3, sleep=lambda _: None, now=now)
+    assert counts3["saved"] == 1
+    assert session3.download_calls == [bad_url]
