@@ -849,3 +849,73 @@ def test_gemini_keeps_its_own_small_daily_budget():
     counts = search.run_search(store, budget=95, gemini_key="g-key", tavily_key="", session=session,
                                sleep=lambda _: None, now=now)
     assert counts["queries"] == 0 and session.gemini_posts == []
+
+
+class EngineSession(FakeSession):
+    """Answers SerpApi, Exa, Serper and Jina, each with one result for the query it was sent."""
+
+    def __init__(self, status=None, **kw):
+        super().__init__(**kw)
+        self.status = status or {}  # engine url -> status code
+        self.calls = []
+
+    def _answer(self, url, query, headers):
+        self.calls.append((url, query, headers))
+        if self.status.get(url, 200) != 200:
+            return FakeResponse(self.status[url], json_data={"error": "Your account has run out of searches."})
+        hit = {"u": f"https://x.gmu.edu/{abs(hash((url, query))) % 1000}.html", "t": query}
+        return FakeResponse(200, json_data={
+            search.SERPAPI_URL: {"organic_results": [{"link": hit["u"], "title": hit["t"], "snippet": "s"}]},
+            search.EXA_URL: {"results": [{"url": hit["u"], "title": hit["t"]}]},
+            search.SERPER_URL: {"organic": [{"link": hit["u"], "title": hit["t"], "snippet": "s"}]},
+            search.JINA_URL: {"data": [{"url": hit["u"], "title": hit["t"], "description": "d"}]},
+        }[url])
+
+    def get(self, url, params=None, timeout=30, headers=None):
+        if url in (search.SERPAPI_URL, search.JINA_URL):
+            return self._answer(url, params["q"], headers or {"api_key": params.get("api_key")})
+        return super().get(url, params=params, timeout=timeout)
+
+    def post(self, url, json=None, headers=None, timeout=30):
+        return self._answer(url, json.get("q") or json.get("query"), headers)
+
+
+@pytest.mark.parametrize("fn, url, auth", [
+    (search.serpapi_search, search.SERPAPI_URL, ("api_key", "k")),
+    (search.exa_search, search.EXA_URL, ("x-api-key", "k")),
+    (search.serper_search, search.SERPER_URL, ("X-API-KEY", "k")),
+    (search.jina_search, search.JINA_URL, ("Authorization", "Bearer k")),
+])
+def test_each_engine_returns_google_style_items(fn, url, auth):
+    session = EngineSession()
+    items = fn(session, "q", api_key="k")
+    assert len(items) == 1 and items[0]["link"].startswith("https://x.gmu.edu/") and items[0]["title"] == "q"
+    called, _, headers = session.calls[0]
+    assert called == url and headers[auth[0]] == auth[1]
+
+
+def test_engines_take_the_next_courses_in_order_and_stop_on_their_own():
+    now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+    cov = {
+        "_id": "gmu", "school": "gmu",
+        "totals": {"courses": 4, "withSyllabi": 0, "withoutSyllabi": 4},
+        "departments": [{"dept": "CS", "courses": 4, "withSyllabi": 0, "withoutSyllabi": 4,
+                         "missingCourses": ["CS 101", "CS 102", "CS 103", "CS 104"]}],
+    }
+    # SerpApi has 1 search left this month; Exa is out of credit; Serper's one-time grant has 1 left.
+    store = FakeStore(coverage_doc=cov, search_usage=[{"_id": "serpapi:2026-12", "queries": 239},
+                                                      {"_id": "serper:total", "queries": 2399}])
+    session = EngineSession(status={search.EXA_URL: 402})
+    keys = {"SerpApi": "s", "Exa": "e", "Serper": "r", "Jina": "j"}
+    counts = search.run_search(store, budget=95, tavily_key="", gemini_key="", engine_keys=keys,
+                               session=session, sleep=lambda _: None, now=now)
+    order = [(url, q.split('"')[1]) for url, q, _ in session.calls]
+    assert order == [
+        (search.SERPAPI_URL, "CS 101"),
+        (search.EXA_URL, "CS 102"),  # refused: Exa stops, the course isn't marked searched
+        (search.SERPER_URL, "CS 102"),
+        (search.JINA_URL, "CS 103"), (search.JINA_URL, "CS 104"),
+    ]
+    assert counts["errors"] == 1 and counts["searched"] == 4
+    assert store.db["search_usage"].find_one({"_id": "serper:total"})["queries"] == 2400
+    assert store.db["search_usage"].find_one({"_id": "jina:total"})["queries"] == 2

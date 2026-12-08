@@ -57,6 +57,12 @@ GEMINI_MONTHLY_BUDGET = 700
 GEMINI_GAP_SECONDS = 7.0
 # Gemini's sources are links through Google's redirect; the run reads where each one points.
 GROUNDING_REDIRECT_HOST = "vertexaisearch.cloud.google.com"
+# More engines after Tavily, each on its own free plan and counters (checked 2026-12-08; no card on file,
+# so a plan that runs out refuses requests instead of billing). "total" caps are for one-time grants.
+SERPAPI_URL = "https://serpapi.com/search.json"  # Google results; 250 searches a month
+EXA_URL = "https://api.exa.ai/search"  # Exa's own index; monthly free credit
+SERPER_URL = "https://google.serper.dev/search"  # Google results; 2,500 searches once
+JINA_URL = "https://s.jina.ai/"  # 10M tokens once, about 10,000 tokens a search
 DEFAULT_DAILY_BUDGET = 95
 MAX_DAILY_BUDGET = 100
 SEARCH_COOLDOWN_DAYS = 90
@@ -309,13 +315,15 @@ class BudgetTracker:
     """Tracks daily search API usage in MongoDB `search_usage` ("2026-11-28" for Google,
     "tavily:2026-11-28" for Tavily, which also has a monthly cap kept under "tavily:2026-11")."""
 
-    def __init__(self, db, limit=DEFAULT_DAILY_BUDGET, today=None, prefix="", monthly_limit=None):
+    def __init__(self, db, limit=DEFAULT_DAILY_BUDGET, today=None, prefix="", monthly_limit=None, total_limit=None):
         self.db = db
         self.limit = min(validate_budget(limit), MAX_DAILY_BUDGET)
         day = today if today is not None else datetime.now(timezone.utc).date()
         self.day_key = prefix + day.strftime("%Y-%m-%d")
         self.month_key = prefix + day.strftime("%Y-%m")
         self.monthly_limit = monthly_limit
+        self.total_key = prefix + "total"
+        self.total_limit = total_limit
 
     def _count(self, key):
         doc = self.db["search_usage"].find_one({"_id": key})
@@ -328,6 +336,8 @@ class BudgetTracker:
         left = max(0, self.limit - self.used())
         if self.monthly_limit is not None:
             left = min(left, max(0, self.monthly_limit - self._count(self.month_key)))
+        if self.total_limit is not None:
+            left = min(left, max(0, self.total_limit - self._count(self.total_key)))
         return left
 
     def can_spend(self):
@@ -343,6 +353,8 @@ class BudgetTracker:
         )
         if self.monthly_limit is not None:
             self.db["search_usage"].update_one({"_id": self.month_key}, {"$inc": {"queries": 1}}, upsert=True)
+        if self.total_limit is not None:
+            self.db["search_usage"].update_one({"_id": self.total_key}, {"$inc": {"queries": 1}}, upsert=True)
         return True
 
 
@@ -544,6 +556,85 @@ def tavily_search(session, query, api_key, num=10):
     ]
 
 
+def _items(rows, link="link", title="title", snippet="snippet"):
+    """Results of any engine as Google-style items (link, title, snippet)."""
+    return [
+        {"link": str(r.get(link) or ""), "title": str(r.get(title) or ""), "snippet": str(r.get(snippet) or "")}
+        for r in rows or []
+        if isinstance(r, dict) and r.get(link)
+    ]
+
+
+def _call(send, parse):
+    """Runs one engine request: SearchError when it can't be sent or doesn't answer 200 with JSON."""
+    try:
+        res = send()
+    except requests.RequestException as err:
+        raise SearchError("no response", err.__class__.__name__) from None
+    if res is None:
+        raise SearchError("no response")
+    if res.status_code != 200:
+        try:
+            body = res.json() or {}
+            detail = body.get("error") or body.get("message") or body.get("detail") or ""
+            if isinstance(detail, dict):
+                detail = detail.get("message") or detail.get("error") or ""
+        except (ValueError, AttributeError, TypeError):
+            detail = ""
+        raise SearchError(res.status_code, str(detail)[:300])
+    try:
+        payload = res.json() or {}
+    except ValueError:
+        raise SearchError("invalid JSON") from None
+    return parse(payload)
+
+
+def serpapi_search(session, query, api_key, num=10):
+    """One SerpApi Google search (1 of the plan's searches)."""
+    return _call(
+        lambda: session.get(SERPAPI_URL, params={"engine": "google", "q": query, "num": num, "api_key": api_key},
+                            timeout=30),
+        lambda p: _items(p.get("organic_results"))[:num],
+    )
+
+
+def exa_search(session, query, api_key, num=10):
+    """One Exa search, links and titles only (the cheapest kind)."""
+    return _call(
+        lambda: session.post(EXA_URL, json={"query": query, "numResults": num},
+                             headers={"x-api-key": api_key}, timeout=30),
+        lambda p: _items(p.get("results"), link="url", snippet="text")[:num],
+    )
+
+
+def serper_search(session, query, api_key, num=10):
+    """One Serper Google search."""
+    return _call(
+        lambda: session.post(SERPER_URL, json={"q": query, "num": num},
+                             headers={"X-API-KEY": api_key}, timeout=30),
+        lambda p: _items(p.get("organic"))[:num],
+    )
+
+
+def jina_search(session, query, api_key, num=10):
+    """One Jina search, without page contents (fewer tokens)."""
+    return _call(
+        lambda: session.get(JINA_URL, params={"q": query},
+                            headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json",
+                                     "X-Respond-With": "no-content"}, timeout=60),
+        lambda p: _items(p.get("data"), link="url", snippet="description")[:num],
+    )
+
+
+# Engines after Tavily, in order: (name, env var, function, daily cap, monthly cap, lifetime cap).
+MORE_ENGINES = (
+    ("SerpApi", "SERPAPI_API_KEY", serpapi_search, 10, 240, None),
+    ("Exa", "EXA_API_KEY", exa_search, 60, 1500, None),
+    ("Serper", "SERPER_API_KEY", serper_search, 80, None, 2400),
+    ("Jina", "JINA_API_KEY", jina_search, 40, None, 900),
+)
+
+
 GEMINI_PROMPT = (
     "Use Google Search to find the course syllabus for this George Mason University course: {query}. "
     "Look for the syllabus file or page itself (PDF, Word or web page), for example on gmu.edu or an "
@@ -735,6 +826,7 @@ def run_search(
     tavily_key=None,
     gemini_key=None,
     gemini_model=None,
+    engine_keys=None,
     session=None,
     sleep=time.sleep,
     now=None,
@@ -786,6 +878,9 @@ def run_search(
             tavily_key = os.environ.get("TAVILY_API_KEY", "").strip()
         if gemini_key is None:
             gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        if engine_keys is None:
+            engine_keys = {name: os.environ.get(env, "").strip() for name, env, *_ in MORE_ENGINES}
+    engine_keys = engine_keys or {}
     if session is None:
         session = requests.Session()
     if hasattr(session, "headers") and isinstance(session.headers, dict):
@@ -801,6 +896,15 @@ def run_search(
             "tracker": {"prefix": "tavily:", "monthly_limit": TAVILY_MONTHLY_BUDGET},
             "search": lambda q: tavily_search(session, q, api_key=tavily_key, num=10),
         })
+    for name, env, fn, daily, monthly, total in MORE_ENGINES:
+        key = engine_keys.get(name)
+        if key:
+            engines.append({
+                "name": name, "secret": env, "fallback": False,
+                "budget": min(budget, daily),
+                "tracker": {"prefix": name.lower() + ":", "monthly_limit": monthly, "total_limit": total},
+                "search": (lambda f, k: lambda q: f(session, q, api_key=k, num=10))(fn, key),
+            })
     if gemini_key:
         model = gemini_model or os.environ.get("GEMINI_SEARCH_MODEL", "").strip() or GEMINI_MODEL
         paced = {"calls": 0}
