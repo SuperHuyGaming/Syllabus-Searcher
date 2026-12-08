@@ -32,7 +32,7 @@ import zipfile
 
 import requests
 
-from . import coverage, listings, rules, sources
+from . import coverage, doc, listings, rules, sources
 from .listings import MAX_FILE_BYTES, dept_of
 from .parse import Row, parse_term
 from .schools import DEFAULT_SCHOOL
@@ -70,6 +70,7 @@ MIN_DOWNLOAD_DELAY = 1.0
 SOURCE_NAME = "gmu-search"
 
 DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+DOC_CONTENT_TYPE = doc.DOC_CONTENT_TYPE
 
 SYLLABUS_KEYWORDS = (
     "grading",
@@ -208,7 +209,7 @@ def build_queries(code):
 
 
 def detect_file_type(data, url, header_content_type=None):
-    """Detects PDF, DOCX, or HTML within MAX_FILE_BYTES. Returns content-type string or None."""
+    """Detects PDF, DOCX, DOC, or HTML within MAX_FILE_BYTES. Returns content-type string or None."""
     if not data or len(data) > MAX_FILE_BYTES:
         return None
     if data.startswith(b"%PDF-"):
@@ -221,11 +222,15 @@ def detect_file_type(data, url, header_content_type=None):
         except zipfile.BadZipFile:
             return None
         return None
+    if doc.is_doc(data, url, header_content_type):
+        return DOC_CONTENT_TYPE
     head = data[:512].lstrip().lower()
     path = urlsplit(url).path.lower()
     hdr = (header_content_type or "").split(";", 1)[0].strip().lower()
     if head.startswith((b"<!doctype html", b"<html")) or path.endswith((".html", ".htm")) or hdr == "text/html":
         return "text/html; charset=utf-8"
+    if hdr == DOC_CONTENT_TYPE and not head.startswith(b"<"):
+        return DOC_CONTENT_TYPE
     return None
 
 

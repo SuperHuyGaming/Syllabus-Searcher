@@ -7,6 +7,8 @@ import re
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
+from . import doc
+
 # Enough for any real syllabus; keeps each search document small.
 MAX_CHARS = 60_000
 
@@ -15,9 +17,12 @@ log = logging.getLogger("scraper")
 
 def extract_text(data, content_type):
     try:
-        if content_type.startswith("application/pdf"):
+        ct = content_type or ""
+        if ct.startswith("application/pdf"):
             reader = PdfReader(io.BytesIO(data))
             text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        elif ct.startswith(doc.DOC_CONTENT_TYPE):
+            text = doc.extract_text(data)
         else:
             soup = BeautifulSoup(data, "html.parser")
             for tag in soup(["script", "style"]):

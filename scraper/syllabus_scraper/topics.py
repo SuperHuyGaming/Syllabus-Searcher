@@ -12,6 +12,8 @@ import re
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
+from . import doc
+
 log = logging.getLogger("scraper")
 
 SPECIAL_TOPICS_TITLE_RE = re.compile(
@@ -273,6 +275,8 @@ def extract_raw_text(data, content_type, max_pages=2):
         if content_type.startswith("application/pdf"):
             reader = PdfReader(io.BytesIO(data))
             return "\n".join((page.extract_text() or "") for page in reader.pages[:max_pages])
+        if content_type.startswith(doc.DOC_CONTENT_TYPE):
+            return doc.extract_text(data, preserve_lines=True)
         if content_type.startswith("text/html"):
             soup = BeautifulSoup(data, "html.parser")
             for tag in soup(["script", "style", "nav", "footer"]):
