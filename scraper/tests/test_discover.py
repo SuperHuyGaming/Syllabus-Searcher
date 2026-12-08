@@ -318,3 +318,24 @@ def test_faculty_hosts_get_their_own_walk_and_seeds_are_read_live_only(monkeypat
     fetcher = FakeFetcher({})
     assert discover.classify(fetcher, seed, None, lambda c: True) is None
     assert fetcher.calls == [seed]  # no archive copy to fall back to
+
+
+def test_a_file_named_after_a_cross_listed_course_is_that_course():
+    text = "HAP 361 / HI 361 Health Informatics Foundations. HAP 361 meets online. HAP 361 grading: exams."
+    known = lambda code: code in {"HAP361", "HI361"}
+    assert discover.course_in_text(text, known, "https://webdocs.gmu.edu/wp-content/uploads/HI-361_Syllabus.pdf") == "HI361"
+    # Without the subject in the file name, the most-named code still wins.
+    assert discover.course_in_text(text, known, "https://webdocs.gmu.edu/wp-content/uploads/361-syllabus.pdf") == "HAP361"
+
+
+def test_a_blank_instructor_line_is_staff_not_the_next_label():
+    assert discover.instructor_in_text("Instructor:\nOffice Hours: by appointment") == ["Staff"]
+    assert discover.instructor_in_text("Instructor: Renee Geschke\nOffice Hours: Tue") == ["Geschke, Renee"]
+
+
+def test_a_term_in_the_file_name_beats_a_date_in_the_text():
+    # The text's first date is an old revision; the file is for Spring 2026.
+    html = SYLLABUS_HTML.replace(b"Fall 2020", b"revised Fall 2025")
+    url = "https://webdocs.gmu.edu/wp-content/uploads/CHEM-211-Syllabus_Spring_2026.pdf"
+    row = discover.classify(FakeFetcher({url: html}), url, "20260101000000", lambda c: c in {"CHEM211", "MATH105"})
+    assert row.codes == ["CHEM211"] and row.term == Term("Spring", 2026)

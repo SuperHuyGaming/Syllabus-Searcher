@@ -48,20 +48,30 @@ HOSTS = [
     "carter.gmu.edu", "ses.gmu.edu", "rht.gmu.edu", "cec.gmu.edu", "volgenau.gmu.edu", "bioengineering.gmu.edu",
     "me.gmu.edu", "cyber.gmu.edu", "c5i.gmu.edu", "cnl.gmu.edu", "krasnow.gmu.edu", "politicalscience.gmu.edu",
     "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "bas.gmu.edu", "computing.gmu.edu", "honorscollege.gmu.edu",
+    # GMU's shared WordPress uploads: Public Health (HAP, HI), Business (MKTG, REAL, GBUS) and others post
+    # syllabi here. The Schar harvest (wayback.py) reads only Schar's "-Accessible" files.
+    "webdocs.gmu.edu",
 ]
 # Faculty home pages often name a syllabus after the course ("cs367.html", "211syl.pdf") without the
 # word "syllabus", so these hosts are also read with FILE_NAME_URL (its own index walk and bookmark).
-FACULTY_HOSTS = ["people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "mason.gmu.edu"]
+# webdocs names them the same way ("HAP-396_DL1-DL2_Spring-2026_Cohen.pdf").
+FACULTY_HOSTS = ["people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "mason.gmu.edu", "webdocs.gmu.edu"]
 # Live, dated syllabi on faculty sites that the archive doesn't hold yet (checked 2026-12-05). They are read
 # like any other candidate (each verdict is kept), without an archive copy to fall back to.
 SEEDS = [
     "https://people.cs.gmu.edu/~xiao/Teaching/CS480_Spring2026/syllabus.html",
     "https://people.cs.gmu.edu/~kandrea/courses/F24/CS367_Syllabus_F24.html",
+    # Health Administration's Spring 2026 syllabi on webdocs (found 2026-12-08, not archived yet).
+    "https://webdocs.gmu.edu/wp-content/uploads/HAP-417-Spring-2026-Syllabus-Geschke.pdf",
+    "https://webdocs.gmu.edu/wp-content/uploads/HAP-416-Spring-2026-Syllabus-Geschke.pdf",
+    "https://webdocs.gmu.edu/wp-content/uploads/HAP-445-Syllabus-Spring-2026-Hightower.pdf",
+    "https://webdocs.gmu.edu/wp-content/uploads/HAP-201_Syllabi_SPRING_2026_DeStefano.pdf",
+    "https://webdocs.gmu.edu/wp-content/uploads/HAP-396_DL1-DL2_Spring-2026_Cohen.pdf",
 ]
 # Sites other sources already read; their files would only be read twice.
 SKIP_HOSTS = {
     "cs.gmu.edu", "cehd.gmu.edu", "education.gmu.edu", "science.gmu.edu", "math.gmu.edu", "binf.gmu.edu",
-    "ece.gmu.edu", "ite.gmu.edu", "ist.gmu.edu", "webdocs.gmu.edu", "www3.gmu.edu", "catalog.gmu.edu",
+    "ece.gmu.edu", "ite.gmu.edu", "ist.gmu.edu", "www3.gmu.edu", "catalog.gmu.edu",
     "coscc.science.gmu.edu", "masonkorea.gmu.edu", "registrar.gmu.edu", "stearnscenter.gmu.edu",
 }
 SYLLABUS_URL = "urlkey:.*syllab.*"
@@ -127,9 +137,19 @@ def course_in_text(text, known, url=""):
             in_name.add(code)
     if not scores:
         return None
+    # A file named after a whole catalog course ("HI-361_Syllabus.pdf") is that course when the text
+    # names its number, even if a cross-listed twin (HAP 361) is named more often.
+    for m in FILE_CODE.finditer(name):
+        code = f"{m.group(1).upper()}{m.group(2)}"
+        if known(code) and any(c.endswith(m.group(2)) for c in scores):
+            return code
     # The file name settles it: "212syl.htm" is CHEM 212 even if CHEM 211 is named more often.
     pool = in_name or scores.keys()
     return max(pool, key=lambda c: (scores[c], -first[c]))
+
+
+# A course code in a file name: "HI-361_Syllabus", "mktg-303-master", "Fall-2023-GOVT-301".
+FILE_CODE = re.compile(r"(?<![a-z])([a-z]{2,4})[-_ ]?(\d{3})(?!\d)", re.I)
 
 
 def looks_like_syllabus(text):
@@ -139,11 +159,18 @@ def looks_like_syllabus(text):
     return is_syllabus_text(text) or ("syllab" in head and is_syllabus_text(text + " grading"))
 
 
+# Words that follow "Instructor:" on a blank template ("Instructor:  Office Hours: ...") and aren't a name.
+NOT_A_NAME = {"office", "hours", "email", "e-mail", "phone", "tba", "tbd", "staff", "course", "class", "room",
+              "location", "section", "name", "contact", "information", "info", "website", "zoom", "virtual"}
+
+
 def instructor_in_text(text):
     match = INSTRUCTOR_RE.search((text or "")[:TEXT_HEAD])
     if not match:
         return ["Staff"]
     words = match.group(1).split()
+    if any(w.lower().strip(".") in NOT_A_NAME for w in words):
+        return ["Staff"]
     return [f"{words[-1]}, {' '.join(words[:-1])}"]
 
 
@@ -286,7 +313,9 @@ def classify(fetcher, url, timestamp, known):
     code = course_in_text(text, known, url)
     if not code:
         return None
-    term = parse_term(text[:TEXT_HEAD]) or url_term(url) or UNKNOWN_TERM
+    # A term in the file name ("HI-456-Syllabus_Spring_2026.pdf") is what the file is for; the text
+    # can name other dates first (last revised, a prior term).
+    term = url_term(url) or parse_term(text[:TEXT_HEAD]) or UNKNOWN_TERM
     if hasattr(fetcher, "remember"):
         fetcher.remember(href, res)
     return Row(codes=[code], section=section_in_text(text), title="", instructors=instructor_in_text(text),
