@@ -31,6 +31,8 @@ export const api = {
   course: (code) => json(`/courses/${encodeURIComponent(code)}`),
   professors: (school) => json(`/professors?${withSchool({}, school)}`),
   // Names, links and course codes only, for search suggestions.
+  // One professor's page: just that professor, not the whole list.
+  professor: (slug, school) => json(`/professors?${withSchool({ slug }, school)}`),
   professorNames: (school) => json(`/professors?${withSchool({ brief: '1' }, school)}`),
   status: () => json('/status'),
   search: (q, school) => json(`/search?${withSchool({ q }, school)}`),

@@ -143,9 +143,19 @@ module.exports = ({ catalog, departments, files, search, coverage }) => {
         const school = await schoolParam(query);
         const offerings = (await catalog.listOfferings()).filter((o) => schoolOf(o.code) === school);
         const professors = groupByProfessor(offerings);
-        // ?brief=1: only what the home search suggests (name, link, courses), about 1/20 of the size.
+        // ?slug=: one professor's page. An exact slug wins; otherwise a slug that only one longer
+        // name extends ("smith-j" for "smith-john"), so older links keep working.
+        if (query.slug) {
+          const slug = String(query.slug);
+          const extended = professors.filter((p) => p.slug.startsWith(`${slug}-`));
+          const professor = professors.find((p) => p.slug === slug) || (extended.length === 1 ? extended[0] : null);
+          if (!professor) throw new HttpError(404, 'No professor found. They may be listed under a slightly different name.');
+          return json(200, { school, professor }, CATALOG_CACHE);
+        }
+        // ?brief=1: what the home search and the directory list need (name, link, courses and how
+        // many syllabi), about 1/10 of the full list's size.
         if (query.brief === '1') {
-          const brief = professors.map(({ name, slug, courses }) => ({ name, slug, courses }));
+          const brief = professors.map(({ name, slug, courses, offerings: list }) => ({ name, slug, courses, syllabi: list.length }));
           return json(200, { school, professors: brief }, NAMES_CACHE);
         }
         return json(200, { school, professors }, CATALOG_CACHE);

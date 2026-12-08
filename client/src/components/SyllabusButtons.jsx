@@ -1,19 +1,26 @@
-import { Button, Stack } from '@mui/material';
+import { Button, Stack, useMediaQuery } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import DescriptionIcon from '@mui/icons-material/Description';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import { syllabusUrl } from '../api';
 
 // "View syllabus", plus "PDF" for syllabi that were posted as web pages:
 // the scraper prints those to PDF so every syllabus can be saved as one.
+// On phones "View syllabus" opens the PDF copy when there is one (a school web page is laid out
+// for desktops and gets cut off, while the phone's PDF viewer fits it to the screen), and opens
+// in the same tab so Back returns to the course.
 export default function SyllabusButtons({ offering, hidePdfOnMobile = false }) {
+  const theme = useTheme();
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
+  const viewId = isPhone && offering.pdfFileId ? offering.pdfFileId : offering.fileId;
+  const newTab = isPhone ? {} : { target: '_blank', rel: 'noopener' };
   return (
     <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center' }}>
       <Button
         variant="contained"
         startIcon={<DescriptionIcon />}
-        href={syllabusUrl(offering.fileId)}
-        target="_blank"
-        rel="noopener"
+        href={syllabusUrl(viewId)}
+        {...newTab}
         sx={{
           minHeight: { xs: 44, sm: 40 },
           px: { xs: 1.25, sm: 2 },

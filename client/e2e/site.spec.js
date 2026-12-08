@@ -98,14 +98,21 @@ test('a course page links back to its department', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /All Computer Science courses/ })).toBeVisible();
 });
 
-test('course page groups syllabi by term, newest first', async ({ page }) => {
+test('course page groups syllabi by term, newest first', async ({ page }, testInfo) => {
   await page.goto('/courses/CS310');
   const terms = page.getByRole('heading', { level: 2 });
   await expect(terms).toHaveText(['Fall 2024', 'Spring 2023']);
 
-  const first = page.getByRole('link', { name: 'View syllabus' }).first();
-  await expect(first).toHaveAttribute('href', `/api/syllabi/${FILE_A}`);
-  await expect(first).toHaveAttribute('target', '_blank');
+  const views = page.getByRole('link', { name: 'View syllabus' });
+  await expect(views.first()).toHaveAttribute('href', `/api/syllabi/${FILE_A}`);
+  if (testInfo.project.name === 'phone') {
+    // Phones open in the same tab (Back returns here), and a web-page syllabus opens its PDF copy.
+    await expect(views.first()).not.toHaveAttribute('target', '_blank');
+    await expect(views.nth(1)).toHaveAttribute('href', `/api/syllabi/${FILE_C}`);
+  } else {
+    await expect(views.first()).toHaveAttribute('target', '_blank');
+    await expect(views.nth(1)).toHaveAttribute('href', `/api/syllabi/${FILE_B}`);
+  }
 });
 
 test('a syllabus summary opens under its card', async ({ page }) => {
@@ -480,4 +487,24 @@ test('footer Report a bug opens the dialog, submits a report, and shows thanks',
   await expect(dialog.getByText('Thanks! We read every report.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();
+});
+
+test('course rows say "All sections", professor names are links, and the grade marks are explained', async ({ page }) => {
+  await page.goto('/courses/CS310');
+  await expect(page.getByText('CS 211 (C) and MATH 113 (C)')).toBeVisible();
+  await expect(page.getByText('A letter in parentheses is the minimum grade needed, like (C) for a C or better.')).toBeVisible();
+  await expect(page.getByText('All sections')).toBeVisible();
+  await expect(page.getByText('Section All')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Russell, K' }).first()).toHaveCSS('text-decoration-line', 'underline');
+});
+
+test('a school page lists the subjects with the most syllabi under the search', async ({ page }) => {
+  await page.goto('/?school=gmu');
+  const list = page.getByRole('region', { name: 'Subjects with the most syllabi' });
+  await expect(list.getByRole('link', { name: /Computer Science/ })).toContainText('2 courses with syllabi');
+  // Subjects without any syllabi aren't offered as a starting point.
+  await expect(list.getByRole('link', { name: /Mathematics/ })).toHaveCount(0);
+  await list.getByRole('link', { name: /Computer Science/ }).click();
+  await expect(page).toHaveURL(/dept=CS/);
+  await expect(page.getByRole('region', { name: 'Subjects with the most syllabi' })).toHaveCount(0);
 });

@@ -41,6 +41,17 @@ import { eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
 const ALL = 'all';
 
+// The catalog marks a minimum grade after a course, like "CS 211 (C)".
+const GRADE_MARK = /\([A-Z]{1,2}[+-]?\)/;
+
+function GradeNote() {
+  return (
+    <Typography variant="caption" color="text.secondary" component="p">
+      A letter in parentheses is the minimum grade needed, like (C) for a C or better.
+    </Typography>
+  );
+}
+
 export default function Course() {
   const { code } = useParams();
   const { school } = useSchool();
@@ -160,9 +171,12 @@ function CoursePrereqs({ course, school }) {
   return (
     <Box sx={{ mb: { xs: 2, sm: 3 }, display: 'grid', gap: 0.75 }}>
       {course.prereqs && (
-        <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '68ch' }}>
-          <strong>Prerequisites:</strong> {course.prereqs}
-        </Typography>
+        <Box>
+          <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '68ch' }}>
+            <strong>Prerequisites:</strong> {course.prereqs}
+          </Typography>
+          {GRADE_MARK.test(course.prereqs) && <GradeNote />}
+        </Box>
       )}
       <Typography variant="body2">
         <CatalogLink course={course} school={school} />
@@ -193,9 +207,12 @@ function CourseDetails({ course, school, summarized }) {
         catalogCourseUrl(course.code) && <Typography sx={{ mb: 1 }}>{catalogLink}</Typography>
       )}
       {course.prereqs && (
-        <Typography variant="body2" color="text.secondary">
-          <strong>Prerequisites:</strong> {course.prereqs}
-        </Typography>
+        <Box>
+          <Typography variant="body2" color="text.secondary">
+            <strong>Prerequisites:</strong> {course.prereqs}
+          </Typography>
+          {GRADE_MARK.test(course.prereqs) && <GradeNote />}
+        </Box>
       )}
     </Box>
   );
