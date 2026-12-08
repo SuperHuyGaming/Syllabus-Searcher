@@ -135,7 +135,7 @@ def column_term(text):
 
 def is_file(href):
     parts = urlsplit(href)
-    return "/media/" in parts.path or parts.path.lower().endswith(".pdf")
+    return "/media/" in parts.path or parts.path.lower().endswith((".pdf", ".doc", ".docx"))
 
 
 def heading_term(tag):

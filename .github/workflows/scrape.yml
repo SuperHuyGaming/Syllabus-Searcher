@@ -118,8 +118,8 @@ jobs:
         run: |
           pip install -r requirements.txt
           if [ -n "${{ inputs.move_text }}" ]; then python scrape.py --move-text "${{ inputs.move_text }}" ${{ inputs.drop_old_text && '--drop-old-text' || '' }}; exit 0; fi
-          # OCR of scanned PDFs (syllabus_scraper/ocr.py).
-          sudo apt-get install -y -qq tesseract-ocr > /dev/null
+          # OCR of scanned PDFs (syllabus_scraper/ocr.py) and .doc text extraction (syllabus_scraper/doc.py).
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr catdoc > /dev/null
           if [ -n "${{ inputs.ocr_preview }}" ]; then python scrape.py --ocr-preview "${{ inputs.ocr_preview }}"; exit 0; fi
           playwright install --with-deps chromium
           # sources=ocr: no scraping, only the text steps and OCR of up to `ocr` scanned PDFs (default 50).

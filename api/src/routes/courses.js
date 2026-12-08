@@ -224,11 +224,15 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
           // encoded ones like %20 stay as they are.
           return redirect(new URL(file.link).href, LINK_CACHE);
         }
+        const isDoc = file.contentType === 'application/msword';
+        const rawName = (file.filename || 'syllabus').replace(/"/g, '');
+        const filename = isDoc && !/\.doc$/i.test(rawName) ? `${rawName}.doc` : rawName;
+        const disposition = isDoc ? 'attachment' : 'inline';
         const extra = file.contentType.startsWith('text/html') ? HTML_SANDBOX : {};
         return binary(file.buffer, file.contentType, {
           ...FILE_CACHE,
           ...extra,
-          'Content-Disposition': `inline; filename="${file.filename.replace(/"/g, '')}"`,
+          'Content-Disposition': `${disposition}; filename="${filename}"`,
           'X-Content-Type-Options': 'nosniff',
         });
       },

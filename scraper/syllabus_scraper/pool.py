@@ -65,6 +65,10 @@ def _r2_extension(filename, metadata):
     content_type = ((metadata or {}).get("contentType") or "").lower()
     if "pdf" in content_type:
         return "pdf"
+    if "msword" in content_type:
+        return "doc"
+    if "wordprocessingml" in content_type:
+        return "docx"
     if "html" in content_type:
         return "html"
     if "text/plain" in content_type:

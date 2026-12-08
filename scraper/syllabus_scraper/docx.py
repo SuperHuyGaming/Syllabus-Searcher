@@ -2,7 +2,7 @@
 
 Browsers can't display .docx, so these files used to be skipped. A .docx is a zip with the text in
 word/document.xml; this keeps paragraphs, headings, line breaks and tables, and drops images and
-styling. Old binary .doc files aren't handled (no reader without extra tools) and stay skipped.
+styling. Old binary .doc files are handled in doc.py instead.
 """
 
 import html

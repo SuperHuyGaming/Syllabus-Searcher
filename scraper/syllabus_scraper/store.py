@@ -10,12 +10,14 @@ import os
 import re
 from collections import defaultdict
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import boto3
 from botocore.config import Config as BotoConfig
 from boto3.dynamodb.conditions import Attr, Key
 from pymongo import MongoClient, ReplaceOne, UpdateOne
 
+from . import doc
 from .names import full_name, needs_full_name
 from .search import INSTRUCTOR_RE
 from .pdf import PdfMaker
@@ -200,13 +202,28 @@ def move_text(src_db, dst_db, target_cluster, *, drop_old=False, current_text_cl
     }
 
 
-def detect_content_type(data, url):
-    head = data[:512].lstrip().lower()
+def detect_content_type(data, url, header_content_type=None):
+    if not data:
+        return None
     if data.startswith(b"%PDF-"):
         return "application/pdf"
-    if head.startswith(b"<!doctype html") or head.startswith(b"<html") or url.lower().endswith((".html", ".htm")):
+    if doc.is_doc(data, url, header_content_type):
+        return doc.DOC_CONTENT_TYPE
+    head = data[:512].lstrip().lower()
+    path = urlsplit(url or "").path.lower()
+    if head.startswith((b"<!doctype html", b"<html")) or path.endswith((".html", ".htm")):
         return "text/html; charset=utf-8"
+    hdr = (header_content_type or "").split(";", 1)[0].strip().lower()
+    if hdr == doc.DOC_CONTENT_TYPE and not head.startswith((b"pk\x03\x04", b"<")):
+        return doc.DOC_CONTENT_TYPE
     return None  # .docx and others can't be shown in a browser, so they're skipped
+
+
+def _stored_filename(source_url, content_type):
+    filename = source_url.rsplit("/", 1)[-1]
+    if content_type == doc.DOC_CONTENT_TYPE and not filename.lower().endswith(".doc"):
+        filename = f"{filename}.doc" if filename else "syllabus.doc"
+    return filename
 
 
 class Store:
@@ -283,12 +300,12 @@ class Store:
 
     def save_file(self, data, source_url, content_type):
         """Returns the new file's id, or None when every storage cluster is full."""
-        filename = source_url.rsplit("/", 1)[-1]
+        filename = _stored_filename(source_url, content_type)
         return self.pool.save(data, filename, {"contentType": content_type, "sourceUrl": source_url})
 
     def link_file(self, source_url, content_type, length=0, filename=None):
         """Records a link-only file (no bytes saved) and returns its new file id."""
-        filename = filename or source_url.rsplit("/", 1)[-1]
+        filename = filename or _stored_filename(source_url, content_type)
         return self.pool.link(
             source_url,
             filename,
@@ -296,8 +313,8 @@ class Store:
             length=length,
         )
 
-    def content_type(self, data, url):
-        return detect_content_type(data, url)
+    def content_type(self, data, url, header_content_type=None):
+        return detect_content_type(data, url, header_content_type=header_content_type)
 
     def course_offerings(self, code):
         """A course's offerings (every syllabus listed for it)."""
