@@ -39,6 +39,11 @@ log = logging.getLogger("scraper")
 
 # Hosts with many personal or department pages, queried directly (one CDX query each).
 HOSTS = [
+    # GMU's shared WordPress uploads: Public Health (HAP, HI), Business (MKTG, REAL, GBUS) and others post
+    # syllabi here. First, because mason.gmu.edu alone takes many runs (165 index pages at about 12 a
+    # run), and webdocs holds current syllabi. The Schar harvest (wayback.py) reads only Schar's
+    # "-Accessible" files.
+    "webdocs.gmu.edu",
     "mason.gmu.edu", "mymasonportal.gmu.edu", "chhs.gmu.edu", "publichealth.gmu.edu", "nursing.gmu.edu",
     "civil.gmu.edu", "statistics.gmu.edu", "law.gmu.edu", "business.gmu.edu", "som.gmu.edu",
     "cvpa.gmu.edu", "music.gmu.edu", "soa.gmu.edu", "dance.gmu.edu", "theater.gmu.edu", "honors.gmu.edu",
@@ -48,14 +53,11 @@ HOSTS = [
     "carter.gmu.edu", "ses.gmu.edu", "rht.gmu.edu", "cec.gmu.edu", "volgenau.gmu.edu", "bioengineering.gmu.edu",
     "me.gmu.edu", "cyber.gmu.edu", "c5i.gmu.edu", "cnl.gmu.edu", "krasnow.gmu.edu", "politicalscience.gmu.edu",
     "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "bas.gmu.edu", "computing.gmu.edu", "honorscollege.gmu.edu",
-    # GMU's shared WordPress uploads: Public Health (HAP, HI), Business (MKTG, REAL, GBUS) and others post
-    # syllabi here. The Schar harvest (wayback.py) reads only Schar's "-Accessible" files.
-    "webdocs.gmu.edu",
 ]
 # Faculty home pages often name a syllabus after the course ("cs367.html", "211syl.pdf") without the
 # word "syllabus", so these hosts are also read with FILE_NAME_URL (its own index walk and bookmark).
 # webdocs names them the same way ("HAP-396_DL1-DL2_Spring-2026_Cohen.pdf").
-FACULTY_HOSTS = ["people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "mason.gmu.edu", "webdocs.gmu.edu"]
+FACULTY_HOSTS = ["webdocs.gmu.edu", "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "mason.gmu.edu"]
 # Live, dated syllabi on faculty sites that the archive doesn't hold yet (checked 2026-12-05). They are read
 # like any other candidate (each verdict is kept), without an archive copy to fall back to.
 SEEDS = [
