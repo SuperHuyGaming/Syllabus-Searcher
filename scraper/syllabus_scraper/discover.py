@@ -36,7 +36,7 @@ import requests
 from . import docx
 from .listings import KEEP_ALL, Listed, dept_of
 from .parse import SEASONS, Row, Term, parse_term
-from .search import INSTRUCTOR_RE, SECTION_RE, UNKNOWN_TERM, is_syllabus_text
+from .search import INSTRUCTOR_RE, SECTION_RE, UNKNOWN_TERM, is_listing_page, is_syllabus_text
 from .sources import wayback_url
 from .store import detect_content_type
 from .text import extract_text
@@ -301,6 +301,8 @@ def section_in_text(text):
 
 def wanted(original):
     """A gmu.edu page or document not covered by another source (no images, archives, slides)."""
+    if is_listing_page(original):
+        return False
     parts = urlsplit(original)
     host = (parts.hostname or "").lower().removeprefix("www.")
     if not (host == "gmu.edu" or host.endswith(".gmu.edu")) or host in SKIP_HOSTS:
@@ -775,6 +777,8 @@ def _download(fetcher, url, timestamp):
 def classify(fetcher, url, timestamp, known):
     """A Row for the file if it is a syllabus of a catalog course, else None. Keeps the download
     in fetcher.memo so saving it doesn't download it again."""
+    if is_listing_page(url):
+        return None
     href, res, data = _download(fetcher, url, timestamp)
     if data is None:
         return None

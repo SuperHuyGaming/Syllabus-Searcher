@@ -285,3 +285,19 @@ def test_sample_html_saves_copy_and_never_replaces_newer_syllabus(monkeypatch):
     assert older_infs.codes == ["INFS612"]
     assert listings.save_one(store, None, listings.Listed(older_infs), link_only=False) == "skipped"
     assert store.removed == []
+
+
+def test_csarchive_bug_regressions():
+    # _file_instructors: "AllbeckJ" is Allbeck, J; trailing "All" is stripped ("OttenAll" -> "Otten"); exact "All" only.
+    term = Term("Fall", 2024)
+    assert csarchive.parse_archive_filename("docs/pdf_html/Fall2024/CS_112AllbeckJ001.pdf", term).instructors == ["Allbeck, J"]
+    assert csarchive.parse_archive_filename("docs/pdf_html/Fall2024/CS_310OttenAll.html", term).instructors == ["Otten"]
+    assert csarchive.parse_archive_filename("docs/pdf_html/Fall2024/CS_310AllAll.html", term).instructors == ["All instructors"]
+    assert csarchive._file_instructors("all") == ["All"]
+
+    # parse_sections: "001-002" must not drop "001" and become "002".
+    assert csarchive.parse_sections("001-002") == "001, 002"
+
+    # parse_codes: ignore bare 3-digit section after code and conjunctions like "and".
+    assert csarchive.parse_codes("CS 211 001") == ["CS211"]
+    assert csarchive.parse_codes("INFS 501 and 519") == ["INFS501", "INFS519"]
