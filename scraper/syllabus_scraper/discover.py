@@ -10,7 +10,9 @@ the subject. This source finds them without knowing the site:
    mason.gmu.edu alone is 165 index pages, all of gmu.edu 4,300+). Known hosts (HOSTS) first, then the
    whole gmu.edu domain, so hosts nobody listed are found over time. INDEX_PAGES_PER_RUN pages a run in
    all; each index remembers where it stopped and is walked again after REWALK_DAYS. Hosts other
-   sources already cover are skipped.
+   sources already cover are skipped. Recent Common Crawl indexes (CC_CRAWLS) are also queried for
+   *.gmu.edu "syllab" URLs and added as live-only candidates; finished crawls are cached in MongoDB
+   ("listing_pages") and not asked again.
 2. Each candidate is downloaded (live first, then the archive's copy) and read: it must look like a
    syllabus (grading, office hours, ... see search.is_syllabus_text) and name a course that is in the
    catalog. The term comes from the text or the file name, the section and instructor from the text.
@@ -20,11 +22,16 @@ the subject. This source finds them without knowing the site:
    replaces it later. The file read in step 2 is reused when it is saved (Fetcher.memo).
 """
 
+import gzip
+import json
 import logging
 import re
 import time
+import zlib
 from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote, urlsplit
+
+import requests
 
 from . import docx
 from .listings import KEEP_ALL, Listed, dept_of
@@ -88,6 +95,20 @@ INDEX_PAGES_PER_RUN = 150
 INDEX_MINUTES = 20
 CLASSIFY_PER_RUN = 300
 TEXT_HEAD = 6000  # where a syllabus names its course and term
+CC_COLLINFO = "https://index.commoncrawl.org/collinfo.json"
+CC_DATA = "https://data.commoncrawl.org"
+CC_CRAWLS = 3  # newest crawls to read
+CC_BLOCKS_PER_RUN = 200
+CC_MINUTES = 8  # own deadline, independent of INDEX_MINUTES
+CC_CLUSTER_WINDOW = 64 * 1024
+CC_MAX_200_BYTES = 1024 * 1024  # accept 200 only for small answers (collinfo, small test files)
+CC_TIMEOUT = (15, 30)
+CC_BODY_DEADLINE = 120
+CC_TRIES = 4
+CC_PAUSE = 10  # seconds; doubled after each 503/504/connection error
+CC_DELAY = 0.5  # polite pause between requests
+CC_SURT_LO = "edu,gmu)"
+CC_SURT_HI = "edu,gmu-"
 
 CODE = re.compile(r"\b([A-Z]{2,4})[ \t]?-?(\d{3})(?!\d)")
 # Older syllabi often spell the subject out: "CHEMISTRY 211 Laboratory Syllabus", "Bio 103".
@@ -258,14 +279,369 @@ def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=t
     return found
 
 
+def _cc_header(headers, name):
+    target = name.lower()
+    for k, v in (headers or {}).items():
+        if k.lower() == target:
+            return v
+    return None
+
+
+def _cc_content_range_total(headers):
+    value = _cc_header(headers, "Content-Range")
+    if value and "/" in value:
+        tail = value.rsplit("/", 1)[1].strip()
+        if tail.isdigit():
+            return int(tail)
+    return None
+
+
+def _cc_read_body(res, max_bytes=None):
+    """Reads response body into bytes; returns None if max_bytes is exceeded."""
+    if max_bytes is not None:
+        cl = _cc_header(getattr(res, "headers", None), "Content-Length")
+        if cl is not None and cl.strip().isdigit() and int(cl.strip()) > max_bytes:
+            return None
+    if hasattr(res, "iter_content"):
+        start, chunks, total = time.monotonic(), [], 0
+        for chunk in res.iter_content(64 * 1024):
+            total += len(chunk)
+            if max_bytes is not None and total > max_bytes:
+                return None
+            if time.monotonic() - start > CC_BODY_DEADLINE:
+                raise requests.RequestException("Common Crawl response timed out")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    data = res.content
+    if max_bytes is not None and len(data) > max_bytes:
+        return None
+    return data
+
+
+def _cc_fetch(session, url, label, parse, byte_range=None, tries=CC_TRIES, sleep=time.sleep, deadline=None):
+    """Fetches a Common Crawl URL (with optional Range header) via session, retrying 503/504/errors."""
+    headers = {"Range": f"bytes={byte_range[0]}-{byte_range[1]}"} if byte_range is not None else None
+    pause = CC_PAUSE
+    for attempt in range(tries):
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
+        res, status, retryable = None, None, False
+        try:
+            res = session.get(url, headers=headers, timeout=CC_TIMEOUT, stream=True)
+            status = getattr(res, "status_code", None)
+            if status == 206 and byte_range is not None:
+                data = _cc_read_body(res)
+                return parse(data, res)
+            if status == 200:
+                data = _cc_read_body(res, max_bytes=CC_MAX_200_BYTES)
+                if data is None:
+                    log.warning("discover: Common Crawl %s returned oversized 200; skipping", label)
+                    return None
+                return parse(data, res)
+            retryable = status in (429, 500, 502, 503, 504)
+        except (requests.RequestException, ValueError, OSError, EOFError, zlib.error):
+            retryable = True
+        finally:
+            if res is not None and hasattr(res, "close"):
+                res.close()
+        if not retryable or attempt + 1 >= tries:
+            break
+        if deadline is not None and time.monotonic() + pause >= deadline:
+            break
+        log.info("discover: Common Crawl did not answer for %s (status %s); waiting %ds", label, status, pause)
+        sleep(pause)
+        pause *= 2
+    return None
+
+
+def _parse_collinfo(data, _res=None):
+    parsed = json.loads(data)
+    if not isinstance(parsed, list):
+        raise ValueError("expected crawl list")
+    return parsed
+
+
+def _parse_cluster_chunk(data, res):
+    if getattr(res, "status_code", 200) == 200:
+        return data, len(data), True
+    total = _cc_content_range_total(getattr(res, "headers", None))
+    if total is None:
+        raise ValueError("missing Content-Range total")
+    return data, total, False
+
+
+def _cc_parse_cluster_line(line):
+    parts = line.split("\t")
+    if len(parts) < 4:
+        return None
+    surt = parts[0].split(" ", 1)[0]
+    try:
+        return surt, parts[1], int(parts[2]), int(parts[3])
+    except ValueError:
+        return None
+
+
+def _cc_cluster_lines(data, offset, total, skip_first=True):
+    """Returns [(start_byte, end_byte, (surt, cdx_file, block_off, block_len))] for complete lines."""
+    chunk_end = offset + len(data)
+    if skip_first and offset > 0:
+        nl = data.find(b"\n")
+        if nl == -1:
+            return []
+        pos = nl + 1
+    else:
+        pos = 0
+    lines = []
+    while pos < len(data):
+        nl = data.find(b"\n", pos)
+        if nl == -1:
+            if chunk_end < total:
+                break
+            raw, end_pos = data[pos:], len(data)
+        else:
+            raw, end_pos = data[pos:nl], nl + 1
+        text = raw.decode("utf-8", errors="replace").rstrip("\r")
+        if text:
+            parsed = _cc_parse_cluster_line(text)
+            if parsed is not None:
+                lines.append((offset + pos, offset + end_pos, parsed))
+        pos = end_pos
+    return lines
+
+
+def _cc_collect_blocks(session, crawl_id, total, window, pos, prev_entry, initial_lines=(),
+                       sleep=time.sleep, deadline=None):
+    """Collects [[cdx_file, offset, length], ...] from line start `pos` past CC_SURT_HI."""
+    idx_url = f"{CC_DATA}/cc-index/collections/{crawl_id}/indexes/cluster.idx"
+    selected, seen_lo, prev = [], False, prev_entry
+
+    def feed(lines):
+        nonlocal prev, seen_lo
+        for _, _, entry in lines:
+            key = entry[0]
+            if not seen_lo:
+                if key < CC_SURT_LO:
+                    prev = entry
+                    continue
+                seen_lo = True
+                if prev is not None:
+                    selected.append([prev[1], prev[2], prev[3]])
+            if key > CC_SURT_HI:
+                return True
+            selected.append([entry[1], entry[2], entry[3]])
+        return False
+
+    if initial_lines and feed(initial_lines):
+        return selected
+
+    while pos < total:
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
+        sleep(CC_DELAY)
+        end = min(total - 1, pos + window - 1)
+        got = _cc_fetch(session, idx_url, f"{crawl_id} cluster.idx", _parse_cluster_chunk,
+                        byte_range=(pos, end), sleep=sleep, deadline=deadline)
+        if got is None:
+            return None
+        data, _, _ = got
+        if not data:
+            break
+        lines = _cc_cluster_lines(data, pos, total, skip_first=False)
+        if not lines:
+            if pos + len(data) >= total:
+                break
+            return None
+        if feed(lines):
+            return selected
+        if pos + len(data) >= total:
+            break
+        pos = lines[-1][1]
+
+    if not seen_lo and prev is not None:
+        selected.append([prev[1], prev[2], prev[3]])
+    return selected
+
+
+def _cc_find_blocks(session, crawl_id, window=None, sleep=time.sleep, deadline=None):
+    """Binary-searches cluster.idx for blocks covering SURT prefixes edu,gmu) and edu,gmu,."""
+    window = CC_CLUSTER_WINDOW if window is None else window
+    idx_url = f"{CC_DATA}/cc-index/collections/{crawl_id}/indexes/cluster.idx"
+    got = _cc_fetch(session, idx_url, f"{crawl_id} cluster.idx", _parse_cluster_chunk,
+                    byte_range=(0, window - 1), sleep=sleep, deadline=deadline)
+    if got is None:
+        return None
+    data, total, is_full = got
+    if total == 0:
+        return []
+    first_lines = _cc_cluster_lines(data, 0, total, skip_first=False)
+    if is_full or len(data) >= total:
+        return _cc_collect_blocks(session, crawl_id, total, window, total, None,
+                                  initial_lines=first_lines, sleep=sleep, deadline=deadline)
+    if not first_lines:
+        return None
+    if first_lines[-1][2][0] >= CC_SURT_LO:
+        return _cc_collect_blocks(session, crawl_id, total, window, first_lines[-1][1], None,
+                                  initial_lines=first_lines, sleep=sleep, deadline=deadline)
+
+    lo, hi, prev_entry = first_lines[-1][1], total, first_lines[-1][2]
+    while hi - lo > window:
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
+        sleep(CC_DELAY)
+        mid = (lo + hi) // 2
+        end = min(total - 1, mid + window - 1)
+        got = _cc_fetch(session, idx_url, f"{crawl_id} cluster.idx", _parse_cluster_chunk,
+                        byte_range=(mid, end), sleep=sleep, deadline=deadline)
+        if got is None:
+            return None
+        data, _, _ = got
+        chunk_lines = _cc_cluster_lines(data, mid, total, skip_first=True)
+        if not chunk_lines:
+            hi = mid
+            continue
+        first_start, _, first_entry = chunk_lines[0]
+        if first_entry[0] >= CC_SURT_LO:
+            hi = first_start if first_start < hi else mid
+            continue
+        for i, (_, _, entry) in enumerate(chunk_lines):
+            if entry[0] >= CC_SURT_LO:
+                next_pos = total if mid + len(data) >= total else chunk_lines[-1][1]
+                return _cc_collect_blocks(session, crawl_id, total, window, next_pos, chunk_lines[i - 1][2],
+                                          initial_lines=chunk_lines[i:], sleep=sleep, deadline=deadline)
+        lo = chunk_lines[-1][1]
+        prev_entry = chunk_lines[-1][2]
+
+    return _cc_collect_blocks(session, crawl_id, total, window, lo, prev_entry, sleep=sleep, deadline=deadline)
+
+
+def _parse_cdx_block(data, _res=None):
+    """Decompresses one gzip CDX block and keeps status-200 gmu.edu URLs containing 'syllab'."""
+    text = gzip.decompress(data).decode("utf-8", errors="replace")
+    urls = []
+    for line in text.splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) < 3:
+            continue
+        try:
+            obj = json.loads(parts[2])
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or str(obj.get("status")) != "200":
+            continue
+        url = obj.get("url")
+        if not isinstance(url, str) or "syllab" not in url.lower():
+            continue
+        host = (urlsplit(url).hostname or "").lower()
+        if host == "gmu.edu" or host.endswith(".gmu.edu"):
+            urls.append(url)
+    return urls
+
+
+def commoncrawl_urls(fetcher, cache=None, crawls=CC_CRAWLS, blocks_per_run=CC_BLOCKS_PER_RUN,
+                     deadline=None, sleep=time.sleep, now=None):
+    """Original URLs on *.gmu.edu containing 'syllab' (status 200) from the newest Common Crawl
+    raw index files (data.commoncrawl.org). Finished crawls are kept in listing_pages and not read
+    again; partly read crawls resume at their next block."""
+    if crawls <= 0 or blocks_per_run <= 0:
+        return []
+    now = now or datetime.now(timezone.utc)
+    if deadline is None:
+        deadline = time.monotonic() + CC_MINUTES * 60
+    budget = [blocks_per_run, deadline]
+    if not _has_budget(budget):
+        return []
+
+    collinfo = _cc_fetch(fetcher.session, CC_COLLINFO, "collinfo", _parse_collinfo,
+                         sleep=sleep, deadline=deadline)
+    if collinfo is None:
+        log.warning("discover: Common Crawl index list did not answer; skipping this run")
+        return []
+
+    memory = {}
+    load = cache.listing_page if cache is not None else memory.get
+
+    def save(key, doc):
+        if cache is not None:
+            cache.save_listing_page(key, doc)
+        else:
+            memory[key] = {"_id": key, **doc}
+
+    found, seen_all, did_request = [], set(), True
+    for entry in collinfo[:crawls]:
+        if not isinstance(entry, dict):
+            continue
+        crawl_id = entry.get("id")
+        if not crawl_id:
+            cdx_api = entry.get("cdx-api")
+            crawl_id = cdx_api.rstrip("/").rsplit("/", 1)[-1].removesuffix("-index") if cdx_api else None
+        if not crawl_id:
+            continue
+        key = f"discover:commoncrawl:{crawl_id}"
+        state = load(key) or {}
+        blocks = state.get("blocks")
+        next_idx = state.get("next", 0)
+        crawl_urls = list(state.get("urls", []))
+        finished = blocks is not None and next_idx >= len(blocks)
+        if not finished and _has_budget(budget):
+            blocks_new = False
+            if blocks is None:
+                if did_request:
+                    sleep(CC_DELAY)
+                did_request = True
+                blocks = _cc_find_blocks(fetcher.session, crawl_id, sleep=sleep, deadline=deadline)
+                if blocks is None:
+                    log.warning("discover: Common Crawl %s cluster.idx did not answer; skipping this run", crawl_id)
+                    continue
+                blocks_new = True
+            start = next_idx
+            seen = set(crawl_urls)
+            while next_idx < len(blocks) and _has_budget(budget):
+                cdx_file, offset, length = blocks[next_idx]
+                if did_request:
+                    sleep(CC_DELAY)
+                did_request = True
+                block_url = f"{CC_DATA}/cc-index/collections/{crawl_id}/indexes/{cdx_file}"
+                block_urls = _cc_fetch(fetcher.session, block_url, f"{crawl_id} block {next_idx}",
+                                       _parse_cdx_block, byte_range=(offset, offset + length - 1),
+                                       sleep=sleep, deadline=deadline)
+                if block_urls is None:
+                    log.warning("discover: Common Crawl %s block %d did not answer; skipping this run",
+                                crawl_id, next_idx)
+                    break
+                for u in block_urls:
+                    if u not in seen:
+                        seen.add(u)
+                        crawl_urls.append(u)
+                next_idx += 1
+                budget[0] -= 1
+            if next_idx > start or blocks_new or not state:
+                save(key, {"blocks": blocks, "next": next_idx, "urls": crawl_urls,
+                           "doneAt": now if next_idx >= len(blocks) else None, "fetchedAt": now})
+            if next_idx > start:
+                log.info("discover: Common Crawl %s blocks %d-%d of %d read (%d URLs)",
+                         crawl_id, start, next_idx - 1, len(blocks), len(crawl_urls))
+        for u in crawl_urls:
+            if u not in seen_all:
+                seen_all.add(u)
+                found.append(u)
+    return found
+
+
 def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_RUN, sleep=time.sleep, now=None,
-               faculty_hosts=None, seeds=None):
+               faculty_hosts=None, seeds=None, cc_crawls=None, cc_blocks_per_run=CC_BLOCKS_PER_RUN):
     """{canonical url: newest capture timestamp} for every syllabus-looking file found so far.
-    Known hosts first, then the whole gmu.edu index with whatever page budget is left, then faculty
-    hosts by file name. Seeds have no capture (None): they are read live only."""
+    Common Crawl runs first under its own deadline, then known hosts and the whole gmu.edu index,
+    then faculty hosts by file name. Common Crawl URLs and seeds have no capture (None): they are
+    read live only."""
     faculty_hosts = FACULTY_HOSTS if faculty_hosts is None else faculty_hosts
     seeds = SEEDS if seeds is None else seeds
-    found, offline, budget, memory = {}, 0, [pages_per_run, time.monotonic() + INDEX_MINUTES * 60], {}
+    cc_crawls = CC_CRAWLS if cc_crawls is None else cc_crawls
+    found, offline, memory = {}, 0, {}
+    for url in commoncrawl_urls(fetcher, cache=cache, crawls=cc_crawls, blocks_per_run=cc_blocks_per_run,
+                                sleep=sleep, now=now):
+        if wanted(url):
+            found.setdefault(canonical(url), None)
+    budget = [pages_per_run, time.monotonic() + INDEX_MINUTES * 60]
     targets = [(f"{host}/", "prefix", SYLLABUS_URL, "") for host in hosts] + [("gmu.edu", "domain", SYLLABUS_URL, "")]
     targets += [(f"{host}/", "prefix", FILE_NAME_URL, "names") for host in faculty_hosts]
     for url, match, pattern, name in targets:
@@ -277,7 +653,7 @@ def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_R
         for timestamp, original in rows:
             if wanted(original):
                 canon = canonical(original)
-                found[canon] = max(found.get(canon, ""), timestamp)
+                found[canon] = max(found.get(canon) or "", timestamp)
     for seed in seeds:
         if wanted(seed):
             found.setdefault(canonical(seed), None)
