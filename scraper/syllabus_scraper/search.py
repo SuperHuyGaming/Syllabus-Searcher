@@ -784,7 +784,8 @@ def _process_result(
         return "skipped"
 
     content_type, text, text_hash = verified
-    text_db = getattr(store, "text_db", None) or store.db
+    text_db = getattr(store, "text_db", None)
+    text_db = store.db if text_db is None else text_db
     if text_hash in seen_hashes or _has_text_hash(text_db, text_hash):
         return "skipped"
     seen_hashes.add(text_hash)
