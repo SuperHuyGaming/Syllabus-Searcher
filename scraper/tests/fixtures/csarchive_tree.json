@@ -1,0 +1,27 @@
+{
+  "sha": "main-tree-sha",
+  "url": "https://api.github.com/repos/cs-gmu/cs-syllaby/git/trees/main",
+  "truncated": false,
+  "tree": [
+    {"path": "README.md", "type": "blob"},
+    {"path": "docs/index.md", "type": "blob"},
+    {"path": "docs/Markdown/.md", "type": "blob"},
+    {"path": "docs/Markdown/Fall2017.md", "type": "blob"},
+    {"path": "docs/Markdown/Spring2024.md", "type": "blob"},
+    {"path": "docs/Markdown/Fall2024.md", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2017/CS_469SoodA.html", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2017/CS_795BellJ.pdf", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2017/INFS_612MotroA.pdf", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2017/EC511SibleyE.html", "type": "blob"},
+    {"path": "docs/pdf_html/Spring2024/COMP_502EllisW.pdf", "type": "blob"},
+    {"path": "docs/pdf_html/Spring2024/CS_110Dimitriadis_Maddox-002_-003.html", "type": "blob"},
+    {"path": "docs/pdf_html/Spring2024/010.pdf", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2024/CS_109KamranfarAll_Sections.pdf", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2024/CS_110DimitriadisSDL3_DL4.html", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2024/CS_310AllAll.html", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2024/002.pdf", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2024/CS_450_550DengP005_007.pdf", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2024/CS_499_ISA564SeymerPAll.pdf", "type": "blob"},
+    {"path": "docs/pdf_html/Fall2024/SWE_621SoundararajanSDL1_002.pdf", "type": "blob"}
+  ]
+}
