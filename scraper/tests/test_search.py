@@ -41,7 +41,10 @@ class FakeMongoCollection:
         if not filt:
             return True
         for k, v in filt.items():
-            if doc.get(k) != v:
+            if isinstance(v, dict) and "$gte" in v:
+                if doc.get(k) is None or doc.get(k) < v["$gte"]:
+                    return False
+            elif doc.get(k) != v:
                 return False
         return True
 
@@ -77,7 +80,9 @@ class FakeMongoCollection:
 
 
 class FakeStore:
-    def __init__(self, coverage_doc=None, search_usage=None, search_state=None, syllabus_text=None, full=False):
+    def __init__(
+        self, coverage_doc=None, search_usage=None, search_state=None, syllabus_text=None, full=False, requests=None, daily=None
+    ):
         self.db = {
             "coverage": FakeMongoCollection([coverage_doc] if coverage_doc else []),
             "courses": FakeMongoCollection([]),
@@ -85,6 +90,8 @@ class FakeStore:
             "search_usage": FakeMongoCollection(search_usage or []),
             "search_state": FakeMongoCollection(search_state or []),
             "syllabus_hints": FakeMongoCollection([]),
+            "syllabus_requests": FakeMongoCollection(requests or []),
+            "analytics_daily": FakeMongoCollection(daily or []),
         }
         self.full = full
         self.files = {}
@@ -210,7 +217,7 @@ def test_budget_tracker_persists_across_runs():
     assert store.db["search_usage"].find_one({"_id": "2026-11-28"}) == {"_id": "2026-11-28", "queries": 3}
 
 
-def test_select_targets_orders_by_dept_size_and_respects_90_day_cooldown():
+def test_select_targets_orders_by_level_then_dept_size_and_respects_90_day_cooldown():
     now = datetime(2026, 11, 28, 12, 0, 0, tzinfo=timezone.utc)
     cov = {
         "_id": "gmu",
@@ -229,8 +236,49 @@ def test_select_targets_orders_by_dept_size_and_respects_90_day_cooldown():
     ]
     store = FakeStore(coverage_doc=cov, search_state=state)
     targets = search.select_targets(store.db, school="gmu", now=now)
-    # CS (60 courses) before HIST (20 courses); CS 112 skipped (<90d), CS 310 included (>90d), catalog order
-    assert targets == ["CS 310", "CS 321", "HIST 100"]
+    # Intro level first (HIST 100), then 300-level in catalog order; CS 112 skipped (<90d),
+    # CS 310 included (>90d), CS 321's failed search doesn't count.
+    assert targets == ["HIST 100", "CS 310", "CS 321"]
+
+
+def test_select_targets_lets_departments_take_turns_within_a_level():
+    cov = {
+        "_id": "gmu",
+        "school": "gmu",
+        "departments": [
+            {"dept": "MUSI", "courses": 259, "missingCourses": ["MUSI 103", "MUSI 101", "MUSI 102"]},
+            {"dept": "BIOL", "courses": 120, "missingCourses": ["BIOL 101", "BIOL 102"]},
+        ],
+    }
+    targets = search.select_targets(FakeStore(coverage_doc=cov).db, school="gmu")
+    assert targets == ["MUSI 101", "BIOL 101", "MUSI 102", "BIOL 102", "MUSI 103"]
+
+
+def test_select_targets_searches_requested_then_viewed_courses_first():
+    now = datetime(2026, 11, 28, 12, 0, 0, tzinfo=timezone.utc)
+    cov = {
+        "_id": "gmu",
+        "school": "gmu",
+        "departments": [
+            {"dept": "CS", "courses": 60, "missingCourses": ["CS 110", "CS 211", "CS 695"]},
+            {"dept": "MATH", "courses": 40, "missingCourses": ["MATH 046", "MATH 113", "MATH 446"]},
+        ],
+    }
+    requests = [
+        {"_id": "CS695", "school": "gmu", "count": 2},
+        {"_id": "MATH446", "school": "gmu", "count": 5},
+        {"_id": "unc:COMP110", "school": "unc", "count": 9},  # another school: ignored
+    ]
+    daily = [
+        {"_id": "2026-11-20", "courses": {"CS211": 3, "MATH113": 1}},
+        {"_id": "2026-11-27", "courses": {"MATH113": 4}},
+        {"_id": "2026-05-01", "courses": {"CS110": 50}},  # older than 90 days: ignored
+    ]
+    store = FakeStore(coverage_doc=cov, requests=requests, daily=daily)
+    targets = search.select_targets(store.db, school="gmu", now=now)
+    # Requests (5, 2), then views (MATH 113: 5, CS 211: 3), then the rest by level; the
+    # non-credit MATH 046 last.
+    assert targets == ["MATH 446", "CS 695", "MATH 113", "CS 211", "CS 110", "MATH 046"]
 
 
 class ErrorSession(FakeSession):
