@@ -117,7 +117,7 @@ SYLLABUS_URL = "urlkey:.*syllab.*"
 # "syl" anywhere ("211syl-07.html"), or a last path segment that starts with a course code ("cs367.html",
 # "math_113-fall.pdf"). The urlkey is lowercase; Wayback filters must match the whole key.
 FILE_NAME_URL = r"urlkey:.*(syl.*|/[a-z]{2,4}[-_]?\d{3}(?![0-9])[^/]*\.(pdf|html?|docx?))"
-DOCUMENT = re.compile(r"\.(pdf|html?|docx|php|aspx?)$|/$|^[^.]*$", re.I)  # last path segment
+DOCUMENT = re.compile(r"\.(pdf|html?|docx?|php|aspx?)$|/$|^[^.]*$", re.I)  # last path segment
 REWALK_DAYS = 90
 INDEX_PAGES_PER_RUN = 150
 # The archive slows to ~30 s a page when busy, so index reading also stops after this long and the
@@ -127,7 +127,7 @@ CLASSIFY_PER_RUN = 300
 TEXT_HEAD = 6000  # where a syllabus names its course and term
 CC_COLLINFO = "https://index.commoncrawl.org/collinfo.json"
 CC_DATA = "https://data.commoncrawl.org"
-CC_CRAWLS = 3  # newest crawls to read
+CC_CRAWLS = 12  # newest crawls to read (about two years; each is ~11 gmu.edu blocks, read once)
 CC_BLOCKS_PER_RUN = 200
 CC_MINUTES = 8  # own deadline, independent of INDEX_MINUTES
 CC_CLUSTER_WINDOW = 64 * 1024
@@ -712,7 +712,8 @@ def classify(fetcher, url, timestamp, known):
     if data is None:
         return None
     readable = docx.to_html(data) if docx.is_docx(data) else data
-    content_type = detect_content_type(readable or b"", url) if readable else None
+    hdr_ct = (getattr(res, "headers", None) or {}).get("Content-Type")
+    content_type = detect_content_type(readable or b"", url, header_content_type=hdr_ct) if readable else None
     if not content_type:
         return None
     text = extract_text(readable, content_type)

@@ -1,6 +1,6 @@
 const config = require('../src/config');
 const { checkUpload, summarize, summarizeCourse, cleanSummary, cleanRollup, redact, parseAnswer } = require('../src/lib/ai');
-const { htmlText } = require('../src/lib/text');
+const { fileText, htmlText } = require('../src/lib/text');
 
 const DETAILS = { course: 'CS 310', title: 'Data Structures', term: 'Fall 2024', section: '001', instructor: 'Ada Lovelace' };
 const TEXT = 'CS 310 Data Structures, Fall 2024, Section 001. Instructor: Dr. Ada Lovelace. Grading: 40% exams.';
@@ -146,6 +146,10 @@ describe('htmlText', () => {
   test('drops scripts, styles and tags and decodes entities', () => {
     const html = '<html><head><title>x</title></head><script>alert(1)</script><p>CS&nbsp;483 &amp; more&#33;</p><p>Next</p></html>';
     expect(htmlText(html).replace(/\s+/g, ' ').trim()).toBe('CS 483 & more! Next');
+  });
+
+  test('fileText skips application/msword without invoking PDF parser', async () => {
+    await expect(fileText(Buffer.from('\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', 'latin1'), 'application/msword')).resolves.toBe('');
   });
 });
 

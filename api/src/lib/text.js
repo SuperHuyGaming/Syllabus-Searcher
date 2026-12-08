@@ -33,7 +33,9 @@ async function pdfText(buffer) {
 }
 
 async function fileText(buffer, contentType) {
-  const raw = String(contentType).startsWith('text/html') ? htmlText(buffer.toString('utf8')) : await pdfText(buffer);
+  const type = String(contentType || '');
+  if (type.startsWith('application/msword')) return '';
+  const raw = type.startsWith('text/html') ? htmlText(buffer.toString('utf8')) : await pdfText(buffer);
   return tidy(raw);
 }
 

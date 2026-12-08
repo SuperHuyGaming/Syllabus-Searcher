@@ -358,6 +358,22 @@ describe('catalog routes', () => {
     expect(res.headers['Content-Security-Policy']).toMatch(/sandbox/);
   });
 
+  test('serves legacy .doc syllabi as downloadable attachments with a .doc filename', async () => {
+    const deps = fakes();
+    const docBytes = Buffer.from('\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1fake-doc', 'latin1');
+    deps.files.read.mockResolvedValue({
+      buffer: docBytes,
+      contentType: 'application/msword',
+      filename: 'bmed-603-syllabus',
+    });
+    const res = await createApp(deps)(event('GET', `/api/syllabi/${FILE_ID}`));
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['Content-Type']).toBe('application/msword');
+    expect(res.headers['Content-Disposition']).toBe('attachment; filename="bmed-603-syllabus.doc"');
+    expect(res.isBase64Encoded).toBe(true);
+    expect(Buffer.from(res.body, 'base64').equals(docBytes)).toBe(true);
+  });
+
   test('redirects linked syllabi on allowed hosts with a short cache', async () => {
     const deps = fakes();
     const link = 'https://d101vc9winf8ln.cloudfront.net/syllabuses/99/original/hist100.pdf';
