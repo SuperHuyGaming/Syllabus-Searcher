@@ -5,6 +5,7 @@ function fakeDb(docs) {
   const matches = (doc, filter) =>
     Object.entries(filter).every(([key, cond]) => {
       if (key === '$and') return cond.every((f) => matches(doc, f));
+      if (key === '$or') return cond.some((f) => matches(doc, f));
       if (cond && cond.$in) return cond.$in.includes(doc[key] ?? null);
       if (cond && cond.$regex !== undefined) return new RegExp(cond.$regex, cond.$options).test(doc[key] || '');
       return doc[key] === cond;
@@ -107,4 +108,25 @@ describe('several schools', () => {
     expect(await repo.schoolName('unc')).toBe('UNC');
     expect(await repo.schoolName('gmu')).toBe('GMU');
   });
+});
+
+test("codesWithSyllabi lists a school's catalog courses minus the coverage summary's missing ones", async () => {
+  const repo = createDepartments({
+    db: fakeDb({
+      courses: [
+        { _id: 'CS310', dept: 'CS', school: 'gmu' },
+        { _id: 'CS105', dept: 'CS' },
+        { _id: 'MATH113', dept: 'MATH', school: 'gmu' },
+        { _id: 'unc:COMP110', dept: 'unc:COMP', school: 'unc' },
+        { _id: 'unc:COMP210', dept: 'unc:COMP', school: 'unc' },
+      ],
+      coverage: [
+        { _id: 'gmu', school: 'gmu', departments: [{ dept: 'CS', missingCourses: ['CS 105'] }, { dept: 'MATH', missingCourses: ['MATH 113'] }] },
+        { _id: 'unc', school: 'unc', departments: [{ dept: 'COMP', missingCourses: ['COMP 210'] }] },
+      ],
+    }),
+  });
+  expect(await repo.codesWithSyllabi('gmu')).toEqual(['CS310']);
+  expect(await repo.codesWithSyllabi('unc')).toEqual(['unc:COMP110']);
+  expect(await repo.codesWithSyllabi('gatech')).toEqual([]);
 });

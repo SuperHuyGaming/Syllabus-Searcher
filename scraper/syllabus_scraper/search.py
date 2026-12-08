@@ -335,24 +335,67 @@ class BudgetTracker:
         return True
 
 
+# How far back course page views count as demand (analytics_daily, one document per day).
+DEMAND_DAYS = 90
+
+
+def _course_level(display):
+    """100 for 'CS 110', 300 for 'CS 310', 600 for 'CS 695'. Numbers under 100 (non-credit, like
+    'AE 010') and codes without a number sort last."""
+    match = re.search(r"\d+", display or "")
+    number = int(match.group()) if match else 0
+    return min(number // 100, 9) * 100 if number >= 100 else 999
+
+
+def _demand(db, school, now):
+    """Student demand for courses: {display code: (requests, page views)}.
+
+    Requests come from the "Request this syllabus" button (syllabus_requests), views from the
+    site's per-course counters over the last DEMAND_DAYS days (analytics_daily). Counts only."""
+    demand = {}
+
+    def add(code, requests=0, views=0):
+        if not coverage._code_belongs_to_school(code, school):
+            return
+        display = coverage.display_code(code)
+        old = demand.get(display, (0, 0))
+        demand[display] = (old[0] + requests, old[1] + views)
+
+    for doc in db["syllabus_requests"].find({}, {"count": 1}):
+        add(str(doc.get("_id", "")), requests=int(doc.get("count") or 0))
+    since = (now - timedelta(days=DEMAND_DAYS)).strftime("%Y-%m-%d")
+    for doc in db["analytics_daily"].find({"_id": {"$gte": since}}, {"courses": 1}):
+        for key, n in (doc.get("courses") or {}).items():
+            # Keys are stored escaped (see the API's encodeKey): "." -> %2E, "%" -> %25.
+            code = key.replace("%24", "$").replace("%2E", ".").replace("%25", "%")
+            add(code, views=int(n or 0))
+    return demand
+
+
 def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COOLDOWN_DAYS):
-    """Returns uncovered course display codes ordered by department size desc, then catalog order,
-    excluding courses searched within `cooldown_days`."""
+    """Returns uncovered course display codes in the order worth searching, skipping courses
+    searched within `cooldown_days`. The daily search budget is small (about 30 queries), so:
+
+    1. courses students asked for (most requests first),
+    2. then courses students opened (most page views first),
+    3. then the rest by level, intro courses first (100-level before 300-level before graduate),
+       which most students take. Within a level departments take turns (each one's first course,
+       then each one's second, ...), bigger departments first, so one big department doesn't use
+       up several days of searches.
+    """
     school = (school or DEFAULT_SCHOOL).strip().lower()
     now = now if now is not None else datetime.now(timezone.utc)
     cutoff = now - timedelta(days=cooldown_days)
 
     cov = coverage.get_or_compute_coverage(db, school=school, now=now)
-    departments = sorted(
-        cov.get("departments") or [],
-        key=lambda d: (-d.get("courses", 0), -d.get("withoutSyllabi", 0), d.get("dept", "")),
-    )
+    demand = _demand(db, school, now)
 
-    targets = []
+    candidates = []
     state_col = db["search_state"]
-    for dept in departments:
-        missing = sorted(dept.get("missingCourses") or [], key=coverage.natural_sort_key)
-        for code in missing:
+    for dept in cov.get("departments") or []:
+        size = dept.get("courses", 0)
+        turn = {}  # level -> how many of this department's courses at that level came before
+        for code in sorted(dept.get("missingCourses") or [], key=coverage.natural_sort_key):
             display = coverage.display_code(code)
             state = state_col.find_one({"_id": f"{school}:{display}"})
             # Only searches the API answered count; rows without "ok" (from runs whose
@@ -360,6 +403,17 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
             if state and state.get("ok") and state.get("lastSearched") is not None:
                 if _as_utc(state["lastSearched"]) > cutoff:
                     continue
+            requests_, views = demand.get(display, (0, 0))
+            level = _course_level(display)
+            turn[level] = turn.get(level, 0) + 1
+            candidates.append(
+                (-requests_, -views, level, turn[level], -size, coverage.natural_sort_key(display), display)
+            )
+    candidates.sort()
+    seen, targets = set(), []
+    for *_, display in candidates:
+        if display not in seen:
+            seen.add(display)
             targets.append(display)
     return targets
 

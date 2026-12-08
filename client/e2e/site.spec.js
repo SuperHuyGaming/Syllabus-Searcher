@@ -156,7 +156,7 @@ test('the course rollup leads the page, then the catalog prerequisites; details 
 
 test('a course without a rollup shows no rollup card', async ({ page }) => {
   await page.goto('/courses/CS105');
-  await expect(page.getByText('No syllabi for CS 105 yet.')).toBeVisible();
+  await expect(page.getByText('No syllabus yet.')).toBeVisible();
   await expect(page.getByTestId('course-rollup')).toHaveCount(0);
 });
 
@@ -249,9 +249,13 @@ test('a catalog course with no syllabi shows its details and asks for one', asyn
   await expect(page.getByRole('heading', { name: 'CS 105' })).toBeVisible();
   await expect(page.getByText('1 credit', { exact: true })).toBeVisible();
   await expect(page.getByText(/legal, social, and ethical issues/)).toBeVisible();
-  await expect(page.getByText('No syllabi for CS 105 yet.')).toBeVisible();
+  await expect(page.getByText('No syllabus yet.')).toBeVisible();
   await expect(page.getByLabel('Term')).toHaveCount(0);
-  await page.getByRole('link', { name: 'Upload' }).last().click();
+  // It still leads somewhere: nearby CS courses that do have syllabi.
+  const nearby = page.getByRole('region', { name: 'Other CS courses with syllabi' });
+  await expect(nearby.getByRole('link')).toHaveText([/CS 310/, /CS 483/]);
+  await expect(page.getByRole('button', { name: 'Request the CS 105 syllabus' })).toBeVisible();
+  await page.getByRole('main').getByRole('link', { name: 'Upload a syllabus' }).click();
   await expect(page).toHaveURL(/\/upload\?course=CS\+105$/);
   await expect(page.getByLabel('Course code')).toHaveValue('CS 105');
 });

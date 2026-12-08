@@ -102,7 +102,7 @@ describe('Course page special-topics and online hints', () => {
 
     renderCourse('MATH113');
     expect(await screen.findByText('A syllabus for this course was spotted online. Took it? Upload it.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Upload' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Upload a syllabus' })).toBeInTheDocument();
     const links = screen.getAllByRole('link');
     for (const link of links) {
       expect(link.getAttribute('href') || '').not.toMatch(/studocu|coursehero/i);
@@ -121,7 +121,7 @@ describe('Course page special-topics and online hints', () => {
     });
 
     renderCourse('MATH114');
-    expect(await screen.findByText(/Took this course\? Upload its syllabus/i)).toBeInTheDocument();
+    expect(await screen.findByText(/upload yours if you took it/i)).toBeInTheDocument();
     expect(screen.queryByText(/spotted online/i)).not.toBeInTheDocument();
   });
 
