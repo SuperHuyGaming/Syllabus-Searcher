@@ -1,3 +1,4 @@
+import gzip
 import io
 from html import escape
 import json
@@ -5,6 +6,7 @@ import re
 import zipfile
 
 import pytest
+import requests
 
 from syllabus_scraper import discover, docx, listings, sources
 from syllabus_scraper.parse import Term
@@ -289,8 +291,9 @@ def test_index_reading_stops_at_the_time_limit():
 
 @pytest.fixture(autouse=True)
 def no_seeds(monkeypatch):
-    """Other tests count every file read; the live seed list would add to them."""
+    """Other tests count every file read; the live seed list and Common Crawl would add to them."""
     monkeypatch.setattr(discover, "SEEDS", [])
+    monkeypatch.setattr(discover, "CC_CRAWLS", 0)
 
 
 def test_file_name_pattern_finds_faculty_syllabi_without_the_word():
@@ -339,3 +342,282 @@ def test_a_term_in_the_file_name_beats_a_date_in_the_text():
     url = "https://webdocs.gmu.edu/wp-content/uploads/CHEM-211-Syllabus_Spring_2026.pdf"
     row = discover.classify(FakeFetcher({url: html}), url, "20260101000000", lambda c: c in {"CHEM211", "MATH105"})
     assert row.codes == ["CHEM211"] and row.term == Term("Spring", 2026)
+
+
+# ---------- Common Crawl ----------
+
+def cdx_member(*entries):
+    """One gzip member of '<surt> <timestamp> <json>\\n' lines, as stored in a CC cdx-*.gz file."""
+    lines = [f"{surt} {ts} {json.dumps(obj)}" for surt, ts, obj in entries]
+    return gzip.compress(("\n".join(lines) + "\n").encode())
+
+
+def build_cdx_index(blocks):
+    """Builds (cluster_idx_bytes, {cdx_file: file_bytes}) from [(surt, ts, cdx_file, member_bytes), ...]."""
+    files, idx_lines = {}, []
+    for block_no, (surt, ts, cdx_file, member) in enumerate(blocks):
+        buf = files.setdefault(cdx_file, bytearray())
+        offset = len(buf)
+        buf.extend(member)
+        idx_lines.append(f"{surt} {ts}\t{cdx_file}\t{offset}\t{len(member)}\t{block_no}")
+    return ("\n".join(idx_lines) + "\n").encode(), {k: bytes(v) for k, v in files.items()}
+
+
+class SessionRes:
+    def __init__(self, content, status_code=200, headers=None):
+        self.content = content
+        self.status_code = status_code
+        self.headers = headers or {}
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+class FakeSession:
+    """Fake requests.Session serving byte-range blobs and/or scripted response queues."""
+
+    def __init__(self, routes):
+        self.routes = routes
+        self.calls = []
+
+    def get(self, url, headers=None, timeout=None, stream=False):
+        range_hdr = (headers or {}).get("Range")
+        self.calls.append((url, range_hdr))
+        for key, target in self.routes.items():
+            if key in url:
+                item = target.pop(0) if isinstance(target, list) else target
+                if isinstance(item, Exception):
+                    raise item
+                if isinstance(item, int):
+                    return SessionRes(b"", status_code=item)
+                if isinstance(item, SessionRes):
+                    return item
+                if callable(item):
+                    return item(url, range_hdr)
+                blob = item
+                if range_hdr and range_hdr.startswith("bytes="):
+                    start_s, end_s = range_hdr.removeprefix("bytes=").split("-", 1)
+                    start = int(start_s)
+                    end = min(int(end_s), len(blob) - 1)
+                    if start >= len(blob):
+                        return SessionRes(b"", status_code=416,
+                                          headers={"Content-Range": f"bytes */{len(blob)}"})
+                    slice_bytes = blob[start:end + 1]
+                    return SessionRes(
+                        slice_bytes, status_code=206,
+                        headers={"Content-Range": f"bytes {start}-{end}/{len(blob)}"},
+                    )
+                return SessionRes(blob, status_code=200,
+                                  headers={"Content-Length": str(len(blob))})
+        return SessionRes(b"", status_code=404)
+
+
+def _fetcher_with_session(pages=None, routes=None):
+    fetcher = FakeFetcher(pages or {})
+    fetcher.session = FakeSession(routes or {})
+    return fetcher
+
+
+def test_commoncrawl_binary_search_finds_block_range_including_block_before(monkeypatch):
+    monkeypatch.setattr(discover, "CC_CLUSTER_WINDOW", 180)
+    before = cdx_member(
+        ("edu,gmf)/a.pdf", "20260101000000", {"url": "https://gmf.edu/syllabus.pdf", "status": "200", "mime": "application/pdf"}),
+        ("edu,gmu)/early_syllabus.pdf", "20260101000000", {"url": "https://gmu.edu/early_syllabus.pdf", "status": "200", "mime": "application/pdf"}),
+    )
+    gmu_root = cdx_member(
+        ("edu,gmu)/Syllabus.html", "20260101000000", {"url": "https://www.gmu.edu/Syllabus.html", "status": "200", "mime": "text/html"}),
+    )
+    gmu_sub = cdx_member(
+        ("edu,gmu,mason)/~a/syl_syllabus.pdf", "20260101000000", {"url": "https://mason.gmu.edu/~a/syl_syllabus.pdf", "status": "200", "mime": "application/pdf"}),
+    )
+    after = cdx_member(
+        ("edu,gmw)/syllabus.pdf", "20260101000000", {"url": "https://gmw.edu/syllabus.pdf", "status": "200", "mime": "application/pdf"}),
+    )
+    blocks = []
+    for i in range(30):
+        blocks.append((f"com,site{i:02d})/index.html", "20260101000000", "cdx-00000.gz", cdx_member()))
+    blocks.append(("edu,gmf)/a.pdf", "20260101000000", "cdx-00001.gz", before))
+    blocks.append(("edu,gmu)/Syllabus.html", "20260101000000", "cdx-00001.gz", gmu_root))
+    blocks.append(("edu,gmu,mason)/~a/syl_syllabus.pdf", "20260101000000", "cdx-00002.gz", gmu_sub))
+    for i in range(30):
+        key = "edu,gmw)/syllabus.pdf" if i == 0 else f"org,site{i:02d})/index.html"
+        blocks.append((key, "20260101000000", "cdx-00003.gz", after))
+
+    cluster_idx, cdx_files = build_cdx_index(blocks)
+    collinfo = json.dumps([{"id": "CC-MAIN-2026-47"}]).encode()
+    routes = {"collinfo.json": collinfo, "cluster.idx": cluster_idx, **cdx_files}
+    fetcher = _fetcher_with_session(routes=routes)
+    cache = FakeCache()
+    urls = discover.commoncrawl_urls(fetcher, cache=cache, crawls=1, sleep=lambda _: None)
+
+    assert urls == [
+        "https://gmu.edu/early_syllabus.pdf",
+        "https://www.gmu.edu/Syllabus.html",
+        "https://mason.gmu.edu/~a/syl_syllabus.pdf",
+    ]
+    cluster_calls = [c for c in fetcher.session.calls if "cluster.idx" in c[0]]
+    # Binary search read only a small fraction of the ~3.5 KB cluster.idx (not all ~20 windows).
+    assert len(cluster_calls) < 10
+    assert len(cache.pages["discover:commoncrawl:CC-MAIN-2026-47"]["blocks"]) == 3
+
+
+def test_commoncrawl_binary_search_no_exact_gmu_line_still_reads_block_before(monkeypatch):
+    monkeypatch.setattr(discover, "CC_CLUSTER_WINDOW", 180)
+    before = cdx_member(
+        ("edu,gmf)/a.html", "20260101000000", {"url": "https://gmf.edu/syllabus.html", "status": "200"}),
+        ("edu,gmu,webdocs)/syl.pdf", "20260101000000", {"url": "https://webdocs.gmu.edu/syllabus.pdf", "status": "200"}),
+    )
+    blocks = [(f"com,a{i:02d})/", "20260101000000", "cdx-00000.gz", cdx_member()) for i in range(20)]
+    blocks.append(("edu,gmf)/a.html", "20260101000000", "cdx-00001.gz", before))
+    blocks.extend((f"edu,gmw{i:02d})/", "20260101000000", "cdx-00002.gz", cdx_member()) for i in range(20))
+
+    cluster_idx, cdx_files = build_cdx_index(blocks)
+    collinfo = json.dumps([{"id": "CC-MAIN-2026-47"}]).encode()
+    fetcher = _fetcher_with_session(routes={"collinfo.json": collinfo, "cluster.idx": cluster_idx, **cdx_files})
+    urls = discover.commoncrawl_urls(fetcher, cache=FakeCache(), crawls=1, sleep=lambda _: None)
+    assert urls == ["https://webdocs.gmu.edu/syllabus.pdf"]
+
+
+def test_commoncrawl_gzip_parsing_filtering_and_oversized_200_rejected():
+    from datetime import datetime, timezone
+
+    member = cdx_member(
+        ("edu,gmu)/", "20260101000000", {"url": "https://gmu.edu/Syllabus-2026.pdf", "status": "200", "mime": "application/pdf"}),
+        ("edu,gmu,mason)/", "20260101000000", {"url": "https://mason.gmu.edu/~a/404_syllabus.pdf", "status": "404", "mime": "text/html"}),
+        ("edu,gmu,mason)/", "20260101000000", {"url": "https://mason.gmu.edu/~a/about.html", "status": "200", "mime": "text/html"}),
+        ("edu,gmu,webdocs)/", "20260101000000", {"url": "https://webdocs.gmu.edu/SYLLABUS.docx", "status": 200, "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}),
+        ("edu,notgmu)/", "20260101000000", {"url": "https://notgmu.edu/syllabus.pdf", "status": "200", "mime": "application/pdf"}),
+        ("com,example)/", "20260101000000", {"url": "https://example.com/gmu.edu/syllabus.pdf", "status": "200", "mime": "application/pdf"}),
+    )
+    cluster_idx, cdx_files = build_cdx_index([("edu,gmu)/", "20260101000000", "cdx-00000.gz", member)])
+    collinfo = json.dumps([{"id": "CC-MAIN-2026-47"}]).encode()
+    now = datetime(2026, 12, 8, tzinfo=timezone.utc)
+    cache = FakeCache()
+    fetcher = _fetcher_with_session(routes={"collinfo.json": collinfo, "cluster.idx": cluster_idx, **cdx_files})
+    urls = discover.commoncrawl_urls(fetcher, cache=cache, crawls=1, sleep=lambda _: None, now=now)
+    assert urls == ["https://gmu.edu/Syllabus-2026.pdf", "https://webdocs.gmu.edu/SYLLABUS.docx"]
+    assert cache.pages["discover:commoncrawl:CC-MAIN-2026-47"]["doneAt"] == now
+
+    # Finished crawl is never read again; only collinfo.json is requested.
+    fetcher2 = _fetcher_with_session(routes={"collinfo.json": collinfo})
+    assert discover.commoncrawl_urls(fetcher2, cache=cache, crawls=1, sleep=lambda _: None, now=now) == urls
+    assert fetcher2.session.calls == [(discover.CC_COLLINFO, None)]
+
+    # Oversized HTTP 200 on a Range request (server ignoring Range) is rejected without crashing.
+    huge_200 = SessionRes(b"", status_code=200, headers={"Content-Length": str(discover.CC_MAX_200_BYTES + 1)})
+    fetcher3 = _fetcher_with_session(routes={"collinfo.json": collinfo, "cluster.idx": huge_200})
+    assert discover.commoncrawl_urls(fetcher3, cache=FakeCache(), crawls=1, sleep=lambda _: None) == []
+
+
+def test_commoncrawl_resumes_at_next_block():
+    cluster_idx, cdx_files = build_cdx_index([
+        ("edu,gmu)/a", "20260101000000", "cdx-00000.gz",
+         cdx_member(("edu,gmu)/a", "20260101000000", {"url": "https://gmu.edu/syl0_syllabus.pdf", "status": "200"}))),
+        ("edu,gmu)/b", "20260101000000", "cdx-00000.gz",
+         cdx_member(("edu,gmu)/b", "20260101000000", {"url": "https://gmu.edu/syl1_syllabus.pdf", "status": "200"}))),
+        ("edu,gmu)/c", "20260101000000", "cdx-00001.gz",
+         cdx_member(("edu,gmu)/c", "20260101000000", {"url": "https://gmu.edu/syl2_syllabus.pdf", "status": "200"}))),
+    ])
+    collinfo = json.dumps([{"id": "CC-MAIN-2026-47"}]).encode()
+    routes = {"collinfo.json": collinfo, "cluster.idx": cluster_idx, **cdx_files}
+    cache = FakeCache()
+
+    urls1 = discover.commoncrawl_urls(_fetcher_with_session(routes=routes), cache=cache, crawls=1,
+                                    blocks_per_run=2, sleep=lambda _: None)
+    assert urls1 == ["https://gmu.edu/syl0_syllabus.pdf", "https://gmu.edu/syl1_syllabus.pdf"]
+    state = cache.pages["discover:commoncrawl:CC-MAIN-2026-47"]
+    assert state["next"] == 2 and state["doneAt"] is None and len(state["blocks"]) == 3
+
+    fetcher2 = _fetcher_with_session(routes=routes)
+    urls2 = discover.commoncrawl_urls(fetcher2, cache=cache, crawls=1, blocks_per_run=2, sleep=lambda _: None)
+    assert urls2 == [
+        "https://gmu.edu/syl0_syllabus.pdf",
+        "https://gmu.edu/syl1_syllabus.pdf",
+        "https://gmu.edu/syl2_syllabus.pdf",
+    ]
+    assert cache.pages["discover:commoncrawl:CC-MAIN-2026-47"]["doneAt"] is not None
+    # Resumed directly at block 2 (cdx-00001.gz), without re-reading cluster.idx or cdx-00000.gz.
+    assert not any("cluster.idx" in u or "cdx-00000.gz" in u for u, _ in fetcher2.session.calls)
+    assert any("cdx-00001.gz" in u for u, _ in fetcher2.session.calls)
+
+
+def test_commoncrawl_retries_and_skips_failures_without_crashing():
+    assert discover.commoncrawl_urls(_fetcher_with_session(routes={}), cache=FakeCache(),
+                                     crawls=2, sleep=lambda _: None) == []
+
+    cluster_idx, cdx_files = build_cdx_index([
+        ("edu,gmu)/ok", "20260101000000", "cdx-00000.gz",
+         cdx_member(("edu,gmu)/ok", "20260101000000", {"url": "https://mason.gmu.edu/~ok/syllabus.pdf", "status": "200"}))),
+    ])
+    collinfo = json.dumps([{"id": "CC-MAIN-2026-47"}, {"id": "CC-MAIN-2026-40"}]).encode()
+    routes = {
+        "collinfo.json": collinfo,
+        "CC-MAIN-2026-47/indexes/cluster.idx": 503,
+        "CC-MAIN-2026-40/indexes/cluster.idx": cluster_idx,
+        "CC-MAIN-2026-40/indexes/cdx-00000.gz": [
+            requests.ConnectionError("reset"),
+            504,
+            b"not-gzip",
+            SessionRes(cdx_files["cdx-00000.gz"], status_code=206),
+        ],
+    }
+    pauses = []
+    urls = discover.commoncrawl_urls(_fetcher_with_session(routes=routes), cache=FakeCache(),
+                                    crawls=2, sleep=pauses.append)
+    assert urls == ["https://mason.gmu.edu/~ok/syllabus.pdf"]
+    assert discover.CC_PAUSE in pauses and discover.CC_PAUSE * 2 in pauses
+
+
+def test_commoncrawl_respects_own_deadline_independently_of_archive_walk(monkeypatch):
+    import time as _time
+
+    cluster_idx, cdx_files = build_cdx_index([
+        ("edu,gmu)/a", "20260101000000", "cdx-00000.gz",
+         cdx_member(("edu,gmu)/a", "20260101000000", {"url": "https://mason.gmu.edu/~cc/syllabus.pdf", "status": "200"}))),
+    ])
+    collinfo = json.dumps([{"id": "CC-MAIN-2026-47"}]).encode()
+    fetcher = _fetcher_with_session(routes={"collinfo.json": collinfo, "cluster.idx": cluster_idx, **cdx_files})
+
+    # Expired own deadline makes zero requests.
+    assert discover.commoncrawl_urls(fetcher, cache=FakeCache(), crawls=1,
+                                     deadline=_time.monotonic() - 1, sleep=lambda _: None) == []
+    assert fetcher.session.calls == []
+
+    # In candidates(), Common Crawl still runs with its own CC_MINUTES even when INDEX_MINUTES is 0.
+    monkeypatch.setattr(discover, "INDEX_MINUTES", 0)
+    fetcher2 = _fetcher_with_session(
+        pages={"showNumPages": b"1", "/cdx/search/cdx": cdx(("20240101000000", "http://mason.gmu.edu/ia_syllabus.pdf"))},
+        routes={"collinfo.json": collinfo, "cluster.idx": cluster_idx, **cdx_files},
+    )
+    found = discover.candidates(fetcher2, cache=FakeCache(), hosts=["mason.gmu.edu"], faculty_hosts=[],
+                                cc_crawls=1, sleep=lambda _: None)
+    assert found == {"https://mason.gmu.edu/~cc/syllabus.pdf": None}
+    assert fetcher2.calls == []  # archive walk skipped due to INDEX_MINUTES=0, CC still ran
+
+
+def test_candidates_adds_commoncrawl_live_only_without_overriding_archive():
+    member = cdx_member(
+        ("edu,gmu,mason)/a", "20260101000000", {"url": "https://mason.gmu.edu/~a/syllabus.pdf", "status": "200"}),
+        ("edu,gmu,mason)/b", "20260101000000", {"url": "https://mason.gmu.edu/~b/new_syllabus.pdf", "status": "200"}),
+        ("edu,gmu,mason)/c", "20260101000000", {"url": "https://mason.gmu.edu/~b/syllabus.jpg", "status": "200"}),
+        ("edu,gmu,cs)/x", "20260101000000", {"url": "https://cs.gmu.edu/syllabi/x.pdf", "status": "200"}),
+    )
+    cluster_idx, cdx_files = build_cdx_index([("edu,gmu)/", "20260101000000", "cdx-00000.gz", member)])
+    collinfo = json.dumps([{"id": "CC-MAIN-2026-47"}]).encode()
+    fetcher = _fetcher_with_session(
+        pages={
+            "showNumPages": b"1",
+            "url=mason.gmu.edu": cdx(("20240101000000", "http://mason.gmu.edu:80/~a/syllabus.pdf")),
+            "/cdx/search/cdx": cdx(),
+        },
+        routes={"collinfo.json": collinfo, "cluster.idx": cluster_idx, **cdx_files},
+    )
+    found = discover.candidates(
+        fetcher, cache=FakeCache(), hosts=["mason.gmu.edu"], faculty_hosts=[],
+        cc_crawls=1, sleep=lambda _: None,
+    )
+    assert found == {
+        "https://mason.gmu.edu/~a/syllabus.pdf": "20240101000000",
+        "https://mason.gmu.edu/~b/new_syllabus.pdf": None,
+    }
