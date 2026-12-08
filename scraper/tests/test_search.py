@@ -40,7 +40,8 @@ class FakeMongoCollection:
         self.indexes = []
 
     def create_index(self, keys, **kwargs):
-        self.indexes.append((keys, kwargs))
+        if (keys, kwargs) not in self.indexes:  # like MongoDB: creating an existing index is a no-op
+            self.indexes.append((keys, kwargs))
 
     def insert_one(self, doc):
         self.docs.append(dict(doc))
