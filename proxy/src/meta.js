@@ -47,6 +47,15 @@ export function pagePath(url) {
 	return query ? `${path}?${query}` : path;
 }
 
+// Search engine and link-preview crawlers. They get the same page as everyone else; the proxy only
+// waits longer for its course title, since a crawler that gets the generic title files the page
+// under it. Visitors never wait more than the short timeout.
+const CRAWLER = /googlebot|google-inspectiontool|bingbot|duckduckbot|applebot|yandex|baiduspider|slurp|facebookexternalhit|twitterbot|linkedinbot|slackbot|discordbot/i;
+
+export function isCrawler(userAgent) {
+	return CRAWLER.test(userAgent || '');
+}
+
 export function courseMeta(course) {
 	if (!course || !course.code) return null;
 	const schoolName = SCHOOL_NAMES[course.school] || SCHOOL_NAMES.gmu;

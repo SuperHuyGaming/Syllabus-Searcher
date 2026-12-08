@@ -2,9 +2,13 @@
 // the visitor's IP (X-Client-Ip) with a shared secret so the API rate-limits uploads
 // per visitor instead of per Cloudflare address. Course pages also get their own title and
 // description in the HTML (meta.js), for link previews and search engines.
-import { courseFromPath, courseMeta, pagePath } from './meta.js';
+import { courseFromPath, courseMeta, isCrawler, pagePath } from './meta.js';
 
 const API_TIMEOUT_MS = 1500; // a slow API never holds up the page: it goes out with the generic title
+// Crawlers wait longer: a cold course lookup can take 2-3 s, and without it Google sees the generic title.
+const CRAWLER_TIMEOUT_MS = 8000;
+// Course titles change rarely; Cloudflare keeps each lookup an hour so cold lookups are rare.
+const META_CACHE_SECONDS = 3600;
 
 export default {
 	async fetch(request, env, ctx) {
@@ -44,7 +48,7 @@ export default {
 		const code = courseFromPath(url.pathname);
 		if (code) {
 			try {
-				const meta = await courseMetaFor(origin, code);
+				const meta = await courseMetaFor(origin, code, isCrawler(request.headers.get('user-agent')) ? CRAWLER_TIMEOUT_MS : API_TIMEOUT_MS);
 				if (meta) return withMeta(out, meta, site);
 			} catch (err) {
 				console.error('course meta', err?.message);
@@ -55,13 +59,13 @@ export default {
 	},
 };
 
-async function courseMetaFor(origin, code) {
+async function courseMetaFor(origin, code, timeoutMs) {
 	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	try {
 		const res = await fetch(`https://${origin}/api/courses/${encodeURIComponent(code)}`, {
 			signal: controller.signal,
-			cf: { cacheTtl: 300, cacheEverything: true },
+			cf: { cacheTtl: META_CACHE_SECONDS, cacheEverything: true },
 		});
 		if (!res.ok) return null;
 		return courseMeta(await res.json());

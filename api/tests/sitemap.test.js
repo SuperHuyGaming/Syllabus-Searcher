@@ -143,4 +143,37 @@ describe('GET /api/sitemap.xml route', () => {
     expect(res.body).toContain('<loc>https://findmysyllabus.bentruong.dev/professors/ada-lovelace</loc>');
     expect(res.body).toContain('<lastmod>2026-11-02</lastmod>');
   });
+
+  test('when the full syllabus list is slow, lists courses with syllabi from the catalog instead', async () => {
+    jest.useFakeTimers();
+    try {
+      const deps = {
+        catalog: {
+          listOfferings: jest.fn(() => new Promise(() => {})), // a cold scan that outlasts the wait
+          getStatus: jest.fn().mockResolvedValue({ scrapedAt: '2026-11-02T09:40:00.000Z' }),
+        },
+        departments: {
+          schools: jest.fn().mockResolvedValue([{ key: 'gmu' }, { key: 'unc' }]),
+          codesWithSyllabi: jest.fn(async (school) => (school === 'unc' ? ['unc:COMP110'] : ['CS310', 'CS483'])),
+        },
+        files: {},
+        uploads: {},
+        search: {},
+      };
+      const pending = createApp(deps)({
+        rawPath: '/api/sitemap.xml',
+        headers: { host: 'findmysyllabus.bentruong.dev' },
+        requestContext: { http: { method: 'GET', sourceIp: '1.2.3.4' } },
+      });
+      await jest.advanceTimersByTimeAsync(8000);
+      const res = await pending;
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['Cache-Control']).toContain('s-maxage=300');
+      expect(res.body).toContain('<loc>https://findmysyllabus.bentruong.dev/courses/CS483</loc>');
+      expect(res.body).toContain('<loc>https://findmysyllabus.bentruong.dev/courses/unc:COMP110</loc>');
+      expect(res.body).not.toContain('/professors/');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

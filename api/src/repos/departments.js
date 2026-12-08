@@ -91,6 +91,18 @@ function createDepartments({ db } = {}) {
     },
 
     // One department's catalog courses (code, display, title).
+    // One school's course codes that have syllabi, from the catalog and the scraper's coverage
+    // summary (catalog minus each subject's missing courses). A fast stand-in for scanning every
+    // syllabus record, used by the sitemap when that scan isn't ready.
+    async codesWithSyllabi(school = DEFAULT_SCHOOL) {
+      const cov = await coverage.getCoverage(school);
+      if (!cov) return [];
+      const missing = new Set(cov.departments.flatMap((d) => d.missingCourses));
+      const docs = await (await collection('courses')).find(inSchool(school), { projection: { _id: 1 } }).toArray();
+      // Missing courses are listed as shown ("COMP 110"), without the school prefix.
+      return docs.map((d) => d._id).filter((code) => !missing.has(displayCourse(code)));
+    },
+
     async courses(dept) {
       const docs = await (await collection('courses')).find({ dept }, { projection: { title: 1 } }).toArray();
       return docs.map(({ _id, title }) => ({ code: _id, display: displayCourse(_id), title }));
