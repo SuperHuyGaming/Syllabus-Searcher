@@ -61,12 +61,16 @@ HOSTS = [
     "carter.gmu.edu", "carterschool.gmu.edu", "ses.gmu.edu", "rht.gmu.edu", "cec.gmu.edu", "volgenau.gmu.edu",
     "bioengineering.gmu.edu", "me.gmu.edu", "mechanical.gmu.edu", "cyber.gmu.edu", "c5i.gmu.edu", "cnl.gmu.edu",
     "krasnow.gmu.edu", "politicalscience.gmu.edu",
-    "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "bas.gmu.edu", "computing.gmu.edu", "honorscollege.gmu.edu",
+    "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "nlp.cs.gmu.edu", "c4i.gmu.edu", "seor.vse.gmu.edu",
+    "bas.gmu.edu", "computing.gmu.edu", "honorscollege.gmu.edu",
 ]
 # Faculty home pages often name a syllabus after the course ("cs367.html", "211syl.pdf") without the
 # word "syllabus", so these hosts are also read with FILE_NAME_URL (its own index walk and bookmark).
 # webdocs names them the same way ("HAP-396_DL1-DL2_Spring-2026_Cohen.pdf").
-FACULTY_HOSTS = ["webdocs.gmu.edu", "people-ece.vse.gmu.edu", "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "mason.gmu.edu"]
+FACULTY_HOSTS = [
+    "webdocs.gmu.edu", "people-ece.vse.gmu.edu", "people.cs.gmu.edu", "kpmoran.cs.gmu.edu",
+    "mason.gmu.edu", "c4i.gmu.edu", "seor.vse.gmu.edu", "physics.gmu.edu",
+]
 # Live, dated syllabi on faculty sites that the archive doesn't hold yet (checked 2026-12-08). They are read
 # like any other candidate (each verdict is kept), without an archive copy to fall back to.
 SEEDS = [
@@ -106,6 +110,69 @@ SEEDS = [
     "https://people-ece.vse.gmu.edu/kwage/courses/syllabi/ece590_fall2016_syllabus.pdf",
     "https://people-ece.vse.gmu.edu/kwage/courses/syllabi/ece754_spring2021_syllabus.pdf",
     "https://people-ece.vse.gmu.edu/kwage/courses/syllabi/ece754_spring2019_syllabus.pdf",
+    # Live CS syllabi on nlp.cs.gmu.edu and people.cs.gmu.edu (verified 200 on 2026-12-08).
+    "https://nlp.cs.gmu.edu/course/cs478-fall23/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs478-fall24/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs478-fall26/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs478-spring23/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs499-spring21/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs499-spring22/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs678-fall22/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs678-fall23/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs678-fall24/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs678-fall25/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs678-fall26/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs678-spring23/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs678-spring24/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs688-spring22/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs695-fall20/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs695-fall21/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs795-fall25/syllabus/",
+    "https://nlp.cs.gmu.edu/course/cs795-fall26/syllabus/",
+    "https://nlp.cs.gmu.edu/course2/cs499-spring21/syllabus/",
+    "https://people.cs.gmu.edu/~gordon/teaching/crypto/syllabus.html",
+    # Live CYSE / SYST / OR / ISA syllabi on c4i.gmu.edu (verified 200 on 2026-12-08).
+    "https://c4i.gmu.edu/~pcosta/syllabi/CYSE220_S16_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/CYSE700_S25_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/ISA763_F14_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/OR719_S10_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/OR719_S14_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst221_S12_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst221_S13_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst371_S13_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst371_S14_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst371_S15_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst371_S16_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst473_F09_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst542_F12_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst542_F13_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst542_F14_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst542_F15_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst542_F16_Syllabus.pdf",
+    "https://c4i.gmu.edu/~pcosta/syllabi/Syst542_S09_Syllabus.pdf",
+    # Live SYST / OR / STAT / IT syllabi on seor.vse.gmu.edu (verified 200 on 2026-12-08).
+    "https://seor.vse.gmu.edu/~klaskey/SYST664/Syllabus.html",
+    "https://seor.vse.gmu.edu/~klaskey/SYST210/",
+    "http://seor.vse.gmu.edu/~cchen9/or335.htm",
+    "http://seor.vse.gmu.edu/~cchen9/or645.htm",
+    "http://seor.vse.gmu.edu/~cchen9/it735.htm",
+    # Live PUAD / SYST / OR / PHYS syllabi on mason.gmu.edu and physics.gmu.edu (verified 200 on 2026-12-08).
+    "https://mason.gmu.edu/~jconant/courses/2004fall/PUAD502SyllabusFall04.pdf",
+    "https://mason.gmu.edu/~jconant/courses/2004fall/PUAD700Syl.Fall04.pdf",
+    "https://mason.gmu.edu/~jconant/courses/2005fall/PUAD502Fall05.pdf",
+    "https://mason.gmu.edu/~jconant/courses/2005fall/PUAD700Fall05.pdf",
+    "https://mason.gmu.edu/~jconant/courses/2006fall/PUAD502SylFall2006.pdf",
+    "https://mason.gmu.edu/~jconant/courses/2006fall/PUAD700SylFall2006.pdf",
+    "https://mason.gmu.edu/~jconant/courses/2006summer/PUAD700Syl.Summer06.pdf",
+    "https://mason.gmu.edu/~jconant/courses/2007summer/PUAD700SylSummer2007.pdf",
+    "https://mason.gmu.edu/~jshortle/syst320.html",
+    "https://mason.gmu.edu/~rpolyak/Courses/OR441.pdf",
+    "https://mason.gmu.edu/~rpolyak/Courses/OR541.pdf",
+    "https://mason.gmu.edu/~rpolyak/Courses/OR641.pdf",
+    "https://mason.gmu.edu/~rpolyak/Courses/OR649.pdf",
+    "https://mason.gmu.edu/~rpolyak/Courses/OR741.html",
+    "https://mason.gmu.edu/~rpolyak/Courses/OR784.pdf",
+    "http://physics.gmu.edu/~dmaria/phys260spring2011/syllabusphys260.html",
 ]
 # Sites other sources already read; their files would only be read twice.
 SKIP_HOSTS = {

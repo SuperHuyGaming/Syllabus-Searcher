@@ -114,6 +114,8 @@ def test_georgesquared_bmed_and_gch():
     assert cos.parse_course("EVPP 490/BIOL 417/GCH 305 One Health") == (
         ["EVPP490", "BIOL417", "GCH305"], "N/A", "One Health"
     )
+    assert "POGO" in cos.SUBJECTS
+    assert cos.parse_course("POGO 550-001 Environmental Policy") == (["POGO550"], "001", "Environmental Policy")
 
     gs_index = """
     <main>
