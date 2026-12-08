@@ -129,6 +129,7 @@ jobs:
           add MongoDbName "$MONGODB_DB"
           add MongoDbUri2 "$MONGODB_URI_2"
           add MongoDbUri3 "$MONGODB_URI_3"
+          add TextCluster "${{ vars.TEXT_CLUSTER }}"
           add SupabaseUrl "$SUPABASE_URL"
           add SupabaseServiceRoleKey "$SUPABASE_SERVICE_ROLE_KEY"
           add AdminEmails "$ADMIN_EMAILS"

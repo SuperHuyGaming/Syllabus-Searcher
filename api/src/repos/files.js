@@ -329,4 +329,4 @@ function createFiles({ db, pool, makeBucket = gridFsBucket, stored, r2 } = {}) {
   };
 }
 
-module.exports = { createFiles, getDb, isAllowedLink, readFileBuffer, createR2Client };
+module.exports = { createFiles, getDb, connect, isAllowedLink, readFileBuffer, createR2Client };
