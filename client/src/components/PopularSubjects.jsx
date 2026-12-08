@@ -1,18 +1,56 @@
 import { Link as RouterLink } from 'react-router-dom';
-import { Box, ButtonBase, Typography } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { Box, ButtonBase, Stack, Typography } from '@mui/material';
+import { api } from '../api';
+import { coursePath } from '../lib/courses';
 import { popularSubjects } from '../lib/suggest';
 import { countLabel } from '../lib/plural';
 import { RADIUS } from '../theme';
 
-// Under a school's search box, before a subject is picked: the subjects with the most syllabi,
-// so a first-time visitor sees what's here and has somewhere to start. Real counts only.
+// Under a school's search box, before a subject is picked: the courses students open most and
+// the subjects with the most syllabi, so a first-time visitor has somewhere to start. Real data only.
 export default function PopularSubjects({ school, departments, limit = 9 }) {
   const subjects = popularSubjects(departments.filter((d) => (d.withSyllabi ?? 0) > 0), limit);
-  if (subjects.length === 0) return null;
+  const { data } = useQuery({
+    queryKey: ['popular-courses', school.key],
+    queryFn: () => api.popularCourses(school.key),
+    staleTime: 30 * 60 * 1000,
+  });
+  // A short list reads as thin rather than popular, so it waits for at least three courses.
+  const courses = (data?.courses || []).length >= 3 ? data.courses : [];
+
+  if (subjects.length === 0 && courses.length === 0) return null;
   return (
-    <Box component="section" aria-labelledby="popular-subjects-heading">
-      <Typography id="popular-subjects-heading" variant="h6" component="h2" sx={{ mb: { xs: 1, sm: 1.5 } }}>
-        Subjects with the most syllabi
+    <Stack spacing={{ xs: 3, sm: 4 }}>
+      {courses.length > 0 && (
+        <StartList
+          id="popular-courses-heading"
+          title="Courses students open most"
+          items={courses.map((c) => ({ key: c.code, to: coursePath(c.code), name: c.display, detail: c.title }))}
+        />
+      )}
+      {subjects.length > 0 && (
+        <StartList
+          id="popular-subjects-heading"
+          title="Subjects with the most syllabi"
+          items={subjects.map((d) => ({
+            key: d.code,
+            to: `/?${new URLSearchParams({ school: school.key, dept: d.display })}`,
+            name: d.name,
+            detail: d.display,
+            accent: `${countLabel(d.withSyllabi, 'course')} with syllabi`,
+          }))}
+        />
+      )}
+    </Stack>
+  );
+}
+
+function StartList({ id, title, items }) {
+  return (
+    <Box component="section" aria-labelledby={id}>
+      <Typography id={id} variant="h6" component="h2" sx={{ mb: { xs: 1, sm: 1.5 } }}>
+        {title}
       </Typography>
       <Box
         component="ul"
@@ -25,11 +63,11 @@ export default function PopularSubjects({ school, departments, limit = 9 }) {
           gap: { xs: 1, sm: 1.5 },
         }}
       >
-        {subjects.map((d) => (
-          <Box component="li" key={d.code} sx={{ minWidth: 0 }}>
+        {items.map((item) => (
+          <Box component="li" key={item.key} sx={{ minWidth: 0 }}>
             <ButtonBase
               component={RouterLink}
-              to={`/?${new URLSearchParams({ school: school.key, dept: d.display })}`}
+              to={item.to}
               sx={{
                 width: '100%',
                 minHeight: 56,
@@ -47,10 +85,18 @@ export default function PopularSubjects({ school, departments, limit = 9 }) {
             >
               <Box sx={{ minWidth: 0 }}>
                 <Typography sx={{ fontWeight: 600, lineHeight: 1.3 }} noWrap>
-                  {d.name}
+                  {item.name}
                 </Typography>
                 <Typography variant="body2" color="text.secondary" noWrap>
-                  {d.display} · <Box component="span" sx={{ color: 'primary.main', fontWeight: 600 }}>{countLabel(d.withSyllabi, 'course')} with syllabi</Box>
+                  {item.detail}
+                  {item.accent && (
+                    <>
+                      {' · '}
+                      <Box component="span" sx={{ color: 'primary.main', fontWeight: 600 }}>
+                        {item.accent}
+                      </Box>
+                    </>
+                  )}
                 </Typography>
               </Box>
             </ButtonBase>

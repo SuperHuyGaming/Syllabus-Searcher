@@ -33,6 +33,7 @@ export const api = {
   // Names, links and course codes only, for search suggestions.
   // One professor's page: just that professor, not the whole list.
   professor: (slug, school) => json(`/professors?${withSchool({ slug }, school)}`),
+  popularCourses: (school) => json(`/popular-courses?${withSchool({}, school)}`),
   professorNames: (school) => json(`/professors?${withSchool({ brief: '1' }, school)}`),
   status: () => json('/status'),
   search: (q, school) => json(`/search?${withSchool({ q }, school)}`),

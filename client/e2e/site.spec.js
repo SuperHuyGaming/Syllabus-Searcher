@@ -508,3 +508,11 @@ test('a school page lists the subjects with the most syllabi under the search', 
   await expect(page).toHaveURL(/dept=CS/);
   await expect(page.getByRole('region', { name: 'Subjects with the most syllabi' })).toHaveCount(0);
 });
+
+test('a school page lists the courses students open most, linking to each course', async ({ page }) => {
+  await page.goto('/?school=gmu');
+  const list = page.getByRole('region', { name: 'Courses students open most' });
+  await expect(list.getByRole('link')).toHaveCount(3);
+  await list.getByRole('link', { name: /CS 310/ }).click();
+  await expect(page).toHaveURL(/\/courses\/CS310$/);
+});
