@@ -166,6 +166,22 @@ def save_row(store, fetcher, timestamp, row, codes):
     return existing is None
 
 
+def remove_by_url(store, course, prefix):
+    """Deletes one course's offerings whose sourceUrl starts with prefix (bad records found in review)."""
+    if not prefix.startswith(("http://", "https://")) or len(prefix) < 20:
+        log.error("--remove-url needs a full URL prefix, got %r", prefix)
+        return 1
+    code = re.sub(r"\s+", "", course).upper()
+    removed = 0
+    for offering in store.course_offerings(code):
+        if str(offering.get("sourceUrl", "")).startswith(prefix):
+            store.remove_offering(offering)
+            removed += 1
+            log.info("removed %s %s %s", code, offering.get("SK"), offering.get("sourceUrl"))
+    log.info("removed %d offering(s) of %s from %s", removed, code, prefix)
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--since", default="Fall 2022", help='Oldest term to keep, e.g. "Fall 2022"')
@@ -174,6 +190,8 @@ def main(argv=None):
                         help="First move up to MB of files from the Atlas clusters to Supabase Storage (0 = all)")
     parser.add_argument("--move-text", type=int, default=None, metavar="N",
                         help="Copy syllabus_text documents and indexes from cluster 1 to cluster N and print counts")
+    parser.add_argument("--remove-url", nargs=2, metavar=("COURSE", "URL_PREFIX"),
+                        help="Delete COURSE's syllabi whose source URL starts with URL_PREFIX (e.g. HIST102 https://cehd.gmu.edu/courses/)")
     parser.add_argument("--drop-old-text", action="store_true",
                         help="With --move-text N, drop cluster 1's syllabus_text after verifying all docs on cluster N and TEXT_CLUSTER=N")
     parser.add_argument("--limit", type=int, default=0, help="Stop after this many new files (per source)")
@@ -211,6 +229,9 @@ def main(argv=None):
         search.validate_budget(args.search_budget)
     except ValueError as err:
         parser.error(f"--search-budget: {err}")
+
+    if args.remove_url:
+        return remove_by_url(Store(), *args.remove_url)
 
     if args.drop_old_text and args.move_text is None:
         parser.error("--drop-old-text requires --move-text N")
