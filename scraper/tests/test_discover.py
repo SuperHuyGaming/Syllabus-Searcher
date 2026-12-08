@@ -625,7 +625,14 @@ def test_candidates_adds_commoncrawl_live_only_without_overriding_archive():
 def test_new_discover_hosts_and_wanted():
     assert "people-ece.vse.gmu.edu" in discover.HOSTS
     assert "people-ece.vse.gmu.edu" in discover.FACULTY_HOSTS
-    for host in ("art.gmu.edu", "carterschool.gmu.edu", "mechanical.gmu.edu"):
+    for host in ("art.gmu.edu", "carterschool.gmu.edu", "mechanical.gmu.edu",
+                 "nlp.cs.gmu.edu", "c4i.gmu.edu", "seor.vse.gmu.edu"):
         assert host in discover.HOSTS
+    for host in ("c4i.gmu.edu", "seor.vse.gmu.edu", "physics.gmu.edu"):
+        assert host in discover.FACULTY_HOSTS
     assert discover.wanted("https://people-ece.vse.gmu.edu/~kgaj/syllabi/ECE545_Syllabus_Fall2026_001_DL1.pdf")
     assert discover.wanted("https://carterschool.gmu.edu/syllabus.pdf")
+    assert discover.wanted("https://nlp.cs.gmu.edu/course/cs678-fall26/syllabus/")
+    assert discover.wanted("https://c4i.gmu.edu/~pcosta/syllabi/CYSE700_S25_Syllabus.pdf")
+    assert discover.wanted("https://seor.vse.gmu.edu/~klaskey/SYST664/Syllabus.html")
+    assert discover.wanted("http://physics.gmu.edu/~dmaria/phys260spring2011/syllabusphys260.html")

@@ -46,7 +46,7 @@ DEPARTMENTS = {
 # Subject codes these pages use. Anything else is a typo ("IOL 691" for "BIOL 691") and is dropped.
 SUBJECTS = {
     "ASTR", "BENG", "BIMR", "BINF", "BIOL", "BIOS", "BMED", "CDS", "CHEM", "CLIM", "CSI", "CSS", "EVPP", "GCH",
-    "GEOL", "GGS", "GOVT", "METR", "NEUR", "OCEA", "PHYS", "PSYC",
+    "GEOL", "GGS", "GOVT", "METR", "NEUR", "OCEA", "PHYS", "POGO", "PSYC",
 }
 SEASONS = {"spring": "Spring", "spr": "Spring", "sp": "Spring", "s": "Spring", "summer": "Summer",
            "sum": "Summer", "su": "Summer", "fall": "Fall", "fa": "Fall", "f": "Fall"}
