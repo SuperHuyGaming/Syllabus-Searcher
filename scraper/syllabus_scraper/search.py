@@ -79,9 +79,26 @@ SKIP_TITLE_KEYWORDS = (
     "independent study",
     "directed study",
     "directed reading",
+    "individual study",
+    "individualized study",
+    "individual research",
+    "individualized research",
+    "mentored research",
+    "scholarly project",
+    "comprehensive exam",
+    "qualifying exam",
+    "qualifying research",
     "internship",
     "practicum",
+    "externship",
+    "field experience",
+    "student teaching",
+    "co-op",
     "continuous registration",
+    "special registration",
+    "private instruction",
+    "individual instruction",
+    "applied music",
 )
 SKIP_TITLE_RE = re.compile(
     r"\b(?:" + "|".join(re.escape(kw) for kw in SKIP_TITLE_KEYWORDS) + r")s?\b",
@@ -93,7 +110,8 @@ SKIP_RESEARCH_TITLE_RE = re.compile(
     r"(?:doctoral|graduate|undergraduate|directed|independent|individual|supervised|honors|senior|master'?s)\s+research)$",
     re.I,
 )
-SKIP_GRAD_NUMBER_SUFFIXES = ("798", "799", "998", "999")
+SKIP_GRAD_NUMBER_SUFFIXES = ("796", "798", "799", "898", "899", "998", "999")
+SKIP_DEPT_RE = re.compile(r"^\s*ZREG(?:\b|\d)", re.I)
 
 DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DOC_CONTENT_TYPE = doc.DOC_CONTENT_TYPE
@@ -182,7 +200,7 @@ def classify_host(url):
         return "wayback" if inner in ("link", "copy") else None
     if host == "gmu.edu" or host.endswith(".gmu.edu") or host in LINK_ONLY_HOSTS:
         return "link"
-    if host in COPY_HOSTS:
+    if host in COPY_HOSTS or host.endswith(".github.io"):
         return "copy"
     return None
 
@@ -224,14 +242,58 @@ def normalize_wayback_url(url):
     return f"https://web.archive.org/web/{match.group('ts')}id_/{match.group('orig')}"
 
 
-def build_queries(code):
+EXCLUDE_DOMAINS = (
+    "studocu.com",
+    "coursehero.com",
+    "catalog.gmu.edu",
+    "registrar.gmu.edu",
+)
+
+
+def _short_title(title, max_words=5):
+    """Drops punctuation and keeps at most the first `max_words` words of a course title."""
+    cleaned = re.sub(r"['\u2019]", "", title or "")
+    cleaned = re.sub(r"[^\w\s]", " ", cleaned)
+    return " ".join(cleaned.split()[:max_words])
+
+
+def build_queries(code, school=DEFAULT_SCHOOL):
     """Returns (primary_query, fallback_query) for a course code like 'CS 310'."""
     display = coverage.display_code(code)
     compact = re.sub(r"\s+", "", display)
+    if (school or DEFAULT_SCHOOL).strip().lower() != DEFAULT_SCHOOL:
+        return (f'"{display}" syllabus', f"{compact} syllabus")
     return (
         f'"{display}" syllabus "George Mason"',
         f"{compact} syllabus gmu",
     )
+
+
+def build_engine_queries(code, *, engine="Google", title="", school=DEFAULT_SCHOOL, requested=False):
+    """Builds the ordered query list for `engine` and `code`."""
+    school_key = (school or DEFAULT_SCHOOL).strip().lower()
+    if school_key != DEFAULT_SCHOOL:
+        primary, fallback = build_queries(code, school=school_key)
+        return (primary, fallback) if engine in ("Google", "Tavily") and requested else (primary,)
+
+    display = coverage.display_code(code)
+    compact = re.sub(r"\s+", "", display)
+    short = _short_title(title)
+    title_part = f" {short}" if short else ""
+
+    if engine in ("SerpApi", "Serper", "Jina"):
+        return (
+            f'("{display}" OR {compact}){title_part} syllabus (GMU OR "George Mason") '
+            f"-site:studocu.com -site:coursehero.com -site:catalog.gmu.edu",
+        )
+    if engine == "Tavily":
+        primary = f"{display}{title_part} syllabus George Mason University GMU"
+        return (primary, f"{compact} syllabus gmu") if requested else (primary,)
+    if engine == "Exa":
+        return (f"Course syllabus for George Mason University (GMU) {display}{title_part}",)
+
+    primary, fallback = build_queries(display, school=school_key)
+    return (primary, fallback) if engine == "Google" else (primary,)
 
 
 def detect_file_type(data, url, header_content_type=None):
@@ -448,16 +510,31 @@ def _ensure_ttl_index(db, collection_name, field, days):
 
 
 def _should_skip_course(display, title=""):
-    """True for courses that almost never have a public syllabus (by catalog title or grad number)."""
+    """True for courses that almost never have a public syllabus (by catalog title, ZREG, or number)."""
+    if SKIP_DEPT_RE.match(display or ""):
+        return True
     title = (title or "").strip()
     if title and (SKIP_TITLE_RE.search(title) or SKIP_RESEARCH_TITLE_RE.match(title)):
         return True
     match = re.search(r"\d+", display or "")
     if match:
         num_str = match.group()
-        if int(num_str) >= 500 and num_str.endswith(SKIP_GRAD_NUMBER_SUFFIXES):
+        num = int(num_str)
+        if num < 100:
+            return True
+        if num >= 500 and num_str.endswith(SKIP_GRAD_NUMBER_SUFFIXES):
             return True
     return False
+
+
+def _course_titles(db, school):
+    """Returns {canonical_code: title} from the `courses` collection."""
+    titles = {}
+    for doc in db["courses"].find({}, {"_id": 1, "title": 1}):
+        cid = doc.get("_id")
+        if cid and doc.get("title"):
+            titles[coverage.canonical_code(cid, school=school)] = doc["title"]
+    return titles
 
 
 def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COOLDOWN_DAYS, text_db=None):
@@ -467,10 +544,10 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
 
     1. courses students asked for (most requests first),
     2. then courses students opened (most page views first),
-    3. then the rest by level, intro courses first (100-level before 300-level before graduate),
-       which most students take. Within a level departments take turns (each one's first course,
-       then each one's second, ...), bigger departments first, so one big department doesn't use
-       up several days of searches.
+    3. then the rest with departments taking turns (each department's first missing course, then
+       each one's second, ...), so every department gets syllabi; within a turn, departments with
+       the smallest share of courses covered go first (0% departments like ME before 80% ones),
+       and each department offers its lowest-numbered (intro) course first.
     """
     school = (school or DEFAULT_SCHOOL).strip().lower()
     now = now if now is not None else datetime.now(timezone.utc)
@@ -479,18 +556,15 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
     cov = coverage.get_or_compute_coverage(db, school=school, now=now, text_db=text_db)
     demand = _demand(db, school, now)
 
-    titles = {}
-    for doc in db["courses"].find({}, {"_id": 1, "title": 1}):
-        cid = doc.get("_id")
-        if cid and doc.get("title"):
-            titles[coverage.canonical_code(cid, school=school)] = doc["title"]
+    titles = _course_titles(db, school)
 
     candidates = []
     skipped_low_yield = 0
     state_col = db["search_state"]
     for dept in cov.get("departments") or []:
         size = dept.get("courses", 0)
-        turn = {}  # level -> how many of this department's courses at that level came before
+        covered_share = (dept.get("withSyllabi", 0) / size) if size else 1.0
+        turn = 0  # how many of this department's courses came before
         for code in sorted(dept.get("missingCourses") or [], key=coverage.natural_sort_key):
             display = coverage.display_code(code)
             state = state_col.find_one({"_id": f"{school}:{display}"})
@@ -504,10 +578,9 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
             if requests_ == 0 and _should_skip_course(display, title):
                 skipped_low_yield += 1
                 continue
-            level = _course_level(display)
-            turn[level] = turn.get(level, 0) + 1
+            turn += 1
             candidates.append(
-                (-requests_, -views, level, turn[level], -size, coverage.natural_sort_key(display), display)
+                (-requests_, -views, turn, round(covered_share, 3), -size, coverage.natural_sort_key(display), display)
             )
     if skipped_low_yield:
         log.info("search: skipped %d low-yield courses (thesis/internship/research/etc.)", skipped_low_yield)
@@ -602,15 +675,18 @@ def google_search(session, query, api_key, cx, num=10):
     return (payload or {}).get("items") or []
 
 
-def tavily_search(session, query, api_key, num=10):
+def tavily_search(session, query, api_key, num=10, exclude_domains=None):
     """One Tavily basic search (1 credit). Returns its results shaped like Google's items
     (link, title, snippet), so the rest of the run treats both the same.
 
     Raises SearchError when the API does not answer with results."""
+    body = {"query": query, "max_results": num, "search_depth": "basic"}
+    if exclude_domains:
+        body["exclude_domains"] = list(exclude_domains)
     try:
         res = session.post(
             TAVILY_URL,
-            json={"query": query, "max_results": num, "search_depth": "basic"},
+            json=body,
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=30,
         )
@@ -671,17 +747,22 @@ def _call(send, parse):
 def serpapi_search(session, query, api_key, num=10):
     """One SerpApi Google search (1 of the plan's searches)."""
     return _call(
-        lambda: session.get(SERPAPI_URL, params={"engine": "google", "q": query, "num": num, "api_key": api_key},
-                            timeout=30),
+        lambda: session.get(
+            SERPAPI_URL,
+            params={"engine": "google", "q": query, "num": num, "gl": "us", "hl": "en", "api_key": api_key},
+            timeout=30,
+        ),
         lambda p: _items(p.get("organic_results"))[:num],
     )
 
 
-def exa_search(session, query, api_key, num=10):
+def exa_search(session, query, api_key, num=10, exclude_domains=None):
     """One Exa search, links and titles only (the cheapest kind)."""
+    body = {"query": query, "numResults": num}
+    if exclude_domains:
+        body["excludeDomains"] = list(exclude_domains)
     return _call(
-        lambda: session.post(EXA_URL, json={"query": query, "numResults": num},
-                             headers={"x-api-key": api_key}, timeout=30),
+        lambda: session.post(EXA_URL, json=body, headers={"x-api-key": api_key}, timeout=30),
         lambda p: _items(p.get("results"), link="url", snippet="text")[:num],
     )
 
@@ -689,8 +770,12 @@ def exa_search(session, query, api_key, num=10):
 def serper_search(session, query, api_key, num=10):
     """One Serper Google search."""
     return _call(
-        lambda: session.post(SERPER_URL, json={"q": query, "num": num},
-                             headers={"X-API-KEY": api_key}, timeout=30),
+        lambda: session.post(
+            SERPER_URL,
+            json={"q": query, "num": num, "gl": "us", "hl": "en"},
+            headers={"X-API-KEY": api_key},
+            timeout=30,
+        ),
         lambda p: _items(p.get("organic"))[:num],
     )
 
@@ -698,9 +783,12 @@ def serper_search(session, query, api_key, num=10):
 def jina_search(session, query, api_key, num=10):
     """One Jina search, without page contents (fewer tokens)."""
     return _call(
-        lambda: session.get(JINA_URL, params={"q": query},
-                            headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json",
-                                     "X-Respond-With": "no-content"}, timeout=60),
+        lambda: session.get(
+            JINA_URL,
+            params={"q": query, "num": num},
+            headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json", "X-Respond-With": "no-content"},
+            timeout=60,
+        ),
         lambda p: _items(p.get("data"), link="url", snippet="description")[:num],
     )
 
@@ -1023,24 +1111,29 @@ def run_search(
 
     # Each engine has its own counters, and takes the next courses in line: courses one engine
     # searched are on cooldown when the next one picks its targets.
+    exclude = list(EXCLUDE_DOMAINS) if school == DEFAULT_SCHOOL else None
     engines = []
     if tavily_key:
         engines.append({
-            "name": "Tavily", "secret": "TAVILY_API_KEY", "fallback": True,
+            "name": "Tavily", "secret": "TAVILY_API_KEY", "fallback": False,
             "budget": min(budget, TAVILY_DAILY_BUDGET),
             "tracker": {"prefix": "tavily:", "monthly_limit": TAVILY_MONTHLY_BUDGET},
-            "search": lambda q: tavily_search(session, q, api_key=tavily_key, num=10),
+            "search": lambda q: tavily_search(session, q, api_key=tavily_key, num=10, exclude_domains=exclude),
         })
     for name, env, fn, daily, monthly, total in MORE_ENGINES:
         key = engine_keys.get(name)
         if key:
+            if name == "Exa":
+                search_fn = (lambda f, k, ex: lambda q: f(session, q, api_key=k, num=10, exclude_domains=ex))(fn, key, exclude)
+            else:
+                search_fn = (lambda f, k: lambda q: f(session, q, api_key=k, num=10))(fn, key)
             engines.append({
                 "name": name, "secret": env, "fallback": False,
                 # --search-budget (when set below the default) still limits a test run.
                 "budget": daily if budget == DEFAULT_DAILY_BUDGET else min(budget, daily),
                 "tracker": {"prefix": name.lower() + ":", "monthly_limit": monthly, "total_limit": total,
                             "max_daily": daily},
-                "search": (lambda f, k: lambda q: f(session, q, api_key=k, num=10))(fn, key),
+                "search": search_fn,
             })
     if gemini_key:
         model = gemini_model or os.environ.get("GEMINI_SEARCH_MODEL", "").strip() or GEMINI_MODEL
@@ -1097,6 +1190,8 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
         return
 
     targets = select_targets(store.db, school=school, now=now, text_db=getattr(store, "text_db", None))
+    demand = _demand(store.db, school, now)
+    titles = _course_titles(store.db, school)
     failures_in_a_row = 0
     before = counts["saved"]
 
@@ -1109,8 +1204,9 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
 
         display = coverage.display_code(code)
         compact = re.sub(r"\s+", "", display)
-        primary_q, fallback_q = build_queries(display)
-        queries = (primary_q, fallback_q) if engine["fallback"] else (primary_q,)
+        title = (store.course_title(compact) if hasattr(store, "course_title") else "") or titles.get(compact, "")
+        requested = demand.get(display, (0, 0))[0] > 0
+        queries = build_engine_queries(display, engine=provider, title=title, school=school, requested=requested)
 
         saved_for_course = 0
         answered = 0
