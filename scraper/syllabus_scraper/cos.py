@@ -41,11 +41,12 @@ DEPARTMENTS = {
     ],
     "Neuroscience": ["neuroscience/course-syllabi"],
     "Systems Biology": ["systems-biology/course-syllabi"],
+    "GeorgeSquared": ["/georgesquared/curriculum-and-advising/georgesquared-syllabi"],
 }
 # Subject codes these pages use. Anything else is a typo ("IOL 691" for "BIOL 691") and is dropped.
 SUBJECTS = {
-    "ASTR", "BENG", "BIMR", "BINF", "BIOL", "BIOS", "CDS", "CHEM", "CLIM", "CSI", "CSS", "EVPP", "GEOL",
-    "GGS", "GOVT", "METR", "NEUR", "OCEA", "PHYS", "PSYC",
+    "ASTR", "BENG", "BIMR", "BINF", "BIOL", "BIOS", "BMED", "CDS", "CHEM", "CLIM", "CSI", "CSS", "EVPP", "GCH",
+    "GEOL", "GGS", "GOVT", "METR", "NEUR", "OCEA", "PHYS", "PSYC",
 }
 SEASONS = {"spring": "Spring", "spr": "Spring", "sp": "Spring", "s": "Spring", "summer": "Summer",
            "sum": "Summer", "su": "Summer", "fall": "Fall", "fa": "Fall", "f": "Fall"}
@@ -225,10 +226,17 @@ def _column_term(link, tr):
     return column_term(heads[index].get_text(" ")) if index < len(heads) else None
 
 
+def _unit_prefix(url):
+    path = urlsplit(url).path
+    if path.startswith("/academics/departments-units/"):
+        return "/".join(path.split("/")[:4])
+    return "/".join(path.split("/")[:2])
+
+
 def department_rows(fetcher, name, starts, since):
     """Rows from a department's syllabi pages and the term pages they link."""
-    queue, seen, found = [SITE + path for path in starts], set(), 0
-    prefix = urlsplit(SITE + starts[0]).path.split("/")[3]
+    queue, seen, found = [urljoin(SITE, path) for path in starts], set(), 0
+    prefix = _unit_prefix(queue[0])
     while queue:
         url = queue.pop(0)
         if url in seen:
@@ -242,7 +250,7 @@ def department_rows(fetcher, name, starts, since):
         if page_term and page_term.key < since.key:
             continue
         for link in links:
-            if urlsplit(link).path.split("/")[3:4] == [prefix]:
+            if _unit_prefix(link) == prefix:
                 queue.append(link)
         for row in rows:
             if row.term.key >= since.key:
