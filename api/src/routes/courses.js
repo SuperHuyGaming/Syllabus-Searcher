@@ -19,6 +19,11 @@ const POPULAR_MIN_VIEWS = 3;
 const POPULAR_LIMIT = 6;
 const POPULAR_CACHE = { 'Cache-Control': 'public, max-age=600, s-maxage=3600, stale-while-revalidate=86400' };
 const SITEMAP_CACHE = { 'Cache-Control': 'public, max-age=0, s-maxage=3600' };
+// The quick sitemap (no professor pages) is replaced by the full one soon.
+const QUICK_SITEMAP_CACHE = { 'Cache-Control': 'public, max-age=0, s-maxage=300' };
+// Reading every syllabus record can take ~20 s on a cold start, past the function's limit, which
+// made Google's sitemap fetch fail. The sitemap waits this long, then uses the quick list.
+const SITEMAP_WAIT_MS = 8000;
 // File ids never get reused, so a syllabus file can be cached forever.
 const FILE_CACHE = { 'Cache-Control': 'public, max-age=31536000, immutable' };
 // Link-only redirects use a short cache so removals or link changes take effect quickly.
@@ -188,14 +193,23 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
       method: 'GET',
       path: /^\/api\/sitemap\.xml$/,
       async handler({ event }) {
+        let timer;
+        const wait = new Promise((resolve) => {
+          timer = setTimeout(() => resolve(null), SITEMAP_WAIT_MS);
+        });
         const [schools, offerings, status] = await Promise.all([
           departments.schools(),
-          catalog.listOfferings(),
+          Promise.race([catalog.listOfferings().catch(() => null), wait]).finally(() => clearTimeout(timer)),
           catalog.getStatus(),
         ]);
         const lastUpdated = newerIso(status?.scrapedAt, status?.uploadedAt);
         const baseUrl = resolveSiteUrl(event, config.siteUrl);
-        return xml(buildSitemap({ baseUrl, schools, offerings, lastUpdated }), SITEMAP_CACHE);
+        if (offerings) return xml(buildSitemap({ baseUrl, schools, offerings, lastUpdated }), SITEMAP_CACHE);
+        // The full list isn't ready (it keeps loading for the next request): course pages only.
+        const keys = [...new Set([DEFAULT_SCHOOL, ...schools.map((s) => (typeof s === 'string' ? s : s?.key)).filter(Boolean)])];
+        const codes = (await Promise.all(keys.map((key) => departments.codesWithSyllabi(key)))).flat();
+        const quick = codes.map((code) => ({ code, instructors: [] }));
+        return xml(buildSitemap({ baseUrl, schools, offerings: quick, lastUpdated }), QUICK_SITEMAP_CACHE);
       },
     },
     {
