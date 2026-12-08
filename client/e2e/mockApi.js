@@ -203,6 +203,16 @@ export async function mockApi(page, { onUpload, onBugReport } = {}) {
     if (path === '/api/courses/CS310') return route.fulfill(json(cs310));
     if (path === '/api/courses/CS105') return route.fulfill(json(cs105));
     if (path.startsWith('/api/courses/')) return route.fulfill(json({ error: 'No syllabi found for CS999' }, 404));
+    if (path === '/api/popular-courses') {
+      const courses = school === 'gmu'
+        ? [
+            { code: 'CS310', display: 'CS 310', title: 'Data Structures' },
+            { code: 'CS211', display: 'CS 211', title: 'Object-Oriented Programming' },
+            { code: 'MATH113', display: 'MATH 113', title: 'Analytic Geometry and Calculus I' },
+          ]
+        : [];
+      return route.fulfill(json({ school, courses }));
+    }
     if (path === '/api/professors') {
       // Mirrors the API: ?slug= for one professor, ?brief=1 for the short list with counts.
       const list = school === 'gmu' ? professors : [];
