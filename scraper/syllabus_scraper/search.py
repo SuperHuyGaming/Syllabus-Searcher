@@ -46,6 +46,17 @@ CUSTOM_SEARCH_URL = "https://www.googleapis.com/customsearch/v1"
 TAVILY_URL = "https://api.tavily.com/search"
 TAVILY_DAILY_BUDGET = 30  # about 1,000 a month
 TAVILY_MONTHLY_BUDGET = 950  # stays under the free 1,000
+# Gemini answering with Google Search ("grounding"). The free plan gives Gemini 2.5 Flash-Lite up to
+# 500 grounded requests a day, shared with 2.5 Flash; Gemini 3 models have none on the free plan
+# (aistudio.google.com/docs/pricing, checked 2026-12-08). The API's other use (upload checks and
+# summaries) shares the key, so search takes a small part.
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GEMINI_MODEL = "gemini-2.5-flash-lite"
+GEMINI_DAILY_BUDGET = 25
+GEMINI_MONTHLY_BUDGET = 700
+GEMINI_GAP_SECONDS = 7.0
+# Gemini's sources are links through Google's redirect; the run reads where each one points.
+GROUNDING_REDIRECT_HOST = "vertexaisearch.cloud.google.com"
 DEFAULT_DAILY_BUDGET = 95
 MAX_DAILY_BUDGET = 100
 SEARCH_COOLDOWN_DAYS = 90
@@ -533,6 +544,67 @@ def tavily_search(session, query, api_key, num=10):
     ]
 
 
+GEMINI_PROMPT = (
+    "Use Google Search to find the course syllabus for this George Mason University course: {query}. "
+    "Look for the syllabus file or page itself (PDF, Word or web page), for example on gmu.edu or an "
+    "instructor's site. Reply with one line per syllabus you found."
+)
+
+
+def _resolve_grounding_link(session, uri):
+    """The page a Gemini source link redirects to, without opening it ('' when it can't be read)."""
+    if urlsplit(uri).hostname != GROUNDING_REDIRECT_HOST:
+        return uri
+    try:
+        res = session.get(uri, allow_redirects=False, timeout=15)
+    except requests.RequestException:
+        return ""
+    headers = getattr(res, "headers", None) or {}
+    target = headers.get("Location") or headers.get("location") or ""
+    return target if target.startswith(("http://", "https://")) else ""
+
+
+def gemini_search(session, query, api_key, model=GEMINI_MODEL, num=10):
+    """One Gemini request with Google Search turned on. Returns the web sources it used, shaped like
+    Google's items (link, title, snippet). Only those sources are kept, never links written in the
+    answer text, so every link is a page Google really returned.
+
+    Raises SearchError when the API does not answer with results."""
+    try:
+        res = session.post(
+            GEMINI_URL.format(model=model),
+            json={"contents": [{"parts": [{"text": GEMINI_PROMPT.format(query=query)}]}],
+                  "tools": [{"google_search": {}}]},
+            headers={"x-goog-api-key": api_key},
+            timeout=60,
+        )
+    except requests.RequestException as err:
+        raise SearchError("no response", err.__class__.__name__) from None
+    if res is None:
+        raise SearchError("no response")
+    if res.status_code != 200:
+        raise SearchError(res.status_code, _api_error_message(res))
+    try:
+        payload = res.json() or {}
+    except ValueError:
+        raise SearchError("invalid JSON") from None
+    items, seen = [], set()
+    for candidate in payload.get("candidates") or []:
+        chunks = ((candidate or {}).get("groundingMetadata") or {}).get("groundingChunks") or []
+        for chunk in chunks:
+            web = (chunk or {}).get("web") or {}
+            uri = str(web.get("uri") or "")
+            if not uri or uri in seen:
+                continue
+            seen.add(uri)
+            link = _resolve_grounding_link(session, uri)
+            if link:
+                items.append({"link": link, "title": str(web.get("title") or ""), "snippet": ""})
+            if len(items) >= num:
+                return items
+    return items
+
+
 def _download(session, url, delay, sleep):
     """Politely downloads a single candidate URL. Returns (bytes, content_type_header) or (None, None)."""
     sleep(max(MIN_DOWNLOAD_DELAY, delay))
@@ -661,12 +733,15 @@ def run_search(
     api_key=None,
     cx=None,
     tavily_key=None,
+    gemini_key=None,
+    gemini_model=None,
     session=None,
     sleep=time.sleep,
     now=None,
 ):
     """Searches the web for syllabi of uncovered GMU courses: with Tavily when TAVILY_API_KEY is set
-    (or tavily_key is given), else with Google Custom Search."""
+    (or tavily_key is given), then with Gemini's Google Search when GEMINI_API_KEY is set (or
+    gemini_key is given); with Google Custom Search only when neither is set."""
     budget = validate_budget(budget)
     school = (school or DEFAULT_SCHOOL).strip().lower()
     now = now if now is not None else datetime.now(timezone.utc)
@@ -689,7 +764,7 @@ def run_search(
 
     if dry_run:
         if store is None:
-            log.info("search (dry-run): would query up to %d Google Custom Search queries for GMU", budget)
+            log.info("search (dry-run): would run up to %d web searches for GMU", budget)
             return counts
         targets = select_targets(store.db, school=school, now=now)
         tracker = BudgetTracker(store.db, limit=budget, today=now.date())
@@ -706,63 +781,100 @@ def run_search(
             log.info("  would search %-10s -> %s", code, primary_q)
         return counts
 
-    if tavily_key is None and api_key is None:
-        tavily_key = os.environ.get("TAVILY_API_KEY", "").strip()
-    if tavily_key:
-        provider = "Tavily"
-        tracker_args = {"prefix": "tavily:", "monthly_limit": TAVILY_MONTHLY_BUDGET}
-        budget = min(budget, TAVILY_DAILY_BUDGET)
-    else:
-        provider = "Google"
-        tracker_args = {}
-        api_key = api_key if api_key is not None else os.environ.get("GOOGLE_SEARCH_API_KEY", "").strip()
-        cx = cx if cx is not None else os.environ.get("GOOGLE_SEARCH_CX", "").strip()
-        if not api_key or not cx:
-            log.warning("Set TAVILY_API_KEY (or GOOGLE_SEARCH_API_KEY and GOOGLE_SEARCH_CX) to run search discovery")
-            return counts
-
-    def web_search(query):
-        if tavily_key:
-            return tavily_search(session, query, api_key=tavily_key, num=10)
-        return google_search(session, query, api_key=api_key, cx=cx, num=10)
-
+    if api_key is None:
+        if tavily_key is None:
+            tavily_key = os.environ.get("TAVILY_API_KEY", "").strip()
+        if gemini_key is None:
+            gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if session is None:
         session = requests.Session()
     if hasattr(session, "headers") and isinstance(session.headers, dict):
         session.headers["User-Agent"] = sources.USER_AGENT
 
-    tracker = BudgetTracker(store.db, limit=budget, today=now.date(), **tracker_args)
-    if not tracker.can_spend():
-        log.info("search: %s budget already used up for %s", provider, tracker.day_key)
-        return counts
+    # Each engine has its own counters, and takes the next courses in line: courses one engine
+    # searched are on cooldown when the next one picks its targets.
+    engines = []
+    if tavily_key:
+        engines.append({
+            "name": "Tavily", "secret": "TAVILY_API_KEY", "fallback": True,
+            "budget": min(budget, TAVILY_DAILY_BUDGET),
+            "tracker": {"prefix": "tavily:", "monthly_limit": TAVILY_MONTHLY_BUDGET},
+            "search": lambda q: tavily_search(session, q, api_key=tavily_key, num=10),
+        })
+    if gemini_key:
+        model = gemini_model or os.environ.get("GEMINI_SEARCH_MODEL", "").strip() or GEMINI_MODEL
+        paced = {"calls": 0}
 
-    targets = select_targets(store.db, school=school, now=now)
+        def ask_gemini(query):
+            if paced["calls"]:
+                sleep(GEMINI_GAP_SECONDS)  # free plan: a few requests a minute
+            paced["calls"] += 1
+            return gemini_search(session, query, api_key=gemini_key, model=model)
+
+        engines.append({
+            "name": "Gemini", "secret": "GEMINI_API_KEY", "fallback": False,
+            "budget": min(budget, GEMINI_DAILY_BUDGET),
+            "tracker": {"prefix": "gemini:", "monthly_limit": GEMINI_MONTHLY_BUDGET},
+            "search": ask_gemini,
+        })
+    if not engines:
+        api_key = api_key if api_key is not None else os.environ.get("GOOGLE_SEARCH_API_KEY", "").strip()
+        cx = cx if cx is not None else os.environ.get("GOOGLE_SEARCH_CX", "").strip()
+        if not api_key or not cx:
+            log.warning("Set TAVILY_API_KEY or GEMINI_API_KEY (or GOOGLE_SEARCH_API_KEY and GOOGLE_SEARCH_CX) "
+                        "to run search discovery")
+            return counts
+        engines.append({
+            "name": "Google", "secret": "GOOGLE_SEARCH_API_KEY / GOOGLE_SEARCH_CX", "fallback": True,
+            "budget": budget, "tracker": {},
+            "search": lambda q: google_search(session, q, api_key=api_key, cx=cx, num=10),
+        })
+
     seen_urls = set()
     seen_hashes = set()
-    stop = False
+    for engine in engines:
+        if counts["full"] or (limit and counts["saved"] >= limit):
+            break
+        _search_courses(store, session, engine, counts, school=school, limit=limit, delay=delay,
+                        sleep=sleep, now=now, seen_urls=seen_urls, seen_hashes=seen_hashes)
+    return counts
+
+
+def _search_courses(store, session, engine, counts, *, school, limit, delay, sleep, now, seen_urls, seen_hashes):
+    """Searches the courses next in line with one engine until its budget, the limit or storage runs out."""
+    provider = engine["name"]
+    tracker = BudgetTracker(store.db, limit=engine["budget"], today=now.date(), **engine["tracker"])
+    if not tracker.can_spend():
+        log.info("search: %s budget already used up for %s", provider, tracker.day_key)
+        return
+
+    targets = select_targets(store.db, school=school, now=now)
     failures_in_a_row = 0
+    before = counts["saved"]
 
     for code in targets:
         if limit and counts["saved"] >= limit:
             break
         if not tracker.can_spend():
-            log.info("search: daily budget (%d) exhausted; stopping cleanly", tracker.limit)
+            log.info("search: %s daily budget (%d) used up; stopping cleanly", provider, tracker.limit)
             break
 
         display = coverage.display_code(code)
         compact = re.sub(r"\s+", "", display)
         primary_q, fallback_q = build_queries(display)
+        queries = (primary_q, fallback_q) if engine["fallback"] else (primary_q,)
 
         saved_for_course = 0
         answered = 0
-        for query_idx, query in enumerate((primary_q, fallback_q)):
+        stop = False
+        for query_idx, query in enumerate(queries):
             if query_idx == 1 and saved_for_course > 0:
                 break
             if not tracker.spend():
                 break
             counts["queries"] += 1
             try:
-                items = web_search(query)
+                items = engine["search"](query)
             except SearchError as err:
                 counts["errors"] += 1
                 failures_in_a_row += 1
@@ -809,13 +921,10 @@ def run_search(
             counts["searched"] += 1
 
         if stop:
-            log.warning(
-                "search: stopping; %s refused the request. Check the %s secret(s), and the plan's quota",
-                provider, "TAVILY_API_KEY" if tavily_key else "GOOGLE_SEARCH_API_KEY / GOOGLE_SEARCH_CX",
-            )
+            log.warning("search: stopping %s; it refused the request. Check the %s secret(s), and the plan's quota",
+                        provider, engine["secret"])
             break
-
         if counts["full"]:
             break
 
-    return counts
+    log.info("search: %s saved %d syllabi", provider, counts["saved"] - before)

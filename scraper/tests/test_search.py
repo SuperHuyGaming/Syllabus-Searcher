@@ -757,3 +757,95 @@ def test_the_subject_and_number_must_appear_together():
 def test_sections_rooms_and_standards_do_not_count_as_courses():
     text = " ".join(f"SEC {n:03d} LAB {n + 200} RM {n + 100}" for n in range(1, 20)) + " CS 310 HTTP 404 IEEE 754"
     assert search.courses_named(text) == 1
+
+
+class GeminiSession(TavilySession):
+    """Answers Tavily and Gemini POSTs, and Google's redirect links for Gemini's sources."""
+
+    def __init__(self, gemini_status=200, gemini_sources=None, **kw):
+        super().__init__(**kw)
+        self.gemini_status = gemini_status
+        self.gemini_sources = gemini_sources or {}  # query -> [(redirect uri, title)]
+        self.redirects = {}
+        self.gemini_posts = []
+
+    def post(self, url, json=None, headers=None, timeout=30):
+        if url == search.TAVILY_URL:
+            return super().post(url, json=json, headers=headers, timeout=timeout)
+        assert url == search.GEMINI_URL.format(model=search.GEMINI_MODEL)
+        self.gemini_posts.append({"json": json, "headers": headers})
+        if self.gemini_status != 200:
+            return FakeResponse(self.gemini_status, json_data={"error": {"message": "Resource has been exhausted"}})
+        prompt = json["contents"][0]["parts"][0]["text"]
+        chunks = [{"web": {"uri": uri, "title": title}}
+                  for query, found in self.gemini_sources.items() if query in prompt for uri, title in found]
+        return FakeResponse(200, json_data={"candidates": [{"groundingMetadata": {"groundingChunks": chunks}}]})
+
+    def get(self, url, params=None, timeout=30, allow_redirects=True):
+        if url in self.redirects:
+            assert allow_redirects is False  # the redirect itself is never opened
+            return FakeResponse(302, headers={"Location": self.redirects[url]})
+        return super().get(url, params=params, timeout=timeout)
+
+
+REDIRECT = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/"
+
+
+def test_gemini_search_keeps_only_the_sources_google_returned():
+    session = GeminiSession(gemini_sources={'"CS 310"': [(REDIRECT + "a", "gmu.edu"), (REDIRECT + "a", "gmu.edu"),
+                                                          (REDIRECT + "b", "example.com")]})
+    session.redirects = {REDIRECT + "a": "https://cs.gmu.edu/cs310.pdf"}  # "b" doesn't redirect: dropped
+    items = search.gemini_search(session, '"CS 310" syllabus "George Mason"', api_key="g-key")
+    assert items == [{"link": "https://cs.gmu.edu/cs310.pdf", "title": "gmu.edu", "snippet": ""}]
+    sent = session.gemini_posts[0]
+    assert sent["headers"] == {"x-goog-api-key": "g-key"}
+    assert sent["json"]["tools"] == [{"google_search": {}}]
+
+
+def test_gemini_searches_the_courses_after_tavily():
+    now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+    cov = {
+        "_id": "gmu", "school": "gmu",
+        "totals": {"courses": 2, "withSyllabi": 0, "withoutSyllabi": 2},
+        "departments": [{"dept": "CS", "courses": 2, "withSyllabi": 0, "withoutSyllabi": 2,
+                         "missingCourses": ["CS 310", "CS 321"]}],
+    }
+    # Tavily has one search left this month, so Gemini takes the next course.
+    store = FakeStore(coverage_doc=cov, search_usage=[{"_id": "tavily:2026-12", "queries": 949}])
+    html_321 = (b"<html><body><h1>CS 321 Software Engineering, Spring 2026</h1><p>Grading: Projects 60%, exams 40%. "
+                b"Office hours: Tuesday 1-3pm. Attendance is required.</p></body></html>")
+    session = GeminiSession(
+        search_responses={'"CS 310" syllabus "George Mason"': [
+            {"link": "https://cs.gmu.edu/cs310.html", "title": "CS 310", "snippet": ""}]},
+        gemini_sources={'"CS 321"': [(REDIRECT + "x", "gmu.edu"), (REDIRECT + "s", "studocu.com")]},
+        downloads={"https://cs.gmu.edu/cs310.html": (VALID_HTML, "text/html"),
+                   "https://mason.gmu.edu/~p/cs321.html": (html_321, "text/html")},
+    )
+    session.redirects = {REDIRECT + "x": "https://mason.gmu.edu/~p/cs321.html",
+                         REDIRECT + "s": "https://www.studocu.com/en-us/document/gmu/cs321/1"}
+    counts = search.run_search(store, budget=95, tavily_key="tvly-k", gemini_key="g-key", session=session,
+                               sleep=lambda _: None, now=now)
+    assert [p["json"]["query"] for p in session.posts] == ['"CS 310" syllabus "George Mason"']
+    assert len(session.gemini_posts) == 1 and '"CS 321"' in session.gemini_posts[0]["json"]["contents"][0]["parts"][0]["text"]
+    assert counts["saved"] == 2 and counts["hints"] == 1 and counts["searched"] == 2
+    assert "https://www.studocu.com/en-us/document/gmu/cs321/1" not in session.download_calls
+    assert store.db["search_usage"].find_one({"_id": "gemini:2026-12-08"})["queries"] == 1
+    assert store.db["search_usage"].find_one({"_id": "gemini:2026-12"})["queries"] == 1
+
+
+def test_gemini_quota_errors_stop_only_gemini():
+    now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+    session = GeminiSession(gemini_status=429)
+    counts = search.run_search(_one_course_store(), budget=95, gemini_key="g-key", tavily_key="",
+                               session=session, sleep=lambda _: None, now=now)
+    assert counts["errors"] == 1 and counts["queries"] == 1 and counts["searched"] == 0
+    assert session.search_calls == []  # never fell back to Google
+
+
+def test_gemini_keeps_its_own_small_daily_budget():
+    now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+    store = _one_course_store([{"_id": "gemini:2026-12-08", "queries": search.GEMINI_DAILY_BUDGET}])
+    session = GeminiSession()
+    counts = search.run_search(store, budget=95, gemini_key="g-key", tavily_key="", session=session,
+                               sleep=lambda _: None, now=now)
+    assert counts["queries"] == 0 and session.gemini_posts == []
