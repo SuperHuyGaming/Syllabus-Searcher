@@ -105,3 +105,44 @@ def test_department_rows_follow_term_pages(monkeypatch):
     assert all(i.timestamp is None for i in items)
     # Pages before the cutoff are skipped.
     assert list(cos.department_rows(fetcher, "EVPP", [start], Term("Fall", 2021))) == []
+
+
+def test_georgesquared_bmed_and_gch():
+    assert cos.parse_course("BMED 601 – Biochemistry and Molecular Biology (4)") == (
+        ["BMED601"], "N/A", "Biochemistry and Molecular Biology (4)"
+    )
+    assert cos.parse_course("EVPP 490/BIOL 417/GCH 305 One Health") == (
+        ["EVPP490", "BIOL417", "GCH305"], "N/A", "One Health"
+    )
+
+    gs_index = """
+    <main>
+      <a href="/academics/departments-units/biology/course-syllabi">Other</a>
+      <a href="/georgesquared/curriculum-and-advising/georgesquared-syllabi/course-syllabi-fall-2020">Fall 2020</a>
+      <a href="/georgesquared/curriculum-and-advising/georgesquared-syllabi/course-syllabi-spring-2020">Spring 2020</a>
+    </main>
+    """
+    start = "/georgesquared/curriculum-and-advising/georgesquared-syllabi"
+    fall_url = "https://science.gmu.edu" + start + "/course-syllabi-fall-2020"
+    spring_url = "https://science.gmu.edu" + start + "/course-syllabi-spring-2020"
+
+    class InlinePages(Pages):
+        def get(self, url):
+            if url == "https://science.gmu.edu" + start:
+                return type("Res", (), {"content": gs_index.encode("utf-8")})()
+            return super().get(url)
+
+    fetcher = InlinePages({
+        fall_url: "cos_georgesquared_fall2020.html",
+        spring_url: "cos_georgesquared_spring2020.html",
+    })
+    items = list(cos.department_rows(fetcher, "GeorgeSquared", [start], Term("Spring", 2020)))
+    assert [(i.row.codes[0], i.row.term.label) for i in items] == [
+        ("BMED601", "Fall 2020"),
+        ("BMED602", "Fall 2020"),
+        ("BMED603", "Fall 2020"),
+        ("BMED604", "Spring 2020"),
+        ("BMED605", "Spring 2020"),
+        ("BMED550", "Spring 2020"),
+    ]
+    assert all(i.row.source == "gmu-cos" and i.row.instructors == ["Staff"] for i in items)

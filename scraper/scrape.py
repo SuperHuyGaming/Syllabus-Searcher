@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import business, cehd, chss, cos, coverage, discover, gatech, law, listings, math, ocr, search, seor, sources, wayback
+from syllabus_scraper import business, cehd, chss, cos, coverage, discover, gatech, hapi, law, listings, math, ocr, search, seor, sources, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
@@ -45,6 +45,7 @@ LISTING_SOURCES = {
     "seor": seor.rows,
     "business": business.rows,
     "law": law.rows,
+    "hapi": hapi.rows,
     # Old department folders found through the Internet Archive (syllabus_scraper/wayback.py).
     **{key: wayback.source(key) for key in wayback.HARVESTS},
     # Any *.gmu.edu file that reads like a syllabus of a catalog course (syllabus_scraper/discover.py).
@@ -54,7 +55,7 @@ LISTING_SOURCES = {
 }
 # Sources that get the store: to keep what they read from pages that no longer change, and to
 # drop courses missing from the catalog (seor, law, the archive harvests and discover).
-CACHED_SOURCES = {"business", "cehd", "chss", "masonkorea", "seor", "law", "discover", "gatech", *wayback.HARVESTS}
+CACHED_SOURCES = {"business", "cehd", "chss", "masonkorea", "seor", "law", "hapi", "discover", "gatech", *wayback.HARVESTS}
 # Sources whose files stay on their public host; only a link (plus text and summary) is stored.
 LINK_ONLY_SOURCES = {"chss", "masonkorea", "gatech"}
 # Sources of generic master syllabi: only saved when a course has no syllabus yet, never replacing existing ones.

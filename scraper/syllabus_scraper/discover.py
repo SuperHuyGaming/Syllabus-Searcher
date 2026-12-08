@@ -51,21 +51,23 @@ HOSTS = [
     # run), and webdocs holds current syllabi. The Schar harvest (wayback.py) reads only Schar's
     # "-Accessible" files.
     "webdocs.gmu.edu",
+    "people-ece.vse.gmu.edu",
     "mason.gmu.edu", "mymasonportal.gmu.edu", "chhs.gmu.edu", "publichealth.gmu.edu", "nursing.gmu.edu",
     "civil.gmu.edu", "statistics.gmu.edu", "law.gmu.edu", "business.gmu.edu", "som.gmu.edu",
-    "cvpa.gmu.edu", "music.gmu.edu", "soa.gmu.edu", "dance.gmu.edu", "theater.gmu.edu", "honors.gmu.edu",
+    "cvpa.gmu.edu", "music.gmu.edu", "soa.gmu.edu", "art.gmu.edu", "dance.gmu.edu", "theater.gmu.edu", "honors.gmu.edu",
     "english.gmu.edu", "history.gmu.edu", "economics.gmu.edu", "philosophy.gmu.edu", "psychology.gmu.edu",
     "sociology.gmu.edu", "communication.gmu.edu", "mcl.gmu.edu", "physics.gmu.edu", "chemistry.gmu.edu",
     "cos.gmu.edu", "ggs.gmu.edu", "esp.gmu.edu", "spp.gmu.edu", "schar.gmu.edu", "scar.gmu.edu",
-    "carter.gmu.edu", "ses.gmu.edu", "rht.gmu.edu", "cec.gmu.edu", "volgenau.gmu.edu", "bioengineering.gmu.edu",
-    "me.gmu.edu", "cyber.gmu.edu", "c5i.gmu.edu", "cnl.gmu.edu", "krasnow.gmu.edu", "politicalscience.gmu.edu",
+    "carter.gmu.edu", "carterschool.gmu.edu", "ses.gmu.edu", "rht.gmu.edu", "cec.gmu.edu", "volgenau.gmu.edu",
+    "bioengineering.gmu.edu", "me.gmu.edu", "mechanical.gmu.edu", "cyber.gmu.edu", "c5i.gmu.edu", "cnl.gmu.edu",
+    "krasnow.gmu.edu", "politicalscience.gmu.edu",
     "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "bas.gmu.edu", "computing.gmu.edu", "honorscollege.gmu.edu",
 ]
 # Faculty home pages often name a syllabus after the course ("cs367.html", "211syl.pdf") without the
 # word "syllabus", so these hosts are also read with FILE_NAME_URL (its own index walk and bookmark).
 # webdocs names them the same way ("HAP-396_DL1-DL2_Spring-2026_Cohen.pdf").
-FACULTY_HOSTS = ["webdocs.gmu.edu", "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "mason.gmu.edu"]
-# Live, dated syllabi on faculty sites that the archive doesn't hold yet (checked 2026-12-05). They are read
+FACULTY_HOSTS = ["webdocs.gmu.edu", "people-ece.vse.gmu.edu", "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "mason.gmu.edu"]
+# Live, dated syllabi on faculty sites that the archive doesn't hold yet (checked 2026-12-08). They are read
 # like any other candidate (each verdict is kept), without an archive copy to fall back to.
 SEEDS = [
     "https://people.cs.gmu.edu/~xiao/Teaching/CS480_Spring2026/syllabus.html",
@@ -76,6 +78,34 @@ SEEDS = [
     "https://webdocs.gmu.edu/wp-content/uploads/HAP-445-Syllabus-Spring-2026-Hightower.pdf",
     "https://webdocs.gmu.edu/wp-content/uploads/HAP-201_Syllabi_SPRING_2026_DeStefano.pdf",
     "https://webdocs.gmu.edu/wp-content/uploads/HAP-396_DL1-DL2_Spring-2026_Cohen.pdf",
+    # Live faculty syllabi on mason.gmu.edu (verified 200 on 2026-12-08).
+    "https://mason.gmu.edu/~alaemmer/bio103/syllabus-fall-2026.pdf",
+    "https://mason.gmu.edu/~alaemmer/bio103/syllabus-summer-2026.pdf",
+    "https://mason.gmu.edu/~egero/homepage/Course_Offerings_files/ACTING_I_SYLLABUS.pdf",
+    "https://mason.gmu.edu/~spatanar/465_syllabus.html",
+    "https://mason.gmu.edu/~spatanar/315_syllabus.html",
+    "https://mason.gmu.edu/~hjing2/Syllabus/Syllabus%20CHEM212-004-Spring%202018.pdf",
+    # Live ECE faculty syllabi on people-ece.vse.gmu.edu (verified 200 on 2026-12-08).
+    "https://people-ece.vse.gmu.edu/~kgaj/syllabi/ECE545_Syllabus_Fall2026_001_DL1.pdf",
+    "https://people-ece.vse.gmu.edu/~kgaj/syllabi/PQC_Syllabus_Fall2026_001_DL1.pdf",
+    "https://people-ece.vse.gmu.edu/~jkaps/courses/ece331/syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/~jkaps/courses/ece445/syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/~jkaps/courses/ece447-f20/syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/~jkaps/courses/ece511-f11/syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/~bmark/syllabi/ECE201_Syllabus_Spring2023_001.pdf",
+    "https://people-ece.vse.gmu.edu/~qli/ECE305/ECE305%20syllabus%20Spring2023.pdf",
+    "https://people-ece.vse.gmu.edu/~hayes/courses/SignalAnalysis/Syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/~hayes/courses/SignalsSystems/Syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/~clorie/courses/spring2014/ece331/syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/~clorie/courses/spring2014/ece447/syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/~clorie/courses/spring2014/ece286/syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/kwage/courses/syllabi/ece201_fall2018_syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/kwage/courses/syllabi/ece220_spring2020_syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/kwage/courses/syllabi/ece320_spring2017_syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/kwage/courses/syllabi/ece499_fall2020_syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/kwage/courses/syllabi/ece590_fall2016_syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/kwage/courses/syllabi/ece754_spring2021_syllabus.pdf",
+    "https://people-ece.vse.gmu.edu/kwage/courses/syllabi/ece754_spring2019_syllabus.pdf",
 ]
 # Sites other sources already read; their files would only be read twice.
 SKIP_HOSTS = {
