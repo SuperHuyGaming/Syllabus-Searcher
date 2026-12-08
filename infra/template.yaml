@@ -25,6 +25,10 @@ Parameters:
     NoEcho: true
     Default: ''
     Description: Optional third free Atlas cluster for more syllabus files
+  TextCluster:
+    Type: String
+    Default: '1'
+    Description: Which MongoDB cluster holds syllabus_text ("1" = main MongoDbUri, "2" = MongoDbUri2, etc.)
   SupabaseUrl:
     Type: String
     Default: ''
@@ -168,6 +172,7 @@ Resources:
           MONGODB_DB: !Ref MongoDbName
           MONGODB_URI_2: !Ref MongoDbUri2
           MONGODB_URI_3: !Ref MongoDbUri3
+          TEXT_CLUSTER: !Ref TextCluster
           SUPABASE_URL: !Ref SupabaseUrl
           SUPABASE_SERVICE_ROLE_KEY: !Ref SupabaseServiceRoleKey
           ADMIN_EMAILS: !Ref AdminEmails

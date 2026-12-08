@@ -395,7 +395,7 @@ def _demand(db, school, now):
     return demand
 
 
-def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COOLDOWN_DAYS):
+def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COOLDOWN_DAYS, text_db=None):
     """Returns uncovered course display codes in the order worth searching, skipping courses
     searched within `cooldown_days`. The daily search budget is small (about 30 queries), so:
 
@@ -410,7 +410,7 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
     now = now if now is not None else datetime.now(timezone.utc)
     cutoff = now - timedelta(days=cooldown_days)
 
-    cov = coverage.get_or_compute_coverage(db, school=school, now=now)
+    cov = coverage.get_or_compute_coverage(db, school=school, now=now, text_db=text_db)
     demand = _demand(db, school, now)
 
     candidates = []
@@ -779,7 +779,8 @@ def _process_result(
         return "skipped"
 
     content_type, text, text_hash = verified
-    if text_hash in seen_hashes or _has_text_hash(store.db, text_hash):
+    text_db = getattr(store, "text_db", None) or store.db
+    if text_hash in seen_hashes or _has_text_hash(text_db, text_hash):
         return "skipped"
     seen_hashes.add(text_hash)
 
@@ -858,7 +859,7 @@ def run_search(
         if store is None:
             log.info("search (dry-run): would run up to %d web searches for GMU", budget)
             return counts
-        targets = select_targets(store.db, school=school, now=now)
+        targets = select_targets(store.db, school=school, now=now, text_db=getattr(store, "text_db", None))
         tracker = BudgetTracker(store.db, limit=budget, today=now.date())
         remaining = tracker.remaining()
         planned = targets[:remaining]
@@ -952,7 +953,7 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
         log.info("search: %s budget already used up for %s", provider, tracker.day_key)
         return
 
-    targets = select_targets(store.db, school=school, now=now)
+    targets = select_targets(store.db, school=school, now=now, text_db=getattr(store, "text_db", None))
     failures_in_a_row = 0
     before = counts["saved"]
 

@@ -80,7 +80,7 @@ def _dept_of(course_doc):
     return match.group(1) if match else bare
 
 
-def compute_coverage(db, school=DEFAULT_SCHOOL, now=None):
+def compute_coverage(db, school=DEFAULT_SCHOOL, now=None, text_db=None):
     """Computes the coverage document for `school` using MongoDB `courses` and `syllabus_text`."""
     school = (school or DEFAULT_SCHOOL).strip().lower()
     if school == DEFAULT_SCHOOL:
@@ -88,8 +88,9 @@ def compute_coverage(db, school=DEFAULT_SCHOOL, now=None):
     else:
         course_query = {"school": school}
 
+    text_db = text_db or db
     covered = set()
-    for doc in db["syllabus_text"].find({}, {"codes": 1}):
+    for doc in text_db["syllabus_text"].find({}, {"codes": 1}):
         for code in doc.get("codes") or []:
             if _code_belongs_to_school(code, school):
                 covered.add(canonical_code(code, school=school))
@@ -144,21 +145,21 @@ def save_coverage(db, doc):
     return doc
 
 
-def run_coverage(db, school=DEFAULT_SCHOOL, write=True, now=None):
+def run_coverage(db, school=DEFAULT_SCHOOL, write=True, now=None, text_db=None):
     """Computes coverage and optionally writes it to MongoDB `coverage`."""
-    doc = compute_coverage(db, school=school, now=now)
+    doc = compute_coverage(db, school=school, now=now, text_db=text_db)
     if write:
         save_coverage(db, doc)
     return doc
 
 
-def get_or_compute_coverage(db, school=DEFAULT_SCHOOL, now=None):
+def get_or_compute_coverage(db, school=DEFAULT_SCHOOL, now=None, text_db=None):
     """Returns the saved coverage document for `school`, or computes it on the fly."""
     school = (school or DEFAULT_SCHOOL).strip().lower()
     existing = db["coverage"].find_one({"_id": school})
     if existing:
         return existing
-    return compute_coverage(db, school=school, now=now)
+    return compute_coverage(db, school=school, now=now, text_db=text_db)
 
 
 def format_summary(doc, max_departments=None):

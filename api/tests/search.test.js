@@ -126,3 +126,121 @@ describe('codesForFile', () => {
     expect(await search.codesForFile('missing')).toEqual([]);
   });
 });
+
+describe('text cluster selection', () => {
+  function makeCollection(docs = []) {
+    return {
+      find: jest.fn(() => ({
+        sort: () => ({
+          limit: () => ({
+            toArray: async () => docs,
+          }),
+        }),
+      })),
+      findOne: jest.fn(async ({ _id }) => docs.find((d) => d._id === _id) || null),
+      updateOne: jest.fn().mockResolvedValue(),
+      deleteOne: jest.fn().mockResolvedValue(),
+    };
+  }
+
+  function loadSearchWithConfig(configOverrides) {
+    let searchMod;
+    const mainCol = makeCollection([{ _id: 'm1', codes: ['CS112'], text: 'Main syllabus', score: 1 }]);
+    const poolCol = makeCollection([
+      {
+        _id: 'p1',
+        codes: ['CS310'],
+        title: 'Data Structures',
+        termKey: '2026-3',
+        termLabel: 'Fall 2026',
+        section: '001',
+        instructors: ['Ada'],
+        text: 'Cluster 2 syllabus text',
+        score: 2,
+      },
+    ]);
+    const mainDb = { collection: jest.fn(() => mainCol) };
+    const poolDb = { collection: jest.fn(() => poolCol) };
+    const getDb = jest.fn(async () => mainDb);
+    const connect = jest.fn(async () => poolDb);
+
+    jest.isolateModules(() => {
+      jest.doMock('../src/config', () => ({
+        mongoDb: 'syllabus_searcher',
+        mongoUri: 'mongodb://main',
+        mongoPoolUris: [],
+        textCluster: 1,
+        ...configOverrides,
+      }));
+      jest.doMock('../src/repos/files', () => ({ getDb, connect }));
+      searchMod = require('../src/repos/search');
+    });
+
+    return { searchMod, getDb, connect, mainDb, poolDb, mainCol, poolCol };
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('uses main database by default (TEXT_CLUSTER=1)', async () => {
+    const { searchMod, getDb, connect, mainDb } = loadSearchWithConfig({
+      textCluster: 1,
+      mongoPoolUris: ['mongodb://cluster2'],
+    });
+    const search = searchMod.createSearch();
+    const results = await search.search('Main', 'gmu');
+    expect(getDb).toHaveBeenCalledTimes(1);
+    expect(connect).not.toHaveBeenCalled();
+    expect(mainDb.collection).toHaveBeenCalledWith('syllabus_text');
+    expect(results[0].fileId).toBe('m1');
+  });
+
+  test('connects to matching pool URI when TEXT_CLUSTER=2', async () => {
+    const { searchMod, getDb, connect, poolDb, poolCol } = loadSearchWithConfig({
+      textCluster: 2,
+      mongoPoolUris: ['mongodb://cluster2', 'mongodb://cluster3'],
+    });
+    const search = searchMod.createSearch();
+    const results = await search.search('Cluster', 'gmu');
+    expect(connect).toHaveBeenCalledWith('mongodb://cluster2');
+    expect(getDb).not.toHaveBeenCalled();
+    expect(poolDb.collection).toHaveBeenCalledWith('syllabus_text');
+    expect(results[0].fileId).toBe('p1');
+
+    expect(await search.codesForFile('p1')).toEqual(['CS310']);
+    await search.refresh('p1', []);
+    expect(poolCol.deleteOne).toHaveBeenCalledWith({ _id: 'p1' });
+  });
+
+  test('falls back to main database and warns once when TEXT_CLUSTER URI is missing', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { searchMod, getDb, connect } = loadSearchWithConfig({
+      textCluster: 2,
+      mongoPoolUris: [],
+    });
+    const search = searchMod.createSearch();
+
+    expect((await search.search('Main', 'gmu'))[0].fileId).toBe('m1');
+    expect(await search.codesForFile('m1')).toEqual(['CS112']);
+    expect(getDb).toHaveBeenCalledTimes(2);
+    expect(connect).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toMatch(/TEXT_CLUSTER=2/);
+  });
+
+  test('falls back to main database and warns once for invalid TEXT_CLUSTER', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { searchMod, getDb, connect } = loadSearchWithConfig({
+      textCluster: 0,
+      mongoPoolUris: ['mongodb://cluster2'],
+    });
+    const search = searchMod.createSearch();
+
+    await search.search('Main', 'gmu');
+    await search.codesForFile('m1');
+    expect(getDb).toHaveBeenCalledTimes(2);
+    expect(connect).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
