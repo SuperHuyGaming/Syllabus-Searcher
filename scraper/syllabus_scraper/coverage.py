@@ -88,7 +88,7 @@ def compute_coverage(db, school=DEFAULT_SCHOOL, now=None, text_db=None):
     else:
         course_query = {"school": school}
 
-    text_db = text_db or db
+    text_db = db if text_db is None else text_db
     covered = set()
     for doc in text_db["syllabus_text"].find({}, {"codes": 1}):
         for code in doc.get("codes") or []:

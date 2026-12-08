@@ -201,3 +201,18 @@ def test_scrape_cli_coverage_mode(monkeypatch, capsys):
     assert scrape.main(["--coverage", "--school", "gmu", "--dry-run"]) == 0
     assert db["coverage"].replaced == []
 
+
+
+class StrictDb(dict):
+    """Like pymongo's Database: refuses truth tests ("db or other" raises)."""
+
+    def __bool__(self):
+        raise NotImplementedError("Database objects do not implement truth value testing")
+
+
+def test_a_real_database_object_is_never_truth_tested():
+    db = StrictDb(make_db(courses=[{"_id": "CS112", "dept": "CS", "school": "gmu"}]))
+    text_db = StrictDb(make_db(syllabus_text=[{"_id": "f1", "codes": ["CS112"]}]))
+    doc = coverage.compute_coverage(db, school="gmu", text_db=text_db)
+    assert doc["totals"]["withSyllabi"] == 1
+    assert coverage.compute_coverage(db, school="gmu")["totals"]["courses"] == 1
