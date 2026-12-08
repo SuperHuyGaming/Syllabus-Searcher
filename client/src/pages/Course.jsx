@@ -202,7 +202,7 @@ function CourseDetails({ course, school, summarized }) {
     <Box>
       {credits}
       {course.description ? (
-        <ShortText text={course.description} sentences={3} after={catalogLink} sx={{ mb: 1, maxWidth: '68ch' }} />
+        <ShortText text={course.description} sentences={2} after={catalogLink} sx={{ mb: 1, maxWidth: '68ch' }} />
       ) : (
         catalogCourseUrl(course.code) && <Typography sx={{ mb: 1 }}>{catalogLink}</Typography>
       )}
@@ -407,7 +407,7 @@ function NoSyllabusYet({ course }) {
         No syllabus yet.
       </Typography>
       <Typography color="text.secondary" sx={{ mb: 2 }}>
-        Asking moves it to the front of our daily search. Took this course? Upload its syllabus so other students can see it.
+        Ask for it and we look for it first, or upload yours if you took it.
       </Typography>
       {course.hasOnlineHint && (
         <Typography variant="body2" sx={{ mb: 2, fontWeight: 500 }}>

@@ -66,9 +66,11 @@ export default function RequestSyllabus({ code, display, children }) {
         </Button>
         {children}
       </Box>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        {count > 0 ? `${countLabel(count, 'student has', 'students have')} asked for this syllabus.` : 'Be the first to ask for it.'}
-      </Typography>
+      {count > 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          {countLabel(count, 'student has', 'students have')} asked for this syllabus.
+        </Typography>
+      )}
       <Box role="status" sx={SCREEN_READER_ONLY}>
         {asked && send.isSuccess ? 'Request sent.' : ''}
       </Box>

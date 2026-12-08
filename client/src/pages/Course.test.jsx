@@ -121,7 +121,7 @@ describe('Course page special-topics and online hints', () => {
     });
 
     renderCourse('MATH114');
-    expect(await screen.findByText(/Took this course\? Upload its syllabus/i)).toBeInTheDocument();
+    expect(await screen.findByText(/upload yours if you took it/i)).toBeInTheDocument();
     expect(screen.queryByText(/spotted online/i)).not.toBeInTheDocument();
   });
 
