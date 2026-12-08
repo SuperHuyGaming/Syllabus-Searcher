@@ -132,6 +132,29 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
       return found;
     },
 
+    // Titles of these courses that have syllabi: Map code -> title. One batch read per 100 codes.
+    async titlesWithSyllabi(codes) {
+      const keys = [...new Set(codes)].map((code) => ({ PK: `DEPT#${deptOf(code)}`, SK: `COURSE#${code}` }));
+      const titles = new Map();
+      for (let i = 0; i < keys.length; i += 100) {
+        let batch = keys.slice(i, i + 100);
+        for (let tries = 0; batch?.length && tries < 5; tries += 1) {
+          const res = await db.send(
+            new BatchGetCommand({
+              RequestItems: {
+                [tableName]: { Keys: batch, ProjectionExpression: 'code, #t, hasSyllabi', ExpressionAttributeNames: { '#t': 'title' } },
+              },
+            })
+          );
+          for (const item of res.Responses?.[tableName] || []) {
+            if (item.hasSyllabi !== false) titles.set(item.code, item.title || '');
+          }
+          batch = res.UnprocessedKeys?.[tableName]?.Keys;
+        }
+      }
+      return titles;
+    },
+
     async listCourses(dept) {
       const items = await queryAll({
         KeyConditionExpression: 'PK = :pk',

@@ -292,6 +292,26 @@ describe('catalog routes', () => {
     expect((await app(event('GET', '/api/professors', { query: { slug: 'nobody' } }))).statusCode).toBe(404);
   });
 
+  test('popular courses: most viewed with syllabi at the school, a few views minimum, titles from the catalog', async () => {
+    const deps = fakes();
+    deps.analytics = {
+      courseViews: jest.fn().mockResolvedValue([
+        { key: 'CS310', count: 40 },
+        { key: 'unc:COMP110', count: 30 },
+        { key: 'CS999', count: 20 },
+        { key: 'MATH113', count: 9 },
+        { key: 'CS211', count: 2 },
+      ]),
+    };
+    deps.catalog.titlesWithSyllabi = jest.fn(async (codes) => new Map([['CS310', 'Data Structures'], ['MATH113', 'Analytic Geometry and Calculus I'], ['CS211', 'OOP']].filter(([c]) => codes.includes(c))));
+    const res = await createApp(deps)(event('GET', '/api/popular-courses'));
+    expect(parse(res).courses).toEqual([
+      { code: 'CS310', display: 'CS 310', title: 'Data Structures' },
+      { code: 'MATH113', display: 'MATH 113', title: 'Analytic Geometry and Calculus I' },
+    ]);
+    expect(res.headers['Cache-Control']).toMatch(/s-maxage=3600/);
+  });
+
   test('404s for unknown courses', async () => {
     const res = await createApp(fakes())(event('GET', '/api/courses/CS999'));
     expect(res.statusCode).toBe(404);

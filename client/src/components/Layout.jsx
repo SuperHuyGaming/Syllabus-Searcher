@@ -300,11 +300,14 @@ const THEME_OPTIONS = [
 
 // Theme selector offering Light, Dark, and System (persisted by MUI in localStorage).
 function ThemeMenu() {
-  const { mode, setMode } = useColorScheme();
+  const { mode, systemMode, setMode } = useColorScheme();
   const [anchorEl, setAnchorEl] = useState(null);
   const open = Boolean(anchorEl);
   const activeMode = mode || 'system';
-  const ActiveIcon = THEME_OPTIONS.find((opt) => opt.value === activeMode)?.Icon || SettingsBrightnessOutlinedIcon;
+  // The button shows a sun or a moon for the look on screen, even when it follows the system,
+  // since the half-filled "system" icon didn't read as a light/dark switch.
+  const shown = activeMode === 'system' ? systemMode : activeMode;
+  const ActiveIcon = shown === 'dark' ? DarkModeOutlinedIcon : shown === 'light' ? LightModeOutlinedIcon : SettingsBrightnessOutlinedIcon;
 
   return (
     <>

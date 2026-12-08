@@ -134,6 +134,14 @@ function createAnalytics({ db, now = () => new Date() } = {}) {
     },
 
     // Last `days` days (one row per day, zeros where nothing happened) and the last 12 months.
+    // Course page views summed over the last `days`, most viewed first: [{ key: 'CS310', count }].
+    async courseViews({ days = 30 } = {}) {
+      const today = dayOf(now());
+      const daily = await collection('analytics_daily');
+      const dayDocs = await daily.find({ _id: { $gte: addDays(today, -(days - 1)), $lte: today } }, { projection: { courses: 1 } }).toArray();
+      return top(dayDocs, 'courses', 200);
+    },
+
     async report({ days = 30 } = {}) {
       const today = dayOf(now());
       const from = addDays(today, -(days - 1));

@@ -14,6 +14,10 @@ const CATALOG_CACHE = { 'Cache-Control': 'public, max-age=0, s-maxage=60' };
 // for up to a day while it fetches a new one, so a visitor rarely waits for the full table scan.
 const NAMES_CACHE = { 'Cache-Control': 'public, max-age=300, s-maxage=600, stale-while-revalidate=86400' };
 // Sitemap changes only on scrapes or approved uploads; CloudFront caches it for an hour.
+// Popular courses change slowly; an hour at the edge keeps the analytics and catalog reads rare.
+const POPULAR_MIN_VIEWS = 3;
+const POPULAR_LIMIT = 6;
+const POPULAR_CACHE = { 'Cache-Control': 'public, max-age=600, s-maxage=3600, stale-while-revalidate=86400' };
 const SITEMAP_CACHE = { 'Cache-Control': 'public, max-age=0, s-maxage=3600' };
 // File ids never get reused, so a syllabus file can be cached forever.
 const FILE_CACHE = { 'Cache-Control': 'public, max-age=31536000, immutable' };
@@ -24,7 +28,7 @@ const HTML_SANDBOX = {
   'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src * data:",
 };
 
-module.exports = ({ catalog, departments, files, search, coverage }) => {
+module.exports = ({ catalog, departments, files, search, coverage, analytics }) => {
   const hintsRepo = coverage || departments;
   // ?school=unc picks a school; GMU when it's left out, so old links keep working.
   async function schoolParam(query) {
@@ -36,6 +40,25 @@ module.exports = ({ catalog, departments, files, search, coverage }) => {
   }
 
   return [
+    {
+      method: 'GET',
+      path: /^\/api\/popular-courses$/,
+      // The school's most viewed course pages over the last 30 days that have syllabi. Only counts
+      // are read (no visitor data), and a course needs a few views to be listed at all.
+      async handler({ query }) {
+        const school = await schoolParam(query);
+        if (!analytics?.courseViews) return json(200, { school, courses: [] }, POPULAR_CACHE);
+        const views = (await analytics.courseViews({ days: 30 }))
+          .filter(({ key, count }) => count >= POPULAR_MIN_VIEWS && schoolOf(key) === school)
+          .slice(0, 20);
+        const titles = await catalog.titlesWithSyllabi(views.map((v) => v.key));
+        const courses = views
+          .filter((v) => titles.has(v.key))
+          .slice(0, POPULAR_LIMIT)
+          .map((v) => ({ code: v.key, display: displayCourse(v.key), title: titles.get(v.key) }));
+        return json(200, { school, courses }, POPULAR_CACHE);
+      },
+    },
     {
       method: 'GET',
       path: /^\/api\/search$/,
