@@ -91,8 +91,12 @@ jobs:
           GOOGLE_SEARCH_CX: ${{ secrets.GOOGLE_SEARCH_CX }}
           # Production only: staging has its own usage counter, and one free key must not be spent twice.
           TAVILY_API_KEY: ${{ matrix.environment == 'production' && secrets.TAVILY_API_KEY || '' }}
-          # Gemini with Google Search, after Tavily: the site's Gemini key (free plan), production only too.
-          GEMINI_API_KEY: ${{ matrix.environment == 'production' && secrets.AI_API_KEY || '' }}
+          # More engines after Tavily (search.py MORE_ENGINES), production only too; each runs once its key is set.
+          # Gemini search stays off: its free search model (2.5 Flash-Lite) is closed to new users.
+          SERPAPI_API_KEY: ${{ matrix.environment == 'production' && secrets.SERPAPI_API_KEY || '' }}
+          EXA_API_KEY: ${{ matrix.environment == 'production' && secrets.EXA_API_KEY || '' }}
+          SERPER_API_KEY: ${{ matrix.environment == 'production' && secrets.SERPER_API_KEY || '' }}
+          JINA_API_KEY: ${{ matrix.environment == 'production' && secrets.JINA_API_KEY || '' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           STORAGE_BUDGET_MB: ${{ vars.STORAGE_BUDGET_MB || (matrix.environment == 'staging' && '120' || '') }}
