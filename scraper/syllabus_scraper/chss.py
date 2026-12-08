@@ -45,6 +45,16 @@ CHSS_HOSTS = {
     "globalaffairs.gmu.edu": ["GLOA", "MEIS"],
     "integrative.gmu.edu": ["INTS", "BIS", "HDFS"],
     "chss.gmu.edu": ["HNRS"],
+    "aaas.gmu.edu": ["AFAM"],
+    "mcl.gmu.edu": [
+        "ARAB", "CHIN", "CLAS", "FRLN", "FREN", "GERM", "GREE", "HEBR",
+        "ITAL", "JAPA", "KORE", "LATN", "PERS", "PORT", "RUSS", "SPAN", "TURK",
+    ],
+    "spanish.gmu.edu": ["SPAN"],
+    "bis.gmu.edu": ["BIS", "INTS"],
+    "folklore.gmu.edu": ["FOLK", "ENGH"],
+    "linguistics.gmu.edu": ["LING"],
+    "creativewriting.gmu.edu": ["ENGH"],
 }
 CHSS_FALLBACK_HOST = "chssweb.gmu.edu"
 MASON_KOREA_HOST = "masonkorea.gmu.edu"
@@ -266,7 +276,7 @@ def chss_rows(fetcher, since, cache=None, hosts=None, term=None, today=None):
         if host_key in CHSS_HOSTS:
             host_map = {host_key: CHSS_HOSTS[host_key]}
         elif host_key == CHSS_FALLBACK_HOST:
-            all_subjects = [subj for subjs in CHSS_HOSTS.values() for subj in subjs]
+            all_subjects = list(dict.fromkeys(subj for subjs in CHSS_HOSTS.values() for subj in subjs))
             host_map = {CHSS_FALLBACK_HOST: all_subjects}
         else:
             log.warning("CHSS: unknown host %s", host_key)

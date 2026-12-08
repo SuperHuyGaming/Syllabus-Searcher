@@ -187,3 +187,17 @@ def test_masonkorea_rows_and_caching():
     fetcher.asked.clear()
     list(chss.masonkorea_rows(fetcher, Term("Fall", 2025), cache=cache, today=date(2026, 2, 1)))
     assert fetcher.asked == [url_curr]
+
+
+def test_new_chss_hosts_registered():
+    for host in (
+        "aaas.gmu.edu",
+        "mcl.gmu.edu",
+        "spanish.gmu.edu",
+        "bis.gmu.edu",
+        "folklore.gmu.edu",
+        "linguistics.gmu.edu",
+        "creativewriting.gmu.edu",
+    ):
+        assert host in chss.CHSS_HOSTS
+        assert chss.CHSS_HOSTS[host]

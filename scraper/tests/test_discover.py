@@ -621,3 +621,11 @@ def test_candidates_adds_commoncrawl_live_only_without_overriding_archive():
         "https://mason.gmu.edu/~a/syllabus.pdf": "20240101000000",
         "https://mason.gmu.edu/~b/new_syllabus.pdf": None,
     }
+
+def test_new_discover_hosts_and_wanted():
+    assert "people-ece.vse.gmu.edu" in discover.HOSTS
+    assert "people-ece.vse.gmu.edu" in discover.FACULTY_HOSTS
+    for host in ("art.gmu.edu", "carterschool.gmu.edu", "mechanical.gmu.edu"):
+        assert host in discover.HOSTS
+    assert discover.wanted("https://people-ece.vse.gmu.edu/~kgaj/syllabi/ECE545_Syllabus_Fall2026_001_DL1.pdf")
+    assert discover.wanted("https://carterschool.gmu.edu/syllabus.pdf")
