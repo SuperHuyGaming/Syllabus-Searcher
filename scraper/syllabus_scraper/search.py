@@ -320,9 +320,13 @@ class BudgetTracker:
     """Tracks daily search API usage in MongoDB `search_usage` ("2026-11-28" for Google,
     "tavily:2026-11-28" for Tavily, which also has a monthly cap kept under "tavily:2026-11")."""
 
-    def __init__(self, db, limit=DEFAULT_DAILY_BUDGET, today=None, prefix="", monthly_limit=None, total_limit=None):
+    def __init__(self, db, limit=DEFAULT_DAILY_BUDGET, today=None, prefix="", monthly_limit=None, total_limit=None,
+                 max_daily=MAX_DAILY_BUDGET):
         self.db = db
-        self.limit = min(validate_budget(limit), MAX_DAILY_BUDGET)
+        # max_daily: Google's 100 a day by default; the other engines pass their own daily cap.
+        if int(limit) < 0:
+            raise ValueError(f"search budget must not be negative (got {limit})")
+        self.limit = min(int(limit), max_daily)
         day = today if today is not None else datetime.now(timezone.utc).date()
         self.day_key = prefix + day.strftime("%Y-%m-%d")
         self.month_key = prefix + day.strftime("%Y-%m")
@@ -635,8 +639,9 @@ def jina_search(session, query, api_key, num=10):
 MORE_ENGINES = (
     ("SerpApi", "SERPAPI_API_KEY", serpapi_search, 10, 240, None),
     ("Exa", "EXA_API_KEY", exa_search, 60, 1500, None),
-    ("Serper", "SERPER_API_KEY", serper_search, 80, None, 2400),
-    ("Jina", "JINA_API_KEY", jina_search, 40, None, 900),
+    # One-time grants: the daily cap only sets how fast they are used (coverage push, 2026-12-08).
+    ("Serper", "SERPER_API_KEY", serper_search, 300, None, 2400),
+    ("Jina", "JINA_API_KEY", jina_search, 150, None, 900),
 )
 
 
@@ -908,8 +913,10 @@ def run_search(
         if key:
             engines.append({
                 "name": name, "secret": env, "fallback": False,
-                "budget": min(budget, daily),
-                "tracker": {"prefix": name.lower() + ":", "monthly_limit": monthly, "total_limit": total},
+                # --search-budget (when set below the default) still limits a test run.
+                "budget": daily if budget == DEFAULT_DAILY_BUDGET else min(budget, daily),
+                "tracker": {"prefix": name.lower() + ":", "monthly_limit": monthly, "total_limit": total,
+                            "max_daily": daily},
                 "search": (lambda f, k: lambda q: f(session, q, api_key=k, num=10))(fn, key),
             })
     if gemini_key:
