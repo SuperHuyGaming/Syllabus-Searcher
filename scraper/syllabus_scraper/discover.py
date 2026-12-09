@@ -29,8 +29,9 @@ import re
 import time
 import zlib
 from datetime import datetime, timedelta, timezone
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
+from bs4 import BeautifulSoup
 import requests
 
 from . import docx
@@ -62,7 +63,7 @@ HOSTS = [
     "bioengineering.gmu.edu", "me.gmu.edu", "mechanical.gmu.edu", "cyber.gmu.edu", "c5i.gmu.edu", "cnl.gmu.edu",
     "krasnow.gmu.edu", "politicalscience.gmu.edu",
     "people.cs.gmu.edu", "kpmoran.cs.gmu.edu", "nlp.cs.gmu.edu", "c4i.gmu.edu", "seor.vse.gmu.edu",
-    "bas.gmu.edu", "computing.gmu.edu", "honorscollege.gmu.edu",
+    "bas.gmu.edu", "computing.gmu.edu", "honorscollege.gmu.edu", "biology.gmu.edu",
 ]
 # Faculty home pages often name a syllabus after the course ("cs367.html", "211syl.pdf") without the
 # word "syllabus", so these hosts are also read with FILE_NAME_URL (its own index walk and bookmark).
@@ -385,13 +386,14 @@ def section_in_text(text):
     return match.group(1).upper() if match else "All"
 
 
-def wanted(original):
+def wanted(original, allowlist=None):
     """A gmu.edu page or document not covered by another source (no images, archives, slides)."""
     if is_listing_page(original):
         return False
     parts = urlsplit(original)
     host = (parts.hostname or "").lower().removeprefix("www.")
-    if not (host == "gmu.edu" or host.endswith(".gmu.edu") or host in OFFSITE_FACULTY_HOSTS) or host in SKIP_HOSTS:
+    allowed_offsite = host in OFFSITE_FACULTY_HOSTS or (allowlist is not None and host in allowlist)
+    if not (host == "gmu.edu" or host.endswith(".gmu.edu") or allowed_offsite) or host in SKIP_HOSTS:
         return False
     last = unquote(parts.path).rsplit("/", 1)[-1]
     return not last or bool(DOCUMENT.search(last))
@@ -413,7 +415,7 @@ def _has_budget(budget):
 
 
 def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=time.sleep,
-         pattern=SYLLABUS_URL, name=""):
+         pattern=SYLLABUS_URL, name="", from_year=None, to_year=None):
     """[(timestamp, original)] of syllabus-looking captures in one CDX index (a host prefix or the whole
     domain), read a page at a time. A big index takes several runs: `budget` (a one-item list) is the
     number of index pages this run may still read, shared by every index, and where each index stopped
@@ -430,6 +432,7 @@ def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=t
         else:
             memory[key] = {"_id": key, **doc}
 
+    year_params = ([("from", str(from_year))] if from_year else []) + ([("to", str(to_year))] if to_year else [])
     key = f"discover:index:{match}:{url}" + (f":{name}" if name else "")
     state = load(key) or {}
     total, page = state.get("pages"), state.get("next", 0)
@@ -438,13 +441,13 @@ def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=t
         if finished:
             total, page = None, 0  # walk it again; pages read last time stay until replaced
         if not total:
-            answer = cdx_query(fetcher, [("url", url), ("matchType", match), ("showNumPages", "true")],
+            answer = cdx_query(fetcher, [("url", url), ("matchType", match), ("showNumPages", "true"), *year_params],
                                f"{url} (size)", sleep=sleep)
             total = answer if isinstance(answer, int) and not isinstance(answer, bool) else None
         start = page
         while total and page < total and _has_budget(budget):
             params = [("url", url), ("matchType", match), ("output", "json"), ("fl", "timestamp,original"),
-                      ("filter", "statuscode:200"), ("filter", pattern), ("page", str(page))]
+                      ("filter", "statuscode:200"), ("filter", pattern), ("page", str(page)), *year_params]
             answer = cdx_query(fetcher, params, f"{url} page {page}", sleep=sleep)
             if not isinstance(answer, list):
                 break  # offline: carry on from this page next run
@@ -812,26 +815,324 @@ def commoncrawl_urls(fetcher, cache=None, crawls=CC_CRAWLS, blocks_per_run=CC_BL
     return found
 
 
+CHHS_PATHS = [
+    "chhs.gmu.edu/nursing/",
+    "chhs.gmu.edu/nutrition/",
+    "chhs.gmu.edu/gch/",
+    "chhs.gmu.edu/socw/",
+]
+FACULTY_MINUTES = 6
+FACULTY_PAGES_PER_RUN = 150
+FACULTY_SUBPAGES_LIMIT = 3
+FACULTY_REFRESH_DAYS = 30
+# Confirmed GMU department faculty directory pages (checked 2026-12-09).
+PEOPLE_PAGES = [
+    "https://cs.gmu.edu/people/faculty",
+    "https://ece.gmu.edu/people/faculty",
+    "https://statistics.gmu.edu/people/faculty",
+    "https://economics.gmu.edu/people/all_faculty",
+    "https://psychology.gmu.edu/people/all_faculty",
+    "https://historyarthistory.gmu.edu/people/all_faculty",
+    "https://soan.gmu.edu/people/all_faculty",
+]
+NON_PERSONAL_HOSTS = {
+    "facebook.com", "twitter.com", "x.com", "linkedin.com", "youtube.com", "youtu.be",
+    "instagram.com", "threads.net", "gomason.com", "maps.app.goo.gl", "goo.gl",
+    "google.com", "scholar.google.com", "orcid.org", "researchgate.net", "github.com",
+    "gitlab.com", "zoom.us", "arxiv.org", "acm.org", "ieee.org", "doi.org", "ssrn.com",
+    "amazon.com", "wordpress.org", "drupal.org",
+}
+_PROFILE_CATEGORY_SLUGS = {
+    "faculty", "all_faculty", "full_time_faculty", "tenure_line_faculty", "part_time_faculty",
+    "affiliate_faculty", "emeritus_faculty", "affiliate-faculty", "adjunct-faculty",
+    "emeriti-faculty", "emeritus-and-retired-faculty", "research-faculty", "dfor-faculty",
+    "other-faculty", "awards-and-honors", "staff", "phd-students", "graduate_assistants", "contact",
+}
+_TEACHING_LINK_RE = re.compile(r"teach|course|syllab", re.I)
+_PERSONAL_TEXT_RE = re.compile(r"\b(personal|professional|faculty|home)\s*(web\s*site|page)|web\s*page|homepage\b", re.I)
+_ASSET_EXT_RE = re.compile(r"\.(jpg|jpeg|png|gif|svg|css|js|ico)$", re.I)
+_BINARY_SUBPAGE_RE = re.compile(r"\.(pdf|docx?|xlsx?|pptx?|zip|tar|gz)$", re.I)
+
+
+def _host_of(url):
+    return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+
+
+def _strip_fragment(url):
+    return url.split("#", 1)[0]
+
+
+def _is_gmu_host(host):
+    return host == "gmu.edu" or host.endswith(".gmu.edu")
+
+
+def _is_non_personal_host(host):
+    return not host or host in NON_PERSONAL_HOSTS or any(host.endswith(f".{h}") for h in NON_PERSONAL_HOSTS)
+
+
+def _is_profile_url(url, dir_url):
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        return False
+    if _host_of(url) != _host_of(dir_url):
+        return False
+    segs = [s for s in parts.path.split("/") if s]
+    if len(segs) != 2 or segs[0].lower() not in ("profiles", "people"):
+        return False
+    return segs[1].lower() not in _PROFILE_CATEGORY_SLUGS
+
+
+def _is_personal_url(url, text="", from_profile=False):
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        return False
+    host = _host_of(url)
+    if _is_non_personal_host(host):
+        return False
+    if _is_gmu_host(host):
+        if host in ("gmu.edu", "peoplefinder.gmu.edu", "catalog.gmu.edu", "registrar.gmu.edu"):
+            return False
+        if "/~" in parts.path:
+            return True
+        if host.startswith("people") and parts.path.strip("/"):
+            return True
+        if _PERSONAL_TEXT_RE.search(text or "") and not any(p in parts.path.lower() for p in ("/people/", "/profiles/")):
+            return True
+        return False
+    if host.endswith(".github.io"):
+        return True
+    if _ASSET_EXT_RE.search(parts.path):
+        return False
+    return bool(from_profile or not parts.path.endswith((".xml", ".json")))
+
+
+def _netid_guess(name):
+    if "," not in (name or ""):
+        return None
+    last_raw, first_raw = name.split(",", 1)
+    first = re.sub(r"[^a-z]", "", (first_raw.strip().split() or [""])[0].lower())
+    last = re.sub(r"[^a-z]", "", last_raw.strip().lower())
+    if not first or not last:
+        return None
+    return f"https://mason.gmu.edu/~{first[0]}{last[:7]}/"
+
+
+def _html_of(res, url):
+    if res is None:
+        return None
+    data = getattr(res, "content", b"") or b""
+    if not data or data.startswith(b"%PDF-") or docx.is_docx(data):
+        return None
+    hdr = (getattr(res, "headers", None) or {}).get("Content-Type", "")
+    if hdr and "html" not in hdr.lower() and "text" not in hdr.lower():
+        return None
+    return data.decode("utf-8", errors="replace")
+
+
+def _extract_links(html, base_url):
+    soup = BeautifulSoup(html, "html.parser")
+    return [(_strip_fragment(urljoin(base_url, a["href"])), a.get_text(" ", strip=True))
+            for a in soup.find_all("a", href=True)]
+
+
+def _faculty_cache_get(cache, memory, key):
+    if cache is None:
+        return memory.get(key)
+    if hasattr(cache, "faculty_page"):
+        return cache.faculty_page(key)
+    return cache.listing_page(key)
+
+
+def _faculty_cache_save(cache, memory, key, doc):
+    if cache is None:
+        memory[key] = {"_id": key, **doc}
+    elif hasattr(cache, "save_faculty_page"):
+        cache.save_faculty_page(key, doc)
+    else:
+        cache.save_listing_page(key, doc)
+
+
+def _discover_from_people_page(fetcher, people_url, cache, memory, now, deadline):
+    key = f"faculty:dir:{people_url}"
+    cached = _faculty_cache_get(cache, memory, key) or {}
+    if _age_ok(cached.get("fetchedAt"), FACULTY_REFRESH_DAYS, now):
+        return list(cached.get("pages") or [])
+    if time.monotonic() >= deadline:
+        return list(cached.get("pages") or [])
+    res = fetcher.get(people_url, retries=1)
+    html = _html_of(res, people_url)
+    if not html:
+        return list(cached.get("pages") or [])
+    base = getattr(res, "url", None) or people_url
+    pages, seen_pages = [], set()
+    profiles, seen_profiles = [], set()
+    for href, text in _extract_links(html, base):
+        if _is_profile_url(href, base):
+            if href not in seen_profiles:
+                seen_profiles.add(href)
+                profiles.append(href)
+        elif _is_personal_url(href, text, from_profile=False) and href not in seen_pages:
+            seen_pages.add(href)
+            pages.append(href)
+    completed = True
+    for prof_url in profiles:
+        if time.monotonic() >= deadline:
+            completed = False
+            break
+        p_res = fetcher.get(prof_url, retries=1)
+        p_html = _html_of(p_res, prof_url)
+        if not p_html:
+            continue
+        p_base = getattr(p_res, "url", None) or prof_url
+        for href, text in _extract_links(p_html, p_base):
+            if _is_personal_url(href, text, from_profile=True) and href not in seen_pages:
+                seen_pages.add(href)
+                pages.append(href)
+    if completed:
+        _faculty_cache_save(cache, memory, key, {"pages": pages, "fetchedAt": now})
+    return pages
+
+
+def _accept_faculty_link(link_url, page_host, allow_offsite=False):
+    if urlsplit(link_url).scheme not in ("http", "https"):
+        return False
+    if wanted(link_url):
+        return True
+    if allow_offsite and _host_of(link_url) == page_host and not is_listing_page(link_url):
+        last = unquote(urlsplit(link_url).path).rsplit("/", 1)[-1]
+        return not last or bool(DOCUMENT.search(last))
+    return False
+
+
+def _scrape_personal_page(fetcher, page_url, allow_offsite, subpages_limit, deadline):
+    res = fetcher.get(page_url, retries=1)
+    html = _html_of(res, page_url)
+    if not html:
+        return []
+    base = getattr(res, "url", None) or page_url
+    page_host = _host_of(base)
+    found, seen = [], set()
+    subpages, seen_sub = [], {_strip_fragment(base)}
+
+    def collect(links):
+        for href, _ in links:
+            if href not in seen and _accept_faculty_link(href, page_host, allow_offsite=allow_offsite):
+                seen.add(href)
+                found.append(href)
+
+    top_links = _extract_links(html, base)
+    collect(top_links)
+    for href, text in top_links:
+        if len(subpages) >= subpages_limit:
+            break
+        if href in seen_sub or urlsplit(href).scheme not in ("http", "https"):
+            continue
+        if _host_of(href) != page_host:
+            continue
+        if _BINARY_SUBPAGE_RE.search(urlsplit(href).path):
+            continue
+        if _TEACHING_LINK_RE.search(f"{text} {href}"):
+            seen_sub.add(href)
+            subpages.append(href)
+
+    for sub_url in subpages:
+        if time.monotonic() >= deadline:
+            break
+        s_res = fetcher.get(sub_url, retries=1)
+        s_html = _html_of(s_res, sub_url)
+        if s_html:
+            collect(_extract_links(s_html, getattr(s_res, "url", None) or sub_url))
+    return found
+
+
+def faculty_candidates(fetcher, cache=None, people_pages=None, pages_per_run=FACULTY_PAGES_PER_RUN,
+                       subpages_limit=FACULTY_SUBPAGES_LIMIT, deadline=None, now=None, allowlist=None):
+    """Candidate syllabus URLs from GMU faculty directory pages and stored instructor names.
+    Rotates up to `pages_per_run` personal pages per run under `deadline` (FACULTY_MINUTES),
+    remembering when each was checked in `faculty_pages`. Populates `allowlist` with off-site
+    personal hosts discovered from GMU people pages."""
+    now = now or datetime.now(timezone.utc)
+    if deadline is None:
+        deadline = time.monotonic() + FACULTY_MINUTES * 60
+    people_pages = PEOPLE_PAGES if people_pages is None else people_pages
+    allowlist = set() if allowlist is None else allowlist
+    if pages_per_run <= 0 or time.monotonic() >= deadline:
+        return []
+    memory = {}
+
+    entries = {}
+    for people_url in people_pages:
+        if time.monotonic() >= deadline:
+            break
+        for page_url in _discover_from_people_page(fetcher, people_url, cache, memory, now, deadline):
+            entries[_strip_fragment(page_url)] = True
+
+    if cache is not None and hasattr(cache, "instructor_names"):
+        for name in cache.instructor_names(now=now, refresh_days=FACULTY_REFRESH_DAYS):
+            guess = _netid_guess(name)
+            if guess:
+                entries.setdefault(guess, False)
+
+    for page_url, from_people in entries.items():
+        if from_people:
+            host = _host_of(page_url)
+            if host and not _is_gmu_host(host):
+                allowlist.add(host)
+
+    epoch = datetime.min.replace(tzinfo=timezone.utc)
+    states = {}
+    for page_url in entries:
+        states[page_url] = _faculty_cache_get(cache, memory, f"faculty:page:{page_url}") or {}
+
+    def sort_key(item):
+        page_url, from_people = item
+        when = states[page_url].get("checkedAt")
+        if when is not None and when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return (when is not None, when or epoch, not from_people, page_url)
+
+    ordered = sorted(entries.items(), key=sort_key)
+    for page_url, from_people in ordered[:pages_per_run]:
+        if time.monotonic() >= deadline:
+            break
+        links = _scrape_personal_page(fetcher, page_url, from_people, subpages_limit, deadline)
+        doc = {"checkedAt": now, "links": links, "fromPeoplePage": from_people}
+        _faculty_cache_save(cache, memory, f"faculty:page:{page_url}", doc)
+        states[page_url] = doc
+
+    urls, seen_urls = [], set()
+    for page_url in entries:
+        for link in states[page_url].get("links") or []:
+            if link not in seen_urls:
+                seen_urls.add(link)
+                urls.append(link)
+    return urls
+
+
 def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_RUN, sleep=time.sleep, now=None,
-               faculty_hosts=None, seeds=None, cc_crawls=None, cc_blocks_per_run=CC_BLOCKS_PER_RUN):
+               faculty_hosts=None, seeds=None, cc_crawls=None, cc_blocks_per_run=CC_BLOCKS_PER_RUN,
+               chhs_paths=None, people_pages=None, faculty_pages_per_run=FACULTY_PAGES_PER_RUN):
     """{canonical url: newest capture timestamp} for every syllabus-looking file found so far.
     Common Crawl runs first under its own deadline, then known hosts and the whole gmu.edu index,
-    then faculty hosts by file name. Common Crawl URLs and seeds have no capture (None): they are
-    read live only."""
+    then faculty hosts by file name, then faculty personal pages under FACULTY_MINUTES.
+    Common Crawl URLs, faculty-page links and seeds have no capture (None): they are read live only."""
     faculty_hosts = FACULTY_HOSTS if faculty_hosts is None else faculty_hosts
     seeds = SEEDS if seeds is None else seeds
     cc_crawls = CC_CRAWLS if cc_crawls is None else cc_crawls
+    chhs_paths = CHHS_PATHS if chhs_paths is None else chhs_paths
     found, offline, memory = {}, 0, {}
     for url in commoncrawl_urls(fetcher, cache=cache, crawls=cc_crawls, blocks_per_run=cc_blocks_per_run,
                                 sleep=sleep, now=now):
         if wanted(url):
             found.setdefault(canonical(url), None)
     budget = [pages_per_run, time.monotonic() + INDEX_MINUTES * 60]
-    targets = [(f"{host}/", "prefix", SYLLABUS_URL, "") for host in hosts] + [("gmu.edu", "domain", SYLLABUS_URL, "")]
-    targets += [(f"{host}/", "prefix", FILE_NAME_URL, "names") for host in faculty_hosts]
-    for url, match, pattern, name in targets:
+    targets = [(f"{host}/", "prefix", SYLLABUS_URL, "", None, None) for host in hosts]
+    targets += [("gmu.edu", "domain", SYLLABUS_URL, "", None, None)]
+    targets += [(f"{host}/", "prefix", FILE_NAME_URL, "names", None, None) for host in faculty_hosts]
+    targets += [(path, "prefix", FILE_NAME_URL, "2008-2015", 2008, 2015) for path in chhs_paths]
+    for url, match, pattern, name, from_year, to_year in targets:
         rows = walk(fetcher, url, match, budget, cache=cache, memory=memory, now=now, sleep=sleep,
-                    pattern=pattern, name=name)
+                    pattern=pattern, name=name, from_year=from_year, to_year=to_year)
         if rows is None:
             offline += 1
             continue
@@ -839,6 +1140,11 @@ def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_R
             if wanted(original):
                 canon = canonical(original)
                 found[canon] = max(found.get(canon) or "", timestamp)
+    allowlist = set()
+    for url in faculty_candidates(fetcher, cache=cache, people_pages=people_pages,
+                                  pages_per_run=faculty_pages_per_run, now=now, allowlist=allowlist):
+        if wanted(url, allowlist=allowlist):
+            found.setdefault(canonical(url), None)
     for seed in seeds:
         if wanted(seed):
             found.setdefault(canonical(seed), None)
