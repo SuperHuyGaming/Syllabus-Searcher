@@ -9,6 +9,12 @@ import { api } from '../api';
 
 globalThis.React = React;
 
+vi.mock('../components/PdfViewer', () => ({
+  default: ({ data, fileId, linked }) => (
+    <div data-testid="mock-pdf-viewer" data-has-data={Boolean(data)} data-file-id={fileId} data-linked={String(linked)} />
+  ),
+}));
+
 vi.mock('../api', () => ({
   api: {
     schools: vi.fn().mockResolvedValue({
@@ -257,5 +263,128 @@ describe('Campus badges and Mason Korea notice', () => {
     renderCourse('MK101');
     expect(await screen.findByText('All syllabi on file are from Mason Korea; Fairfax sections may differ.')).toBeInTheDocument();
     expect(screen.getAllByText('Mason Korea')).toHaveLength(2);
+  });
+});
+
+describe('Course page extras (freshness, share, prerequisites, PDF preview)', () => {
+  test('shows latest term in header and gentle upload prompt when older than 3 years', async () => {
+    api.course.mockResolvedValue({
+      code: 'CS211',
+      display: 'CS 211',
+      title: 'Object-Oriented Programming',
+      school: 'gmu',
+      dept: 'CS',
+      offerings: [
+        {
+          id: 'TERM#2021-3#SEC#001#a',
+          termKey: '2021-3',
+          termLabel: 'Fall 2021',
+          section: '001',
+          instructors: ['Ada Lovelace'],
+          fileId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+
+    renderCourse('CS211');
+    expect(await screen.findByText('Latest: Fall 2021')).toBeInTheDocument();
+    const uploadLink = screen.getByRole('link', { name: 'Upload a newer one' });
+    expect(uploadLink).toHaveAttribute('href', '/upload?course=CS+211');
+  });
+
+  test('renders clickable prerequisite course links and Share button', async () => {
+    Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+    api.course.mockResolvedValue({
+      code: 'CS310',
+      display: 'CS 310',
+      title: 'Data Structures',
+      prereqs: 'CS 211 (C) and MATH 125 (C).',
+      school: 'gmu',
+      dept: 'CS',
+      offerings: [
+        {
+          id: 'TERM#2026-3#SEC#001#a',
+          termKey: '2026-3',
+          termLabel: 'Fall 2026',
+          section: '001',
+          instructors: ['Ada Lovelace'],
+          fileId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+
+    renderCourse('CS310');
+    expect(await screen.findByText('Latest: Fall 2026')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Upload a newer one' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'CS 211' })).toHaveAttribute('href', '/courses/CS211');
+    expect(screen.getByRole('link', { name: 'MATH 125' })).toHaveAttribute('href', '/courses/MATH125');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(await screen.findByText('Link copied')).toBeInTheDocument();
+  });
+
+  test('shows Preview button for PDFs and PDF copies only, and opens closable dialog with actions', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    });
+
+    api.course.mockResolvedValue({
+      code: 'CS310',
+      display: 'CS 310',
+      title: 'Data Structures',
+      school: 'gmu',
+      dept: 'CS',
+      offerings: [
+        {
+          id: 'TERM#2026-3#SEC#001#a',
+          termKey: '2026-3',
+          termLabel: 'Fall 2026',
+          section: '001',
+          instructors: ['PDF Prof'],
+          fileId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+          contentType: 'application/pdf',
+        },
+        {
+          id: 'TERM#2026-3#SEC#002#b',
+          termKey: '2026-3',
+          termLabel: 'Fall 2026',
+          section: '002',
+          instructors: ['HTML Copy Prof'],
+          fileId: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+          pdfFileId: 'cccccccccccccccccccccccc',
+          contentType: 'text/html',
+        },
+        {
+          id: 'TERM#2026-3#SEC#003#c',
+          termKey: '2026-3',
+          termLabel: 'Fall 2026',
+          section: '003',
+          instructors: ['DOCX Prof'],
+          fileId: 'dddddddddddddddddddddddd',
+          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        },
+      ],
+    });
+
+    renderCourse('CS310');
+    const previewButtons = await screen.findAllByRole('button', { name: 'Preview' });
+    expect(previewButtons).toHaveLength(2);
+
+    fireEvent.click(previewButtons[1]);
+    expect(await screen.findByTestId('mock-pdf-viewer')).toBeInTheDocument();
+    expect(fetchSpy).toHaveBeenCalledWith('/api/syllabi/cccccccccccccccccccccccc', expect.any(Object));
+    expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute('href', '/api/syllabi/cccccccccccccccccccccccc');
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/syllabi/cccccccccccccccccccccccc');
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fetchSpy.mockRestore();
   });
 });
