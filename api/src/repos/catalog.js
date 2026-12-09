@@ -69,16 +69,24 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
   let offeringsCache = null; // { at, items }
   let offeringsScan = null;
   let offeringsGeneration = 0; // bumped by writes, so a scan that started before one isn't cached
+  let summariesCache = null; // { at, items }
+  let summariesScan = null;
+  let summariesGeneration = 0;
   const clearOfferings = () => {
     offeringsGeneration += 1;
     offeringsCache = null;
     offeringsScan = null;
   };
+  const clearSummaries = () => {
+    summariesGeneration += 1;
+    summariesCache = null;
+    summariesScan = null;
+  };
   async function scanOfferings() {
     const items = await readAll(ScanCommand, {
       FilterExpression: 'begins_with(SK, :term)',
       ExpressionAttributeValues: { ':term': 'TERM#' },
-      ProjectionExpression: 'code, title, topic, termKey, termLabel, #section, instructors, fileId, pdfFileId, #source',
+      ProjectionExpression: 'code, title, topic, termKey, termLabel, #section, instructors, fileId, pdfFileId, #source, brokenLink, brokenLinkStatus, brokenLinkCheckedAt',
       ExpressionAttributeNames: { '#section': 'section', '#source': 'source' },
     });
     return items.map((item) => ({ ...item, display: displayCourse(item.code) }));
@@ -412,12 +420,40 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
       return new Set(items.map((item) => item.SK));
     },
 
+    async listSummaries() {
+      const fresh = summariesCache && Date.now() - summariesCache.at < OFFERINGS_TTL_MS;
+      if (fresh) return summariesCache.items;
+      if (!summariesScan) {
+        const gen = summariesGeneration;
+        summariesScan = queryAll({
+          KeyConditionExpression: 'PK = :pk',
+          ExpressionAttributeValues: { ':pk': 'SUMMARY' },
+          ProjectionExpression: 'SK, summary',
+        })
+          .then((items) => {
+            const list = items.filter((item) => item.summary).map((item) => ({ fileId: item.SK, summary: item.summary }));
+            if (gen === summariesGeneration) summariesCache = { at: Date.now(), items: list };
+            return list;
+          })
+          .catch((err) => {
+            if (summariesCache) return summariesCache.items;
+            throw err;
+          })
+          .finally(() => {
+            summariesScan = null;
+          });
+      }
+      return summariesScan;
+    },
+
     async putSummary(fileId, record) {
       await db.send(new PutCommand({ TableName: tableName, Item: { PK: 'SUMMARY', SK: fileId, ...record } }));
+      clearSummaries();
     },
 
     async deleteSummary(fileId) {
       await db.send(new DeleteCommand({ TableName: tableName, Key: { PK: 'SUMMARY', SK: fileId } }));
+      clearSummaries();
     },
 
     // A course's rollup as { rollup, provider, model, generatedAt, fileIds }, or null.

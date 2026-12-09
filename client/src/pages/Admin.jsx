@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -168,9 +168,31 @@ function Dashboard({ token, email }) {
   );
 }
 
+export function passedAllChecks(upload) {
+  const d = upload?.detected;
+  return (
+    d?.fileCheck?.status === 'clean' &&
+    !d?.ai?.unavailable &&
+    d?.ai?.verdict === 'legit' &&
+    d?.virusScan?.status !== 'infected'
+  );
+}
+
 function ReviewQueue({ token }) {
+  const queryClient = useQueryClient();
   const { data, isPending, error } = useQuery({ queryKey: ['pending'], queryFn: () => api.pendingUploads(token) });
-  const uploads = data?.uploads || [];
+  const uploads = useMemo(() => data?.uploads || [], [data]);
+  const readyUploads = useMemo(() => uploads.filter(passedAllChecks), [uploads]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [confirmBulkOpen, setConfirmBulkOpen] = useState(false);
+  const [bulkApproving, setBulkApproving] = useState(false);
+  const [bulkError, setBulkError] = useState(null);
+  const cardEls = useRef({});
+  const cardActions = useRef({});
+
+  const activeIndex = uploads.length === 0 ? -1 : Math.min(selectedIndex, uploads.length - 1);
+
   // Approving answers right away; the AI summary is asked for afterwards and reported here.
   const [summaryNote, setSummaryNote] = useState(null);
   const summarizeApproved = (approved) => {
@@ -187,20 +209,173 @@ function ReviewQueue({ token }) {
       );
   };
 
+  useEffect(() => {
+    function onKeyDown(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target;
+      if (target && target.closest?.('input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"]')) {
+        return;
+      }
+      if (e.key === '?') {
+        e.preventDefault();
+        setHelpOpen((open) => !open);
+        return;
+      }
+      if (helpOpen || confirmBulkOpen || document.querySelector('[role="dialog"]')) return;
+      if (uploads.length === 0) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'j') {
+        e.preventDefault();
+        const next = Math.min(uploads.length - 1, activeIndex + 1);
+        setSelectedIndex(next);
+        cardEls.current[uploads[next]?.id]?.scrollIntoView?.({ block: 'nearest' });
+      } else if (key === 'k') {
+        e.preventDefault();
+        const prev = Math.max(0, activeIndex - 1);
+        setSelectedIndex(prev);
+        cardEls.current[uploads[prev]?.id]?.scrollIntoView?.({ block: 'nearest' });
+      } else if (key === 'a') {
+        const current = uploads[activeIndex];
+        const act = current && cardActions.current[current.id];
+        if (act?.canApprove) {
+          e.preventDefault();
+          act.approve();
+        }
+      }
+      // No single-key reject: one stray keypress could reject an upload for good.
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [uploads, activeIndex, helpOpen, confirmBulkOpen]);
+
+  async function approveAllPassed() {
+    setBulkApproving(true);
+    setBulkError(null);
+    let approvedCount = 0;
+    try {
+      for (const u of readyUploads) {
+        const approved = await api.approve(
+          u.id,
+          {
+            course: displayCourse(u.course_code),
+            term: u.term_key,
+            section: u.section,
+            instructor: u.instructor,
+            title: '',
+          },
+          token
+        );
+        approvedCount += 1;
+        if (approved?.file_id) summarizeApproved(approved);
+      }
+      setConfirmBulkOpen(false);
+    } catch (err) {
+      setBulkError(`Approved ${approvedCount} of ${readyUploads.length} before an error: ${err.message}`);
+    } finally {
+      setBulkApproving(false);
+      queryClient.invalidateQueries({ queryKey: ['pending'] });
+      queryClient.invalidateQueries({ queryKey: ['course'] });
+      queryClient.invalidateQueries({ queryKey: ['courses'] });
+    }
+  }
+
   return (
     <>
       {error && <Alert severity="error">{error.message}</Alert>}
+      {bulkError && (
+        <Alert severity="error" onClose={() => setBulkError(null)} sx={{ mb: 2 }}>
+          {bulkError}
+        </Alert>
+      )}
       {summaryNote && (
         <Alert severity={summaryNote.severity} onClose={() => setSummaryNote(null)} sx={{ mb: 2 }} role="status">
           {summaryNote.text}
         </Alert>
       )}
       {!isPending && !error && uploads.length === 0 && <Alert severity="info">Nothing to review.</Alert>}
+      {uploads.length > 0 && (
+        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+          <Button
+            variant="outlined"
+            size="small"
+            disabled={readyUploads.length === 0 || bulkApproving}
+            onClick={() => setConfirmBulkOpen(true)}
+            sx={{ minHeight: { xs: 44, sm: 36 } }}
+          >
+            {readyUploads.length > 0
+              ? `Approve all that passed checks (${readyUploads.length})`
+              : 'Approve all that passed checks'}
+          </Button>
+          <Button size="small" onClick={() => setHelpOpen(true)} sx={{ minHeight: { xs: 44, sm: 36 } }}>
+            Shortcuts (?)
+          </Button>
+        </Stack>
+      )}
       <Stack spacing={2}>
-        {uploads.map((upload) => (
-          <UploadCard key={upload.id} upload={upload} token={token} onApproved={summarizeApproved} />
+        {uploads.map((upload, idx) => (
+          <UploadCard
+            key={upload.id}
+            upload={upload}
+            token={token}
+            selected={idx === activeIndex}
+            onSelect={() => setSelectedIndex(idx)}
+            cardRef={(el) => {
+              if (el) cardEls.current[upload.id] = el;
+              else delete cardEls.current[upload.id];
+            }}
+            onActions={(id, actions) => {
+              if (actions) cardActions.current[id] = actions;
+              else delete cardActions.current[id];
+            }}
+            onApproved={summarizeApproved}
+          />
         ))}
       </Stack>
+
+      <Dialog open={confirmBulkOpen} onClose={() => !bulkApproving && setConfirmBulkOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Approve {countLabel(readyUploads.length, 'upload')}?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {readyUploads.length} pending {readyUploads.length === 1 ? 'upload' : 'uploads'} passed both the file check
+            and the AI check ({readyUploads.map((u) => displayCourse(u.course_code)).join(', ')}). Approving will
+            publish {readyUploads.length === 1 ? 'it' : 'them'} to the site.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmBulkOpen(false)} disabled={bulkApproving}>
+            Cancel
+          </Button>
+          <Button variant="contained" onClick={approveAllPassed} loading={bulkApproving}>
+            Approve {readyUploads.length}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={helpOpen} onClose={() => setHelpOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Keyboard shortcuts</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1} sx={{ pt: 0.5 }}>
+            {[
+              ['J', 'Next pending upload'],
+              ['K', 'Previous pending upload'],
+              ['A', 'Approve selected upload'],
+              ['?', 'Show or hide this help'],
+            ].map(([key, desc]) => (
+              <Stack key={key} direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+                <Typography variant="body2">{desc}</Typography>
+                <Chip size="small" variant="outlined" label={key} />
+              </Stack>
+            ))}
+          </Stack>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
+            Shortcuts are ignored while typing in an input field.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setHelpOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
     </>
   );
 }
@@ -261,7 +436,7 @@ function DetailFields({ form, setForm, school, professorsField = 'instructor' })
   );
 }
 
-function UploadCard({ upload, token, onApproved }) {
+function UploadCard({ upload, token, selected, onSelect, cardRef, onActions, onApproved }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState({
     course: displayCourse(upload.course_code),
@@ -341,8 +516,26 @@ function UploadCard({ upload, token, onApproved }) {
   const fileCheck = fileCheckMessage(detected?.fileCheck);
   const virusScan = virusScanMessage(detected?.virusScan);
   const infected = detected?.virusScan?.status === 'infected';
+
+  useEffect(() => {
+    if (!onActions) return undefined;
+    onActions(upload.id, {
+      approve: () => approve.mutate(),
+      reject: () => reject.mutate(),
+      canApprove: !infected && !approve.isPending,
+      canReject: !reject.isPending,
+    });
+    return () => onActions(upload.id, null);
+  });
+
   return (
-    <Card variant="outlined">
+    <Card
+      ref={cardRef}
+      variant="outlined"
+      data-selected={selected ? 'true' : 'false'}
+      onClick={onSelect}
+      sx={selected ? { borderColor: 'primary.main', boxShadow: (t) => `0 0 0 1px ${t.palette.primary.main}` } : undefined}
+    >
       <CardContent>
         <Typography sx={{ fontWeight: 500 }}>
           Student entered: {schoolOf(upload.course_code) !== DEFAULT_SCHOOL && `${schoolOf(upload.course_code).toUpperCase()} `}

@@ -10,6 +10,8 @@ import Course from './pages/Course';
 const Upload = lazy(() => import('./pages/Upload'));
 const Professors = lazy(() => import('./pages/Professors'));
 const Professor = lazy(() => import('./pages/Professor'));
+const Topics = lazy(() => import('./pages/Topics'));
+const Topic = lazy(() => import('./pages/Topic'));
 const Search = lazy(() => import('./pages/Search'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 const Privacy = lazy(() => import('./pages/Privacy'));
@@ -27,6 +29,8 @@ export default function App() {
             <Route path="courses/:code" element={<Course />} />
             <Route path="professors" element={<Professors />} />
             <Route path="professors/:slug" element={<Professor />} />
+            <Route path="topics" element={<Topics />} />
+            <Route path="topics/:tag" element={<Topic />} />
             <Route path="search" element={<Search />} />
             <Route path="upload" element={<Upload />} />
             <Route path="privacy" element={<Privacy />} />

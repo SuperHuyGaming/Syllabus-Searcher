@@ -103,6 +103,48 @@ export default function FeedbackTab({ token }) {
         )}
       </Box>
 
+      <Box component="section" aria-labelledby="broken-links-heading">
+        <Typography id="broken-links-heading" variant="h6" component="h2" sx={{ mb: 1.5 }}>
+          Broken links ({(data.brokenLinks || []).length})
+        </Typography>
+        {(data.brokenLinks || []).length === 0 ? (
+          <Alert severity="success">No broken links.</Alert>
+        ) : (
+          <Stack spacing={1.5}>
+            {data.brokenLinks.map((b) => (
+              <Card key={b.url} variant="outlined">
+                <CardContent sx={{ display: 'grid', gap: 0.5, '&:last-child': { pb: 2 } }}>
+                  <Typography sx={{ fontWeight: 600 }}>
+                    {b.code ? (
+                      <Link component={RouterLink} to={coursePath(b.code)}>
+                        {courseName(b.code)}
+                      </Link>
+                    ) : (
+                      'Unlinked course'
+                    )}
+                    {' · '}
+                    {b.status ? `HTTP ${b.status}` : 'Unreachable'}
+                  </Typography>
+                  <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>
+                    <Link href={b.url} target="_blank" rel="noopener noreferrer">
+                      {b.url}
+                    </Link>
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {[
+                      countLabel(b.failures || 2, 'consecutive failure'),
+                      b.checkedAt && `last checked ${when(b.checkedAt)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Typography>
+                </CardContent>
+              </Card>
+            ))}
+          </Stack>
+        )}
+      </Box>
+
       <Box component="section" aria-labelledby="requests-heading">
         <Typography id="requests-heading" variant="h6" component="h2" sx={{ mb: 1.5 }}>
           Most requested syllabi

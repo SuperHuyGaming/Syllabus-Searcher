@@ -60,6 +60,9 @@ on:
       ocr_preview:
         description: Only OCR this many scanned PDFs and log the text, writing nothing (skips the scrape)
         default: ''
+      check_links:
+        description: Check up to this many link-only syllabi for broken URLs (blank = 100 on Mondays for production, else none)
+        default: ''
 
 jobs:
   scrape:
@@ -128,6 +131,6 @@ jobs:
           playwright install --with-deps chromium
           # sources=ocr: no scraping, only the text steps and OCR of up to `ocr` scanned PDFs (default 50).
           if [ "${{ inputs.sources }}" = "ocr" ]; then python scrape.py --index-only --no-catalog --ocr "${{ inputs.ocr || '50' }}"; exit 0; fi
-          python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || (github.event.schedule == '30 */2 * * *' && 'discover,search' || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd,chss,masonkorea,seor,law,hapi,csarchive,ece,ite,ist,schar,discover')) }}" --limit "${{ inputs.limit || '400' }}" ${{ (inputs.catalog == false || github.event.schedule == '30 */2 * * *') && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }} --ocr "${{ inputs.ocr || (github.event.schedule == '0 9 * * 1' && '100' || '0') }}"
+          python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || (github.event.schedule == '30 */2 * * *' && 'discover,search' || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd,chss,masonkorea,seor,law,hapi,csarchive,ece,ite,ist,schar,discover')) }}" --limit "${{ inputs.limit || '400' }}" ${{ (inputs.catalog == false || github.event.schedule == '30 */2 * * *') && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }} --ocr "${{ inputs.ocr || (github.event.schedule == '0 9 * * 1' && '100' || '0') }}" --check-links "${{ inputs.check_links || (github.event.schedule == '0 9 * * 1' && matrix.environment == 'production' && '100' || '0') }}"
           # --coverage on its own only computes the report and exits, so it runs after the scrape.
           if [ "${{ inputs.coverage }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then python scrape.py --coverage; fi

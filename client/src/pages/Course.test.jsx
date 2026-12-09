@@ -264,6 +264,42 @@ describe('Campus badges and Mason Korea notice', () => {
     expect(await screen.findByText('All syllabi on file are from Mason Korea; Fairfax sections may differ.')).toBeInTheDocument();
     expect(screen.getAllByText('Mason Korea')).toHaveLength(2);
   });
+
+  test('links summary topic and tool chips to topic pages', async () => {
+    api.course.mockResolvedValue({
+      code: 'CS310',
+      display: 'CS 310',
+      title: 'Data Structures',
+      school: 'gmu',
+      dept: 'CS',
+      rollup: {
+        rollup: {
+          overview: 'Covers data structures in Java.',
+          topics: ['Linked lists'],
+          tools: ['Java'],
+        },
+        provider: 'Gemini',
+        generatedAt: '2026-11-09T12:00:00Z',
+        fileIds: ['aaaaaaaaaaaaaaaaaaaaaaaa'],
+      },
+      offerings: [
+        {
+          id: 'TERM#2024-3#SEC#001#a',
+          termKey: '2024-3',
+          termLabel: 'Fall 2024',
+          section: '001',
+          instructors: ['Russell, K'],
+          fileId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+          source: 'gmu-cs',
+        },
+      ],
+    });
+
+    renderCourse('CS310');
+    fireEvent.click(await screen.findByRole('button', { name: 'More details' }));
+    expect(await screen.findByRole('link', { name: 'Linked lists' })).toHaveAttribute('href', '/topics/Linked%20lists');
+    expect(screen.getByRole('link', { name: 'Java' })).toHaveAttribute('href', '/topics/Java');
+  });
 });
 
 describe('Course page extras (freshness, share, prerequisites, PDF preview)', () => {
