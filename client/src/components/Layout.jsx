@@ -63,6 +63,7 @@ function Page() {
   };
 
   const navItems = [
+    { label: 'Topics', to: `/topics${schoolQuery}`, active: pathname.startsWith('/topics') },
     { label: 'Search syllabi', to: `/search${schoolQuery}`, active: pathname === '/search' },
     // { label: 'Courses', to: schoolHome(school?.key), active: pathname === '/' || pathname.startsWith('/courses') },
     // Professors tab hidden for now; re-enable by uncommenting

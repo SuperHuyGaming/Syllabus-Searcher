@@ -36,6 +36,7 @@ import { DEFAULT_SCHOOL, coursePath, isLiveSchool } from '../lib/courses';
 import { pickDepartment, sortDepartments } from '../lib/departments';
 import { countLabel, syllabusCoverageLabel } from '../lib/plural';
 import { SITE_NAME, usePageMeta } from '../lib/seo';
+import { termLabel } from '../lib/terms';
 
 const FIRST_PAGE = 24;
 const LEVELS = ['100-200', '300-400', '500+'];
@@ -632,6 +633,11 @@ export default function Home() {
                       >
                         {course.title}
                       </Typography>
+                      {course.hasSyllabi && course.latestTermKey && (
+                        <Typography variant="caption" color="text.secondary" sx={{ mt: 'auto' }}>
+                          Latest: {course.latestTermLabel || termLabel(course.latestTermKey)}
+                        </Typography>
+                      )}
                     </CardActionArea>
                   </Card>
                 </Grid>

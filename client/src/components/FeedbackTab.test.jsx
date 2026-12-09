@@ -81,3 +81,30 @@ test('renders a site-bug report with page link, screen size, note, email, and re
   await waitFor(() => expect(api.resolveReport).toHaveBeenCalledWith('bbbbbbbbbbbbbbbbbbbbbbbb', 't'));
   expect(await screen.findByText('No open reports.')).toBeInTheDocument();
 });
+
+test('lists broken links with course, URL, and status', async () => {
+  api.adminFeedback.mockResolvedValue({
+    openReports: 0,
+    reports: [],
+    requests: [],
+    brokenLinks: [
+      {
+        code: 'CS310',
+        url: 'https://chss.gmu.edu/dead.pdf',
+        status: 404,
+        failures: 3,
+        checkedAt: '2026-12-08T10:00:00Z',
+      },
+    ],
+  });
+  renderTab();
+
+  expect(await screen.findByText('Broken links (1)')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'CS 310' })).toHaveAttribute('href', '/courses/CS310');
+  expect(screen.getByText(/HTTP 404/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'https://chss.gmu.edu/dead.pdf' })).toHaveAttribute(
+    'href',
+    'https://chss.gmu.edu/dead.pdf'
+  );
+  expect(screen.getByText(/3 consecutive failures/)).toBeInTheDocument();
+});

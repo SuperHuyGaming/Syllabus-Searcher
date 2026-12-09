@@ -78,6 +78,30 @@ function createFeedback({ db, now = () => new Date() } = {}) {
       const docs = await requests.find(school ? { school: String(school) } : {}).sort({ count: -1, lastAt: -1 }).limit(limit).toArray();
       return docs.map(({ _id, ...rest }) => ({ code: _id, ...rest }));
     },
+
+    // Link-only URLs that failed 2 or more consecutive checks (written by scraper/syllabus_scraper/linkcheck.py).
+    async brokenLinks({ minFailures = 2, limit = 200 } = {}) {
+      const checks = await collection('link_checks');
+      const docs = await checks.find({ failures: { $gte: minFailures } }).sort({ checkedAt: -1 }).limit(limit).toArray();
+      if (docs.length === 0) return [];
+      const urls = docs.map((d) => d._id);
+      const filesCol = await collection('stored_files');
+      const fileDocs = await filesCol
+        .find({ link: { $in: urls }, storage: { $exists: false } }, { projection: { _id: 1, link: 1 } })
+        .toArray();
+      const fileIdsByUrl = new Map();
+      for (const f of fileDocs) {
+        if (!fileIdsByUrl.has(f.link)) fileIdsByUrl.set(f.link, []);
+        fileIdsByUrl.get(f.link).push(String(f._id));
+      }
+      return docs.map((d) => ({
+        url: d._id,
+        status: d.status ?? 0,
+        checkedAt: d.checkedAt || '',
+        failures: d.failures || 0,
+        fileIds: fileIdsByUrl.get(d._id) || [],
+      }));
+    },
   };
 }
 

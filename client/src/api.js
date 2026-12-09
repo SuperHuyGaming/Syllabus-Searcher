@@ -34,6 +34,8 @@ export const api = {
   // One professor's page: just that professor, not the whole list.
   professor: (slug, school) => json(`/professors?${withSchool({ slug }, school)}`),
   popularCourses: (school) => json(`/popular-courses?${withSchool({}, school)}`),
+  topics: (school) => json(`/topics?${withSchool({}, school)}`),
+  topic: (tag, school) => json(`/topics/${encodeURIComponent(tag)}?${withSchool({}, school)}`),
   requestedCourses: (school) => json(`/requests?${withSchool({}, school)}`),
   professorNames: (school) => json(`/professors?${withSchool({ brief: '1' }, school)}`),
   status: () => json('/status'),

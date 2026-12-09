@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { groupByTerm, instructorsOf, recentTerms, termLabel } from './terms';
+import { groupByTerm, instructorsOf, isTermOlderThanYears, recentTerms, termLabel } from './terms';
 
 describe('terms', () => {
   test('labels keys', () => {
@@ -24,5 +24,14 @@ describe('terms', () => {
 
   test('collects instructors', () => {
     expect(instructorsOf([{ instructors: ['B', 'A'] }, { instructors: ['A'] }])).toEqual(['A', 'B']);
+  });
+
+  test('detects terms older than 3 years', () => {
+    const dec2026 = new Date(2026, 11, 9); // Fall 2026 (2026-3)
+    expect(isTermOlderThanYears('2026-3', 3, dec2026)).toBe(false);
+    expect(isTermOlderThanYears('2023-3', 3, dec2026)).toBe(false);
+    expect(isTermOlderThanYears('2023-2', 3, dec2026)).toBe(true);
+    expect(isTermOlderThanYears('2022-3', 3, dec2026)).toBe(true);
+    expect(isTermOlderThanYears('', 3, dec2026)).toBe(false);
   });
 });

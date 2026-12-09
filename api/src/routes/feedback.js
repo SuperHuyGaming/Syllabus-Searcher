@@ -196,8 +196,31 @@ module.exports = ({ feedback, catalog, departments, uploads }) => {
       async handler({ event, query }) {
         await requireAdmin(event);
         const school = /^[a-z]{2,12}$/.test(query.school || '') ? query.school : undefined;
-        const [open, requests] = await Promise.all([feedback.openReports(), feedback.topRequests({ school })]);
-        return json(200, { reports: open.reports, openReports: open.total, requests }, NO_STORE);
+        const [open, requests, rawBroken] = await Promise.all([
+          feedback.openReports(),
+          feedback.topRequests({ school }),
+          feedback.brokenLinks ? feedback.brokenLinks() : [],
+        ]);
+        let brokenLinks = rawBroken;
+        if (rawBroken.length > 0 && catalog.listOfferings) {
+          const offerings = await catalog.listOfferings();
+          const byFile = new Map();
+          for (const o of offerings) {
+            if (!byFile.has(o.fileId)) byFile.set(o.fileId, o);
+          }
+          brokenLinks = rawBroken.map((b) => {
+            const match = (b.fileIds || []).map((id) => byFile.get(id)).find(Boolean);
+            return {
+              url: b.url,
+              status: b.status,
+              checkedAt: b.checkedAt,
+              failures: b.failures,
+              code: match?.code || '',
+              display: match?.display || '',
+            };
+          });
+        }
+        return json(200, { reports: open.reports, openReports: open.total, requests, brokenLinks }, NO_STORE);
       },
     },
     {

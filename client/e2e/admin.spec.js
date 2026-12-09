@@ -216,7 +216,7 @@ test('an upload the virus scan flagged cannot be approved', async ({ page }) => 
   await mockAdminApi(page, null, { virusScan: { status: 'infected', signature: 'Eicar-Test-Signature' } });
   await page.goto('/admin');
   await expect(page.getByText('Virus scan found Eicar-Test-Signature')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Reject' })).toBeEnabled();
 });
 
@@ -386,7 +386,7 @@ test('approving answers at once, then writes the summary in the background', asy
   });
 
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Approve' }).click();
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect.poll(() => approved).toBe(true);
   await expect(page.getByRole('status').filter({ hasText: 'Approved CS310. Writing its summary…' })).toBeVisible();
   finishSummary();

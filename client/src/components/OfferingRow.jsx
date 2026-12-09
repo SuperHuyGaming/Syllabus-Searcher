@@ -21,7 +21,7 @@ const PLACEHOLDER = /^(staff|all|all instructors|all professors|tba)$/i;
 
 // One syllabus as one row: who taught it, the section, and actions with an optional
 // expandable AI summary. Reused on the Course page and in the landing preview slice.
-export default function OfferingRow({ offering: o, courseCode, courseDisplay, defaultOpen = false, hideBackground = false }) {
+export default function OfferingRow({ offering: o, courseCode, courseDisplay, defaultOpen = false, hideBackground = false, onPreview }) {
   const { school } = useSchool();
   const schoolKey = school?.key || schoolOf(courseCode);
   const [open, setOpen] = useState(defaultOpen);
@@ -87,7 +87,7 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
         sx={{
           gap: { xs: 0.5, sm: 1 },
           alignItems: 'center',
-          flexWrap: { xs: 'nowrap', sm: 'wrap' },
+          flexWrap: 'wrap',
           width: { xs: '100%', sm: 'auto' },
           flexShrink: 0,
         }}
@@ -109,7 +109,11 @@ export default function OfferingRow({ offering: o, courseCode, courseDisplay, de
             Summary
           </Button>
         )}
-        <SyllabusButtons offering={o} hidePdfOnMobile />
+        <SyllabusButtons
+          offering={o}
+          hidePdfOnMobile
+          onPreview={onPreview ? (info) => onPreview({ ...info, offering: o }) : undefined}
+        />
         <IconButton
           aria-label="More options"
           aria-haspopup="menu"

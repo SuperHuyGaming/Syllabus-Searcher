@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import business, cehd, chss, cos, coverage, csarchive, discover, gatech, hapi, law, listings, math, ocr, search, seor, sources, wayback
+from syllabus_scraper import business, cehd, chss, cos, coverage, csarchive, discover, gatech, hapi, law, linkcheck, listings, math, ocr, search, seor, sources, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
@@ -219,6 +219,8 @@ def main(argv=None):
                         help="After the run, read up to N scanned PDFs with OCR (needs tesseract)")
     parser.add_argument("--ocr-preview", type=int, default=0, metavar="N",
                         help="Only OCR up to N scanned PDFs and log the text; writes nothing")
+    parser.add_argument("--check-links", type=int, default=0, metavar="N",
+                        help="Check up to N link-only syllabi for broken URLs")
     parser.add_argument("--reindex", action="store_true", help="Re-extract text for every file, not just new ones")
     args = parser.parse_args(argv)
 
@@ -428,6 +430,8 @@ def main(argv=None):
                 ocr.run(store, fetcher, limit=args.ocr)
             else:
                 log.warning("OCR skipped: the tesseract program isn't installed")
+        if args.check_links:
+            linkcheck.run(store, fetcher, limit=args.check_links)
         log.info("%d departments have syllabi", store.count_syllabi())
     if store and not args.index_only:
         store.mark_scraped()

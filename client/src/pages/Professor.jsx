@@ -4,6 +4,7 @@ import { Alert, Box, Button, Card, CardContent, Chip, Link, Skeleton, Stack, Typ
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { api } from '../api';
+import ShareButton from '../components/ShareButton';
 import SyllabusButtons from '../components/SyllabusButtons';
 import { groupByTerm } from '../lib/terms';
 import { rateMyProfessorsUrl } from '../lib/links';
@@ -73,6 +74,10 @@ export default function Professor() {
               Rate My Professors <OpenInNewIcon sx={{ fontSize: 15 }} aria-hidden />
             </Link>
           )}
+          <ShareButton
+            title={`${professor.name} – ${school.name}`}
+            text={`${professor.name} syllabi at ${school.name} – findmysyllabus`}
+          />
         </Stack>
       </Box>
 
