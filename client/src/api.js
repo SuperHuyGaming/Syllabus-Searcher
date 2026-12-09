@@ -34,9 +34,10 @@ export const api = {
   // One professor's page: just that professor, not the whole list.
   professor: (slug, school) => json(`/professors?${withSchool({ slug }, school)}`),
   popularCourses: (school) => json(`/popular-courses?${withSchool({}, school)}`),
+  requestedCourses: (school) => json(`/requests?${withSchool({}, school)}`),
   professorNames: (school) => json(`/professors?${withSchool({ brief: '1' }, school)}`),
   status: () => json('/status'),
-  search: (q, school) => json(`/search?${withSchool({ q }, school)}`),
+  search: (q, school, course) => json(`/search?${withSchool({ q, ...(course && { course }) }, school)}`),
 
   detectUpload: ({ file, school, course }) => {
     const params = { ...(file?.name ? { filename: file.name } : {}), ...(course ? { course } : {}) };

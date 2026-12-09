@@ -1,13 +1,15 @@
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Alert, Box, Button, CircularProgress, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { api } from '../api';
 import { recentTerms } from '../lib/terms';
 import { DEFAULT_SCHOOL } from '../lib/courses';
+import { countLabel } from '../lib/plural';
 import { usePageMeta } from '../lib/seo';
 import { CourseField, ProfessorField } from '../components/CourseFields';
+import { StartList } from '../components/PopularSubjects';
 import { SchoolPicker, useSchool } from '../components/School';
 import { RADIUS, eyebrowAccentSx, eyebrowSx } from '../theme';
 
@@ -35,12 +37,26 @@ export default function Upload() {
         }
   );
   const initialCourse = params.get('course') || '';
+  const [seenCourse, setSeenCourse] = useState(initialCourse);
   const [form, setForm] = useState({
     course: initialCourse,
     term: TERMS[0].label,
     section: '',
     instructor: '',
   });
+  if (initialCourse !== seenCourse) {
+    setSeenCourse(initialCourse);
+    if (initialCourse) {
+      setForm((prev) => ({ ...prev, course: initialCourse }));
+    }
+  }
+  const { data: requestedData } = useQuery({
+    queryKey: ['requested-courses', school?.key],
+    queryFn: () => api.requestedCourses(school.key),
+    enabled: ready,
+    staleTime: 5 * 60 * 1000,
+  });
+  const requested = requestedData?.requests || [];
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -277,6 +293,25 @@ export default function Upload() {
           </Button>
         </Stack>
       </Paper>
+
+      {ready && requested.length > 0 && (
+        <Box sx={{ mt: { xs: 3, sm: 4 } }}>
+          <StartList
+            id="upload-requested-heading"
+            title="Most requested syllabi"
+            items={requested.map((c) => ({
+              key: c.code,
+              to: `/upload?${new URLSearchParams({
+                course: c.display,
+                ...(school.key !== DEFAULT_SCHOOL && { school: school.key }),
+              })}`,
+              name: c.display,
+              detail: c.title || 'Missing syllabus',
+              accent: countLabel(c.count, 'request'),
+            }))}
+          />
+        </Box>
+      )}
     </Box>
   );
 }

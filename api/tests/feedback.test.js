@@ -170,6 +170,22 @@ describe('syllabus requests', () => {
     expect(parse(res)).toEqual({ code: 'CS310', count: 2 });
     expect(res.headers['Cache-Control']).toBe('no-store');
   });
+
+  test('lists top requested courses that still have no syllabus', async () => {
+    const deps = fakes();
+    deps.feedback.topRequests.mockResolvedValue([
+      { code: 'CS310', count: 5 },
+      { code: 'CS483', count: 4 },
+    ]);
+    deps.catalog.coursesWithSyllabi = jest.fn().mockResolvedValue(new Set(['CS310']));
+    deps.departments.titles = jest.fn().mockResolvedValue(new Map([['CS483', 'Analysis of Algorithms']]));
+
+    const res = await createApp(deps)(event('GET', '/api/requests', { query: { school: 'gmu' } }));
+    expect(res.statusCode).toBe(200);
+    expect(parse(res).requests).toEqual([
+      { code: 'CS483', display: 'CS 483', title: 'Analysis of Algorithms', count: 4 },
+    ]);
+  });
 });
 
 describe('admin feedback', () => {

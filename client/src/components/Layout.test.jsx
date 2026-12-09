@@ -119,12 +119,12 @@ describe('Theme menu', () => {
 });
 
 describe('Header and footer navigation', () => {
-  test('the header has no school picker (the school is chosen on the home page) and hides Search/Professors/Courses links in the header', async () => {
+  test('the header links to Search syllabi and has no school picker or Professors/Courses links', async () => {
     renderLayout();
     expect(await screen.findByRole('link', { name: 'findmysyllabus home' })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'School' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Search' })).not.toBeInTheDocument();
     const header = screen.getByRole('banner');
+    expect(within(header).getByRole('link', { name: 'Search syllabi' })).toHaveAttribute('href', '/search');
     expect(within(header).queryByRole('link', { name: 'Professors' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Courses' })).not.toBeInTheDocument();
   });

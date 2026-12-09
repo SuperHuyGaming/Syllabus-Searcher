@@ -2,13 +2,13 @@ import { Link as RouterLink } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Box, ButtonBase, Stack, Typography } from '@mui/material';
 import { api } from '../api';
-import { coursePath } from '../lib/courses';
+import { DEFAULT_SCHOOL, coursePath } from '../lib/courses';
 import { popularSubjects } from '../lib/suggest';
 import { countLabel } from '../lib/plural';
 import { RADIUS } from '../theme';
 
-// Under a school's search box, before a subject is picked: the courses students open most and
-// the subjects with the most syllabi, so a first-time visitor has somewhere to start. Real data only.
+// Under a school's search box, before a subject is picked: the courses students open most,
+// the most requested missing syllabi, and the subjects with the most syllabi. Real data only.
 export default function PopularSubjects({ school, departments, limit = 9 }) {
   const subjects = popularSubjects(departments.filter((d) => (d.withSyllabi ?? 0) > 0), limit);
   const { data } = useQuery({
@@ -16,10 +16,15 @@ export default function PopularSubjects({ school, departments, limit = 9 }) {
     queryFn: () => api.popularCourses(school.key),
     staleTime: 30 * 60 * 1000,
   });
-  // A short list reads as thin rather than popular, so it waits for at least three courses.
-  const courses = (data?.courses || []).length >= 3 ? data.courses : [];
+  const { data: requestedData } = useQuery({
+    queryKey: ['requested-courses', school.key],
+    queryFn: () => api.requestedCourses(school.key),
+    staleTime: 5 * 60 * 1000,
+  });
+  const courses = data?.courses || [];
+  const requested = requestedData?.requests || [];
 
-  if (subjects.length === 0 && courses.length === 0) return null;
+  if (subjects.length === 0 && courses.length === 0 && requested.length === 0) return null;
   return (
     <Stack spacing={{ xs: 3, sm: 4 }}>
       {courses.length > 0 && (
@@ -27,6 +32,22 @@ export default function PopularSubjects({ school, departments, limit = 9 }) {
           id="popular-courses-heading"
           title="Courses students open most"
           items={courses.map((c) => ({ key: c.code, to: coursePath(c.code), name: c.display, detail: c.title }))}
+        />
+      )}
+      {requested.length > 0 && (
+        <StartList
+          id="requested-courses-heading"
+          title="Most requested syllabi"
+          items={requested.map((c) => ({
+            key: c.code,
+            to: `/upload?${new URLSearchParams({
+              course: c.display,
+              ...(school.key !== DEFAULT_SCHOOL && { school: school.key }),
+            })}`,
+            name: c.display,
+            detail: c.title || 'Missing syllabus',
+            accent: countLabel(c.count, 'request'),
+          }))}
         />
       )}
       {subjects.length > 0 && (
