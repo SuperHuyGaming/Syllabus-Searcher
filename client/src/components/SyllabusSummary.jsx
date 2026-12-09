@@ -1,5 +1,8 @@
+import { Link as RouterLink, useInRouterContext } from 'react-router-dom';
 import { Box, Chip, Stack, Typography } from '@mui/material';
 import { POLICIES, summaryCredit } from '../lib/summary';
+import { DEFAULT_SCHOOL } from '../lib/courses';
+import { useSchool } from './School';
 import { RADIUS } from '../theme';
 import GradingMix, { isGradingRedundant } from './GradingMix';
 import ShortText from './ShortText';
@@ -82,6 +85,10 @@ export default function SyllabusSummary({ record, hideOverview = false, hideBack
 }
 
 function Part({ title, items, chips, children }) {
+  const inRouter = useInRouterContext();
+  const schoolCtx = useSchool();
+  const schoolKey = schoolCtx?.school?.key;
+  const schoolQuery = schoolKey && schoolKey !== DEFAULT_SCHOOL ? `?school=${encodeURIComponent(schoolKey)}` : '';
   if (!children && !items?.length) return null;
   return (
     <Box>
@@ -92,9 +99,22 @@ function Part({ title, items, chips, children }) {
       {items?.length > 0 &&
         (chips ? (
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.6, mt: 0.25 }}>
-            {items.map((item, i) => (
-              <Chip key={`${item}-${i}`} size="small" variant="outlined" label={item} />
-            ))}
+            {items.map((item, i) =>
+              inRouter ? (
+                <Chip
+                  key={`${item}-${i}`}
+                  size="small"
+                  variant="outlined"
+                  label={item}
+                  component={RouterLink}
+                  to={`/topics/${encodeURIComponent(item)}${schoolQuery}`}
+                  clickable
+                  sx={{ '&:hover': { bgcolor: 'surface.soft', borderColor: 'primary.main' } }}
+                />
+              ) : (
+                <Chip key={`${item}-${i}`} size="small" variant="outlined" label={item} />
+              )
+            )}
           </Stack>
         ) : (
           <Box component="ul" sx={{ m: 0, pl: 2.5, '& li': { mb: 0.25 } }}>

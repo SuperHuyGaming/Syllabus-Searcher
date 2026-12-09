@@ -65,6 +65,7 @@ function Page() {
   // Only Courses would remain while Search is removed and Professors is hidden; the wordmark
   // links home, so omit a lone tab pill to keep the header balanced.
   const navItems = [
+    { label: 'Topics', to: `/topics${schoolQuery}`, active: pathname.startsWith('/topics') },
     // { label: 'Courses', to: schoolHome(school?.key), active: pathname === '/' || pathname.startsWith('/courses') },
     // Professors tab hidden for now; re-enable by uncommenting
     // { label: 'Professors', to: `/professors${schoolQuery}`, active: pathname.startsWith('/professors') },

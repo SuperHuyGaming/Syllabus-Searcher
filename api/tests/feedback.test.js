@@ -173,13 +173,31 @@ describe('syllabus requests', () => {
 });
 
 describe('admin feedback', () => {
-  test('lists open reports and top requests for admins only', async () => {
-    const app = createApp(fakes());
+  test('lists open reports, top requests, and broken links for admins only', async () => {
+    const deps = fakes();
+    deps.feedback.brokenLinks = jest.fn().mockResolvedValue([
+      { url: 'https://gmu.edu/dead.pdf', status: 404, checkedAt: '2026-12-08T10:00:00Z', failures: 2, fileIds: [FILE_ID] },
+    ]);
+    deps.catalog.listOfferings = jest.fn().mockResolvedValue([
+      { code: 'CS310', display: 'CS 310', fileId: FILE_ID },
+    ]);
+    const app = createApp(deps);
     expect((await app(event('GET', '/api/admin/feedback'))).statusCode).toBe(401);
     const res = await app(event('GET', '/api/admin/feedback', { headers: { authorization: 'Bearer good' } }));
-    expect(parse(res).reports).toHaveLength(1);
-    expect(parse(res).openReports).toBe(1);
-    expect(parse(res).requests[0]).toEqual({ code: 'CS310', count: 3 });
+    const body = parse(res);
+    expect(body.reports).toHaveLength(1);
+    expect(body.openReports).toBe(1);
+    expect(body.requests[0]).toEqual({ code: 'CS310', count: 3 });
+    expect(body.brokenLinks).toEqual([
+      {
+        url: 'https://gmu.edu/dead.pdf',
+        status: 404,
+        checkedAt: '2026-12-08T10:00:00Z',
+        failures: 2,
+        code: 'CS310',
+        display: 'CS 310',
+      },
+    ]);
   });
 
   test('resolves a report', async () => {
