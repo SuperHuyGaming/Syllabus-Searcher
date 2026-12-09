@@ -3,6 +3,7 @@ const { DEFAULT_SCHOOL, schoolOf } = require('./terms');
 const { groupByProfessor } = require('./professors');
 
 const DEFAULT_SITE_URL = 'https://findmysyllabus.bentruong.dev';
+const MAX_URLS = 45000;
 
 function escapeXml(value) {
   return String(value)
@@ -61,9 +62,10 @@ function buildSitemap({ baseUrl = DEFAULT_SITE_URL, schools = [], offerings = []
   const seen = new Set();
 
   const add = (loc, lastmod) => {
-    if (seen.has(loc)) return;
+    if (entries.length >= MAX_URLS || seen.has(loc)) return false;
     seen.add(loc);
-    entries.push({ loc, lastmod: lastmod || siteLastmod });
+    entries.push({ loc, lastmod: lastmod || null });
+    return true;
   };
 
   // Core static pages
@@ -85,7 +87,7 @@ function buildSitemap({ baseUrl = DEFAULT_SITE_URL, schools = [], offerings = []
     }
   }
 
-  // Course pages (deduplicated, sorted deterministically)
+  // Course pages (only courses with at least one offering/syllabus, deduplicated, sorted deterministically)
   const courseDates = new Map();
   const offeringsBySchool = new Map();
   for (const o of offerings) {
@@ -102,6 +104,7 @@ function buildSitemap({ baseUrl = DEFAULT_SITE_URL, schools = [], offerings = []
 
   const sortedCodes = [...courseDates.keys()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   for (const code of sortedCodes) {
+    if (entries.length >= MAX_URLS) break;
     // Keep ":" unencoded in school-prefixed codes like "unc:COMP110" to match React Router links.
     const encoded = code.split(':').map(encodeURIComponent).join(':');
     add(`${origin}/courses/${encoded}`, formatLastmod(courseDates.get(code)));
@@ -110,9 +113,11 @@ function buildSitemap({ baseUrl = DEFAULT_SITE_URL, schools = [], offerings = []
   // Professor pages per school
   const sortedSchools = [...schoolKeys].sort((a, b) => Number(b === DEFAULT_SCHOOL) - Number(a === DEFAULT_SCHOOL) || a.localeCompare(b));
   for (const school of sortedSchools) {
+    if (entries.length >= MAX_URLS) break;
     const list = offeringsBySchool.get(school);
     if (!list?.length) continue;
     for (const prof of groupByProfessor(list)) {
+      if (entries.length >= MAX_URLS) break;
       let latest = null;
       for (const o of prof.offerings) {
         latest = newerIso(latest, newerIso(o.updatedAt, o.createdAt));
@@ -134,6 +139,7 @@ function buildSitemap({ baseUrl = DEFAULT_SITE_URL, schools = [], offerings = []
 
 module.exports = {
   DEFAULT_SITE_URL,
+  MAX_URLS,
   escapeXml,
   formatLastmod,
   newerIso,

@@ -158,4 +158,15 @@ describe('Home landing state', () => {
     renderHome('/?school=gmu');
     expect(await screen.findByText("Couldn't load subjects. Refresh the page to try again.")).toBeInTheDocument();
   });
+
+  test('canonicalizes default school (gmu) to "/" and other schools to lowercase "?school=..."', async () => {
+    renderHome('/?school=gmu');
+    await screen.findByRole('heading', { name: /Find a syllabus at George Mason University/ });
+    expect(document.head.querySelector('link[rel="canonical"]').getAttribute('href')).toBe(`${window.location.origin}/`);
+
+    cleanup();
+    renderHome('/?school=unc');
+    await screen.findByText('UNC is coming soon.');
+    expect(document.head.querySelector('link[rel="canonical"]').getAttribute('href')).toBe(`${window.location.origin}/?school=unc`);
+  });
 });

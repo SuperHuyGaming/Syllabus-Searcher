@@ -1,17 +1,29 @@
 // Forwards each request to the CloudFront distribution for this hostname and passes
 // the visitor's IP (X-Client-Ip) with a shared secret so the API rate-limits uploads
-// per visitor instead of per Cloudflare address. Course pages also get their own title and
-// description in the HTML (meta.js), for link previews and search engines.
-import { courseFromPath, courseMeta, isCrawler, pagePath } from './meta.js';
+// per visitor instead of per Cloudflare address. Course, professor, and school/dept pages
+// also get their own title, description, canonical, and JSON-LD in the HTML (meta.js),
+// for link previews and search engines.
+import {
+	courseFromPath,
+	courseJsonLd,
+	courseMeta,
+	isCrawler,
+	pagePath,
+	professorFromPath,
+	professorJsonLd,
+	professorMeta,
+	serializeJsonLd,
+	staticPageMeta,
+} from './meta.js';
 
 const API_TIMEOUT_MS = 1500; // a slow API never holds up the page: it goes out with the generic title
-// Crawlers wait longer: a cold course lookup can take 2-3 s, and without it Google sees the generic title.
+// Crawlers wait longer: a cold course/professor lookup can take 2-3 s, and without it Google sees the generic title.
 const CRAWLER_TIMEOUT_MS = 8000;
-// Course titles change rarely; Cloudflare keeps each lookup an hour so cold lookups are rare.
+// Course and professor titles change rarely; Cloudflare keeps each lookup an hour so cold lookups are rare.
 const META_CACHE_SECONDS = 3600;
 
 export default {
-	async fetch(request, env, ctx) {
+	async fetch(request, env) {
 		const url = new URL(request.url);
 		const origin = env.ORIGINS?.[url.hostname];
 		if (!origin) return new Response('Unknown host', { status: 404 });
@@ -45,30 +57,51 @@ export default {
 
 		if (request.method !== 'GET' || res.status !== 200 || !(out.headers.get('content-type') || '').includes('text/html')) return out;
 		const site = `https://${url.hostname}`;
+		const timeoutMs = isCrawler(request.headers.get('user-agent')) ? CRAWLER_TIMEOUT_MS : API_TIMEOUT_MS;
+
 		const code = courseFromPath(url.pathname);
 		if (code) {
 			try {
-				const meta = await courseMetaFor(origin, code, isCrawler(request.headers.get('user-agent')) ? CRAWLER_TIMEOUT_MS : API_TIMEOUT_MS);
-				if (meta) return withMeta(out, meta, site);
+				const course = await fetchJson(`https://${origin}/api/courses/${encodeURIComponent(code)}`, timeoutMs);
+				const meta = courseMeta(course);
+				if (meta) return withMeta(out, meta, site, courseJsonLd(course, site));
 			} catch (err) {
 				console.error('course meta', err?.message);
 			}
 		}
+
+		const prof = professorFromPath(url.pathname, url.searchParams);
+		if (prof) {
+			try {
+				const data = await fetchJson(
+					`https://${origin}/api/professors?slug=${encodeURIComponent(prof.slug)}&school=${encodeURIComponent(prof.school)}`,
+					timeoutMs,
+				);
+				const meta = professorMeta(data?.professor, data?.school || prof.school);
+				if (meta) return withMeta(out, meta, site, professorJsonLd(data.professor, data.school || prof.school, site));
+			} catch (err) {
+				console.error('professor meta', err?.message);
+			}
+		}
+
+		const pageMeta = staticPageMeta(url);
+		if (pageMeta) return withMeta(out, pageMeta, site, null);
+
 		// Every other page: point og:url and the canonical link at the page itself, not the home page.
 		return withPageUrl(out, `${site}${pagePath(url)}`);
 	},
 };
 
-async function courseMetaFor(origin, code, timeoutMs) {
+async function fetchJson(targetUrl, timeoutMs) {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	try {
-		const res = await fetch(`https://${origin}/api/courses/${encodeURIComponent(code)}`, {
+		const res = await fetch(targetUrl, {
 			signal: controller.signal,
 			cf: { cacheTtl: META_CACHE_SECONDS, cacheEverything: true },
 		});
 		if (!res.ok) return null;
-		return courseMeta(await res.json());
+		return await res.json();
 	} finally {
 		clearTimeout(timer);
 	}
@@ -92,19 +125,30 @@ function withPageUrl(response, pageUrl) {
 	);
 }
 
-function withMeta(response, meta, site) {
-	const canonical = `${site}${meta.canonical}`;
+function withMeta(response, meta, site, jsonLd) {
+	const canonical = meta.canonical ? `${site}${meta.canonical}` : site;
 	const setContent = (value) => ({ element: (el) => el.setAttribute('content', value) });
-	return rewrite(
-		new HTMLRewriter()
-			.on('title', { element: (el) => el.setInnerContent(meta.title) })
-			.on('meta[name="description"]', setContent(meta.description))
-			.on('meta[property="og:title"]', setContent(meta.title))
-			.on('meta[property="og:description"]', setContent(meta.description))
-			.on('meta[name="twitter:title"]', setContent(meta.title))
-			.on('meta[name="twitter:description"]', setContent(meta.description))
-			.on('meta[property="og:url"]', setContent(canonical))
-			.on('link[rel="canonical"]', setHref(canonical)),
-		response,
-	);
+	let rewriter = new HTMLRewriter()
+		.on('title', { element: (el) => el.setInnerContent(meta.title) })
+		.on('meta[name="description"]', setContent(meta.description))
+		.on('meta[property="og:type"]', setContent(meta.type || 'website'))
+		.on('meta[property="og:title"]', setContent(meta.title))
+		.on('meta[property="og:description"]', setContent(meta.description))
+		.on('meta[name="twitter:title"]', setContent(meta.title))
+		.on('meta[name="twitter:description"]', setContent(meta.description))
+		.on('meta[property="og:url"]', setContent(canonical))
+		.on('link[rel="canonical"]', setHref(canonical));
+
+	const headInjections = [];
+	if (meta.robots) {
+		headInjections.push(`<meta name="robots" content="${meta.robots.replace(/"/g, '&quot;')}">`);
+	}
+	if (jsonLd) {
+		headInjections.push(`<script type="application/ld+json" data-seo-jsonld="true">${serializeJsonLd(jsonLd)}</script>`);
+	}
+	if (headInjections.length) {
+		const html = headInjections.join('');
+		rewriter = rewriter.on('head', { element: (el) => el.append(html, { html: true }) });
+	}
+	return rewrite(rewriter, response);
 }
