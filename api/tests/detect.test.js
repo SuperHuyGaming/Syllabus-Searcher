@@ -212,3 +212,8 @@ describe('POST /api/uploads/detect', () => {
     expect(limited.statusCode).toBe(429);
   });
 });
+
+test('instructor stops at the end of its line', () => {
+  const { cleanInstructor } = require('../src/lib/detect');
+  expect(cleanInstructor('Kris Gaj\nThe course covers')).toBe('Kris Gaj');
+});
