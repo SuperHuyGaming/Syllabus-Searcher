@@ -74,9 +74,33 @@ FACULTY_HOSTS = [
 # Live, dated syllabi on faculty sites that the archive doesn't hold yet (checked 2026-12-08). They are read
 # like any other candidate (each verdict is kept), without an archive copy to fall back to.
 # Personal sites of GMU faculty outside gmu.edu that post their GMU syllabi (checked by hand).
-OFFSITE_FACULTY_HOSTS = {"dkepplinger.org", "jauerbach.github.io"}
+OFFSITE_FACULTY_HOSTS = {
+    "dkepplinger.org", "jauerbach.github.io", "yichez.site", "atimidmule.org", "musi215.meganlavengood.com",
+}
 
 SEEDS = [
+    # ECE, AVT, MUSI and other faculty syllabi from the department research (2026-12-09, verified 200).
+    "https://atimidmule.org/wp-content/uploads/2026/08/AVT-280_001_Introduction-to-New-Media-Arts_Davis_FA26.pdf",
+    "https://atimidmule.org/wp-content/uploads/2026/08/AVT-280_002_Introduction-to-New-Media-Arts_Davis_FA26.pdf",
+    "https://cnl.gmu.edu/bjabbari/courses/ece462f2017/syllabus.html",
+    "https://cnl.gmu.edu/bjabbari/courses/ece528/Syllabus.pdf",
+    "https://cnl.gmu.edu/bjabbari/courses/ece528f2019/syllabus.html",
+    "https://cnl.gmu.edu/bjabbari/courses/ece528f2020/syllabus.html",
+    "https://cnl.gmu.edu/bjabbari/courses/ece528f2021/syllabus.html",
+    "https://cnl.gmu.edu/bjabbari/courses/ece629/Syllabus.pdf",
+    "https://cnl.gmu.edu/bjabbari/courses/ece642f2017/syllabus.html",
+    "https://cnl.gmu.edu/bjabbari/courses/ece642s2022/syllabus.html",
+    "https://cnl.gmu.edu/bjabbari/courses/ece741s2017/syllabus.html",
+    "https://cnl.gmu.edu/teach.html",
+    "https://jqub.ece.gmu.edu/2022/01/01/HA4ML/",
+    "https://jqub.ece.gmu.edu/2024/01/01/24SECE448",
+    "https://mason.gmu.edu/~alaemmer/bio214/main.html",
+    "https://mason.gmu.edu/~alaemmer/bio214/syllabus-214-fall-2026.pdf",
+    "https://musi215.meganlavengood.com/syllabus/",
+    "https://people-ece.vse.gmu.edu/~bmark/syllabi/ECE465_Syllabus_Fall2022_001.pdf",
+    "https://people-ece.vse.gmu.edu/~gbeale/ece_521/syl_521_s13.html",
+    "https://people-ece.vse.gmu.edu/~kgaj/syllabi/ECE699_Syllabus_Spring2024_001_DL1.pdf",
+    "https://yichez.site/images/ECE448_Syllabus_Spring_2026.pdf",
     # CHEM, BIOL, STAT and other science faculty syllabi on personal sites (found 2026-12-08, verified 200).
     "https://coscc.science.gmu.edu/wp-content/uploads/2024/05/CHEM-322_Quantitative-Chemical-Analysis-Lecture.pdf",
     "https://coscc.science.gmu.edu/wp-content/uploads/2024/12/BIOL-400_News-and-Views_Selected-Topics.pdf",
