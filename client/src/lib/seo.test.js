@@ -7,6 +7,7 @@ import {
   SITE_NAME,
   courseJsonLd,
   courseMeta,
+  professorJsonLd,
   professorMeta,
   serializeJsonLd,
   usePageMeta,
@@ -28,20 +29,23 @@ afterEach(() => {
 });
 
 describe('courseMeta', () => {
-  test('formats course title, description, and canonical path', () => {
+  test('formats course title, description with terms and professors, and canonical path', () => {
     const meta = courseMeta(
       {
         code: 'CS310',
         display: 'CS 310',
         title: 'Data Structures',
         description: 'Linear and tree data structures in Java.',
-        offerings: [{ fileId: 'a' }, { fileId: 'b' }],
+        offerings: [
+          { fileId: 'a', termKey: '2026-3', termLabel: 'Fall 2026', instructors: ['Zhu, Ziwei'] },
+          { fileId: 'b', termKey: '2026-1', termLabel: 'Spring 2026', instructors: ['Russell, Katherine'] },
+        ],
       },
       GMU
     );
-    expect(meta.title).toBe('CS 310 Data Structures syllabus · George Mason University');
-    expect(meta.description).toContain('Browse 2 past CS 310 syllabi at George Mason University.');
-    expect(meta.description).toContain('Linear and tree data structures in Java.');
+    expect(meta.title).toBe('CS 310 Data Structures syllabus – George Mason University | findmysyllabus');
+    expect(meta.description).toContain('2 CS 310 syllabi from Fall 2026, Spring 2026 (professors Zhu, Ziwei, Russell, Katherine).');
+    expect(meta.description).toContain('Linear and tree data structures');
     expect(meta.canonical).toBe('/courses/CS310');
   });
 
@@ -50,15 +54,18 @@ describe('courseMeta', () => {
       { code: 'unc:COMP110', display: 'COMP 110', title: 'Intro to Programming', offerings: [{ fileId: 'a' }] },
       UNC
     );
-    expect(meta.title).toBe('COMP 110 Intro to Programming syllabus · University of North Carolina at Chapel Hill');
-    expect(meta.description).toContain('1 past COMP 110 syllabus');
+    expect(meta.title).toBe('COMP 110 Intro to Programming syllabus – University of North Carolina at Chapel Hill | findmysyllabus');
+    expect(meta.description).toContain('1 COMP 110 syllabus');
     expect(meta.canonical).toBe('/courses/unc:COMP110');
+    expect(meta.robots).toBeUndefined();
   });
 
   test('handles courses without syllabi or missing course', () => {
-    const empty = courseMeta({ code: 'MATH113', title: 'Calculus I', offerings: [] }, GMU);
-    expect(empty.title).toBe('MATH 113 Calculus I syllabus · George Mason University');
+    const empty = courseMeta({ code: 'MATH113', title: 'Calculus I', credits: '4', offerings: [] }, GMU);
+    expect(empty.title).toBe('MATH 113 Calculus I syllabus – George Mason University | findmysyllabus');
+    expect(empty.description).toContain('4 credits');
     expect(empty.description).toContain('upload a syllabus');
+    expect(empty.robots).toBe('noindex,follow');
 
     const fallback = courseMeta(null, GMU);
     expect(fallback.title).toBe(DEFAULT_TITLE);
@@ -79,22 +86,37 @@ describe('professorMeta', () => {
       { name: 'Zhu, Ziwei', slug: 'zhu-ziwei', courses: ['CS310', 'CS483'], offerings: [{}, {}, {}] },
       GMU
     );
-    expect(meta.title).toBe('Zhu, Ziwei syllabi · George Mason University');
-    expect(meta.description).toBe('View 3 past syllabi taught by Zhu, Ziwei across 2 courses at George Mason University.');
+    expect(meta.title).toBe('Zhu, Ziwei syllabi – George Mason University | findmysyllabus');
+    expect(meta.description).toBe('View 3 past syllabi taught by Zhu, Ziwei across 2 courses (CS 310, CS 483) at George Mason University.');
     expect(meta.canonical).toBe('/professors/zhu-ziwei');
     expect(meta.type).toBe('profile');
   });
 
   test('works with a plain name string and non-default school', () => {
     const meta = professorMeta('Ada Lovelace', UNC);
-    expect(meta.title).toBe('Ada Lovelace syllabi · University of North Carolina at Chapel Hill');
+    expect(meta.title).toBe('Ada Lovelace syllabi – University of North Carolina at Chapel Hill | findmysyllabus');
     expect(meta.description).toContain('Ada Lovelace');
     expect(meta.canonical).toBeUndefined();
 
     const uncObj = professorMeta({ name: 'Ada Lovelace', slug: 'ada-lovelace', courses: ['unc:COMP110'], offerings: [{}] }, UNC);
     expect(uncObj.canonical).toBe('/professors/ada-lovelace?school=unc');
     expect(uncObj.description).toContain('1 past syllabus');
-    expect(uncObj.description).toContain('1 course');
+    expect(uncObj.description).toContain('1 course (COMP 110)');
+  });
+});
+
+describe('professorJsonLd', () => {
+  test('builds BreadcrumbList for professor pages', () => {
+    const ld = professorJsonLd({ name: 'Zhu, Ziwei', slug: 'zhu-ziwei' }, GMU, 'https://findmysyllabus.bentruong.dev');
+    expect(ld['@graph'][0]).toEqual({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'George Mason University', item: 'https://findmysyllabus.bentruong.dev/' },
+        { '@type': 'ListItem', position: 2, name: 'Professors', item: 'https://findmysyllabus.bentruong.dev/professors' },
+        { '@type': 'ListItem', position: 3, name: 'Zhu, Ziwei', item: 'https://findmysyllabus.bentruong.dev/professors/zhu-ziwei' },
+      ],
+    });
+    expect(professorJsonLd(null, GMU, 'https://example.com')).toBeNull();
   });
 });
 
@@ -216,6 +238,24 @@ describe('usePageMeta', () => {
     rerender(createElement(MetaHarness, { meta: { title: 'Professors · George Mason University' } }));
     expect(document.title).toBe('Professors · George Mason University');
     expect(document.head.querySelector('script[type="application/ld+json"]')).toBeNull();
+
+    unmount();
+  });
+
+  test('sets robots noindex,follow for empty course pages and removes it once syllabi exist', () => {
+    const { rerender, unmount } = render(
+      createElement(MetaHarness, {
+        meta: courseMeta({ code: 'CS310', title: 'Data Structures', offerings: [] }, GMU),
+      })
+    );
+    expect(document.head.querySelector('meta[name="robots"]').getAttribute('content')).toBe('noindex,follow');
+
+    rerender(
+      createElement(MetaHarness, {
+        meta: courseMeta({ code: 'CS310', title: 'Data Structures', offerings: [{ fileId: 'a' }] }, GMU),
+      })
+    );
+    expect(document.head.querySelector('meta[name="robots"]')).toBeNull();
 
     unmount();
   });

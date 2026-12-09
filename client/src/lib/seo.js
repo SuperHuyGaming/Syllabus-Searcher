@@ -87,7 +87,7 @@ function setJsonLd(serialized) {
  * Updates document <title>, meta description, Open Graph, Twitter Card,
  * canonical <link>, and optional JSON-LD <script> tags.
  */
-export function usePageMeta({ title, description, canonical, type = 'website', jsonLd } = {}) {
+export function usePageMeta({ title, description, canonical, type = 'website', robots, jsonLd } = {}) {
   const jsonLdText = jsonLd ? serializeJsonLd(jsonLd) : '';
 
   useEffect(() => {
@@ -97,6 +97,7 @@ export function usePageMeta({ title, description, canonical, type = 'website', j
 
     document.title = resolvedTitle;
     setMeta('name', 'description', resolvedDesc);
+    setMeta('name', 'robots', robots);
     setMeta('property', 'og:site_name', SITE_NAME);
     setMeta('property', 'og:type', type);
     setMeta('property', 'og:title', resolvedTitle);
@@ -113,28 +114,56 @@ export function usePageMeta({ title, description, canonical, type = 'website', j
     return () => {
       if (jsonLdText) setJsonLd('');
     };
-  }, [title, description, canonical, type, jsonLdText]);
+  }, [title, description, canonical, type, robots, jsonLdText]);
+}
+
+function summarizeOfferings(offerings) {
+  const termMap = new Map();
+  const profs = [];
+  const seenProfs = new Set();
+  for (const o of offerings) {
+    if (o?.termLabel && !termMap.has(o.termKey || o.termLabel)) {
+      termMap.set(o.termKey || o.termLabel, o.termLabel);
+    }
+    for (const name of o?.instructors || []) {
+      const clean = String(name || '').trim();
+      if (clean && !seenProfs.has(clean)) {
+        seenProfs.add(clean);
+        profs.push(clean);
+      }
+    }
+  }
+  const terms = [...termMap.entries()]
+    .sort((a, b) => String(b[0]).localeCompare(String(a[0])))
+    .slice(0, 2)
+    .map(([, label]) => label);
+  return { terms, profs: profs.slice(0, 2) };
 }
 
 /**
  * Builds page metadata for a course page, e.g.
- * "CS 310 Data Structures syllabus · George Mason University".
+ * "CS 310 Data Structures syllabus – George Mason University | findmysyllabus".
  */
 export function courseMeta(course, school) {
   if (!course) return { title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION };
   const schoolName = school?.name || 'George Mason University';
   const display = course.display || displayCourse(course.code || '');
-  const title = course.title ? `${display} ${course.title} syllabus · ${schoolName}` : `${display} syllabus · ${schoolName}`;
+  const title = course.title
+    ? `${display} ${course.title} syllabus – ${schoolName} | ${SITE_NAME}`
+    : `${display} syllabus – ${schoolName} | ${SITE_NAME}`;
 
-  const count = Array.isArray(course.offerings) ? course.offerings.length : 0;
+  const offerings = Array.isArray(course.offerings) ? course.offerings : [];
+  const count = offerings.length;
   let description;
   if (count > 0) {
-    const lead = `Browse ${count} past ${display} ${pluralize(count, 'syllabus', 'syllabi')} at ${schoolName}.`;
-    description = course.description ? `${lead} ${course.description}` : `${lead} Filter by term and professor.`;
-  } else if (course.description) {
-    description = `${display}${course.title ? ` ${course.title}` : ''} at ${schoolName}. ${course.description}`;
+    const { terms, profs } = summarizeOfferings(offerings);
+    const termsPart = terms.length ? ` from ${terms.join(', ')}` : '';
+    const profsPart = profs.length ? ` (${profs.length === 1 ? 'professor' : 'professors'} ${profs.join(', ')})` : '';
+    const lead = `${count} ${display} ${pluralize(count, 'syllabus', 'syllabi')}${termsPart}${profsPart}.`;
+    description = course.description ? `${lead} ${course.description}` : `${lead} Filter by term and professor at ${schoolName}.`;
   } else {
-    description = `${display}${course.title ? ` ${course.title}` : ''} at ${schoolName}. View course details or upload a syllabus.`;
+    const named = `${display}${course.title ? ` ${course.title}` : ''} at ${schoolName}${course.credits ? ` (${course.credits} credits)` : ''}.`;
+    description = course.description ? `${named} ${course.description}` : `${named} View course details, prerequisites, or upload a syllabus.`;
   }
 
   return {
@@ -142,6 +171,7 @@ export function courseMeta(course, school) {
     description: truncate(description),
     canonical: course.code ? `/courses/${course.code}` : undefined,
     type: 'website',
+    robots: count === 0 ? 'noindex,follow' : undefined,
   };
 }
 
@@ -155,14 +185,18 @@ export function professorMeta(professor, school) {
   const schoolKey = school?.key || DEFAULT_SCHOOL;
   const isObj = typeof professor === 'object';
   const name = isObj ? professor.name : String(professor);
-  const title = `${name} syllabi · ${schoolName}`;
+  const title = `${name} syllabi – ${schoolName} | ${SITE_NAME}`;
 
   let description;
   if (isObj && Array.isArray(professor.offerings)) {
     const syllabi = professor.offerings.length;
-    const courses = Array.isArray(professor.courses) ? professor.courses.length : 0;
+    const courseCodes = Array.isArray(professor.courses) ? professor.courses : [];
+    const courses = courseCodes.length;
+    const courseList = courses > 0
+      ? ` (${courseCodes.slice(0, 4).map(displayCourse).join(', ')}${courses > 4 ? ', …' : ''})`
+      : '';
     description = `View ${syllabi} past ${pluralize(syllabi, 'syllabus', 'syllabi')} taught by ${name}${
-      courses > 0 ? ` across ${courses} ${pluralize(courses, 'course')}` : ''
+      courses > 0 ? ` across ${courses} ${pluralize(courses, 'course')}${courseList}` : ''
     } at ${schoolName}.`;
   } else {
     description = `View past course syllabi taught by ${name} at ${schoolName}.`;
@@ -173,6 +207,33 @@ export function professorMeta(professor, school) {
     description: truncate(description),
     canonical: isObj && professor.slug ? professorPath(professor.slug, schoolKey) : undefined,
     type: 'profile',
+  };
+}
+
+/**
+ * Builds Schema.org BreadcrumbList JSON-LD for a professor page.
+ */
+export function professorJsonLd(professor, school, origin) {
+  if (!professor?.name) return null;
+  const schoolKey = school?.key || DEFAULT_SCHOOL;
+  const schoolName = school?.name || 'George Mason University';
+  const base = (origin || (typeof window !== 'undefined' ? window.location?.origin : '') || '').replace(/\/$/, '');
+  const homeHref = schoolKey === DEFAULT_SCHOOL ? '/' : `/?school=${schoolKey}`;
+  const profsHref = schoolKey === DEFAULT_SCHOOL ? '/professors' : `/professors?school=${schoolKey}`;
+  const profHref = professor.slug ? professorPath(professor.slug, schoolKey) : profsHref;
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: schoolName, item: `${base}${homeHref}` },
+          { '@type': 'ListItem', position: 2, name: 'Professors', item: `${base}${profsHref}` },
+          { '@type': 'ListItem', position: 3, name: professor.name, item: `${base}${profHref}` },
+        ],
+      },
+    ],
   };
 }
 

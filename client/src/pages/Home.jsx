@@ -97,7 +97,7 @@ export default function Home() {
   const gmu = school?.key === DEFAULT_SCHOOL;
   const deptParam = params.get('dept');
   const canonicalParams = new URLSearchParams({
-    ...(ready && { school: school.key }),
+    ...(ready && !gmu && { school: school.key.toLowerCase() }),
     ...(deptParam && { dept: current.display || deptParam }),
   });
   const canonical = canonicalParams.size ? `/?${canonicalParams}` : '/';
@@ -105,10 +105,10 @@ export default function Home() {
     title: !ready
       ? `${SITE_NAME} · Find a syllabus at your school`
       : deptParam && current.name
-        ? `${current.display} (${current.name}) syllabi · ${school.name}`
+        ? `${current.display} (${current.name}) syllabi – ${school.name} | ${SITE_NAME}`
         : gmu
           ? `${SITE_NAME} · Past GMU Course Syllabi`
-          : `${school.name} Syllabi · ${SITE_NAME}`,
+          : `${school.name} Syllabi | ${SITE_NAME}`,
     description: !ready
       ? 'Find past university course syllabi by course, department, term, and professor.'
       : deptParam && current.name
