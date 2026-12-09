@@ -21,7 +21,9 @@ const CONFIDENCE_RANK = { high: 3, medium: 2, low: 1 };
 const PREREQ_CONTEXT_RE = /\b(?:prereq(?:uisite)?s?|coreq(?:uisite)?s?|recommended)\b|required\s*:/i;
 
 function cleanInstructor(raw) {
-  let name = String(raw || '').trim();
+  // A name never spans lines: keep only the first line.
+  let name = String(raw || '').split(/?
+/)[0].trim();
   // Stop before common trailing labels/words on the same line (e.g. "Office Hours:", "Email:", "TA:")
   name = name.replace(/\s+(?:(?:Office|Hours|Email|E-mail|Phone|Room)\b|(?:TA|Location)\s*:).*$/i, '').trim();
   // Strip honorifics like "Dr.", "Prof.", "Professor"
@@ -195,6 +197,7 @@ async function detectSyllabusFields({
 
 module.exports = {
   detectSyllabusFields,
+  cleanInstructor,
   extractCourseCandidates,
   extractTerm,
   extractSection,
