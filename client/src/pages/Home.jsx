@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, Link as RouterLink } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -22,6 +22,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import CheckIcon from '@mui/icons-material/Check';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import SearchIcon from '@mui/icons-material/Search';
 import { api } from '../api';
 import HomeSearch, { HeroCollapse } from '../components/HomeSearch';
@@ -36,6 +38,22 @@ import { countLabel, syllabusCoverageLabel } from '../lib/plural';
 import { SITE_NAME, usePageMeta } from '../lib/seo';
 
 const FIRST_PAGE = 24;
+const LEVELS = ['100-200', '300-400', '500+'];
+
+function courseNumber(course) {
+  const match = String(course.display || course.code).match(/(\d+)/);
+  return match ? parseInt(match[1], 10) : null;
+}
+
+function matchesLevel(course, level) {
+  if (!level) return true;
+  const num = courseNumber(course);
+  if (num === null) return false;
+  if (level === '100-200') return num < 300; // 0xx courses (e.g. LAW 011) count as lower level
+  if (level === '300-400') return num >= 300 && num < 500;
+  if (level === '500+') return num >= 500;
+  return true;
+}
 
 export default function Home() {
   const [params, setParams] = useSearchParams();
@@ -60,17 +78,30 @@ export default function Home() {
   const [onlyWithSyllabi, setOnlyWithSyllabi] = useState(false);
   const [filterText, setFilterText] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [searchMode, setSearchMode] = useState('subject');
   const [phoneSearchActive, setPhoneSearchActive] = useState(false);
   const searchInputRef = useRef(null);
+
+  const rawLevel = params.get('level') || '';
+  const level = LEVELS.includes(rawLevel) ? rawLevel : '';
+  const missingOnly = params.get('missing') === '1';
+
+  useEffect(() => {
+    if (!copiedLink) return undefined;
+    const timer = window.setTimeout(() => setCopiedLink(false), 2500);
+    return () => window.clearTimeout(timer);
+  }, [copiedLink]);
 
   const normalizedFilter = filterText.trim().toLowerCase();
   const compactFilter = normalizedFilter.replace(/\s+/g, '');
   const listed = useMemo(
     () =>
       courses.filter((c) => {
-        if (onlyWithSyllabi && !c.hasSyllabi) return false;
+        if (missingOnly && c.hasSyllabi) return false;
+        if (!missingOnly && onlyWithSyllabi && !c.hasSyllabi) return false;
+        if (!matchesLevel(c, level)) return false;
         if (!normalizedFilter) return true;
         return (
           c.display.toLowerCase().includes(normalizedFilter) ||
@@ -78,7 +109,7 @@ export default function Home() {
           c.title.toLowerCase().includes(normalizedFilter)
         );
       }),
-    [courses, onlyWithSyllabi, normalizedFilter, compactFilter]
+    [courses, missingOnly, onlyWithSyllabi, level, normalizedFilter, compactFilter]
   );
 
   // Like a ratings list: a first page of courses and a button for the rest, not a wall of 100.
@@ -136,7 +167,33 @@ export default function Home() {
     setFocusTrigger((n) => n + 1);
   };
 
+  const toggleLevel = (next) => {
+    setShowAll(false);
+    const nextParams = new URLSearchParams(params);
+    if (level === next) nextParams.delete('level');
+    else nextParams.set('level', next);
+    setParams(nextParams, { replace: true });
+  };
+
+  const copyShareLink = () => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      setCopiedLink('failed');
+      return;
+    }
+    navigator.clipboard.writeText(window.location.href).then(
+      () => setCopiedLink(true),
+      () => setCopiedLink('failed'),
+    );
+  };
+
   const schoolQuery = !gmu ? `?school=${school.key}` : '';
+  const deptDisplay = current.display || deptParam;
+  const missingDeptPath = deptDisplay
+    ? `/?${new URLSearchParams({ school: school.key, dept: deptDisplay, missing: '1' })}`
+    : '';
+  const allDeptPath = deptDisplay
+    ? `/?${new URLSearchParams({ school: school.key, dept: deptDisplay })}`
+    : '';
 
   return (
     <>
@@ -331,7 +388,18 @@ export default function Home() {
                   </>
                 )}
 
-                <Box sx={{ pt: { xs: 1, sm: 2 }, borderTop: 1, borderColor: 'divider' }}>
+                <Stack
+                  direction="row"
+                  sx={{
+                    pt: { xs: 1, sm: 2 },
+                    borderTop: 1,
+                    borderColor: 'divider',
+                    flexWrap: 'wrap',
+                    columnGap: 2,
+                    rowGap: 0.5,
+                    alignItems: 'center',
+                  }}
+                >
                   <Link
                     component={RouterLink}
                     to={`/upload${schoolQuery}`}
@@ -340,7 +408,17 @@ export default function Home() {
                   >
                     Upload a syllabus that&apos;s missing
                   </Link>
-                </Box>
+                  {!missingOnly && missingDeptPath && (
+                    <Link
+                      component={RouterLink}
+                      to={missingDeptPath}
+                      variant="body2"
+                      sx={{ fontWeight: 500, display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
+                    >
+                      Help fill this department
+                    </Link>
+                  )}
+                </Stack>
               </Paper>
             </Grid>
             )}
@@ -361,16 +439,45 @@ export default function Home() {
             {school.short} catalog · {current.display || dept || 'Department'}
           </Typography>
           <Typography id="courses-heading" variant="h2" sx={{ mb: 0.75, scrollMarginTop: 96 }}>
-            All {current.name} courses
+            {missingOnly ? `Missing syllabi in ${current.name}` : `All ${current.name} courses`}
           </Typography>
-          <Typography color="text.secondary" sx={{ maxWidth: '65ch', mb: { xs: 1.5, sm: 2.5 } }}>
-            {gmu
-              ? "Most syllabi so far are Computer Science, from GMU's old syllabus page. Every other department depends on students."
-              : `${school.short} syllabi come from students, so the site starts with ${school.short}'s course catalog.`}{' '}
-            <Link component={RouterLink} to={`/upload${schoolQuery}`} sx={{ fontWeight: 500 }}>
-              Upload one that&apos;s missing
-            </Link>
-          </Typography>
+          {missingOnly ? (
+            <Stack spacing={1.5} sx={{ mb: { xs: 1.5, sm: 2.5 } }}>
+              <Typography color="text.secondary" sx={{ maxWidth: '65ch' }}>
+                Share this page with your major&apos;s club, GroupMe, or Discord so students can upload past syllabi for courses that still have none.
+              </Typography>
+              <Stack direction="row" sx={{ gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={copiedLink ? <CheckIcon /> : <ContentCopyIcon />}
+                  onClick={copyShareLink}
+                  sx={{ minHeight: { xs: 44, sm: 36 } }}
+                >
+                  <span aria-live="polite">
+                    {copiedLink === true ? 'Link copied' : copiedLink === 'failed' ? "Couldn't copy — copy the address bar" : 'Copy link'}
+                  </span>
+                </Button>
+                <Link
+                  component={RouterLink}
+                  to={allDeptPath}
+                  variant="body2"
+                  sx={{ fontWeight: 500, display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
+                >
+                  Show all {deptDisplay} courses
+                </Link>
+              </Stack>
+            </Stack>
+          ) : (
+            <Typography color="text.secondary" sx={{ maxWidth: '65ch', mb: { xs: 1.5, sm: 2.5 } }}>
+              {gmu
+                ? "Most syllabi so far are Computer Science, from GMU's old syllabus page. Every other department depends on students."
+                : `${school.short} syllabi come from students, so the site starts with ${school.short}'s course catalog.`}{' '}
+              <Link component={RouterLink} to={`/upload${schoolQuery}`} sx={{ fontWeight: 500 }}>
+                Upload one that&apos;s missing
+              </Link>
+            </Typography>
+          )}
 
           <Paper variant="outlined" sx={{ px: { xs: 1.5, sm: 2 }, py: { xs: 1.25, sm: 1.5 }, mb: { xs: 1.5, sm: 2.5 } }}>
             <Toolbar
@@ -384,12 +491,16 @@ export default function Home() {
               }}
             >
               <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
-                {isPending || error ? 'Course catalog' : syllabusCoverageLabel(withSyllabi, courses.length)}
-                {!isPending && !error && (normalizedFilter || onlyWithSyllabi) && ` · showing ${countLabel(listed.length, 'course')}`}
+                {isPending || error
+                  ? 'Course catalog'
+                  : missingOnly
+                    ? `${countLabel(courses.length - withSyllabi, 'course')} missing a syllabus`
+                    : syllabusCoverageLabel(withSyllabi, courses.length)}
+                {!isPending && !error && (normalizedFilter || (!missingOnly && onlyWithSyllabi) || level) && ` · showing ${countLabel(listed.length, 'course')}`}
               </Typography>
               <Stack
                 direction={{ xs: 'column', sm: 'row' }}
-                sx={{ gap: { xs: 0.75, sm: 1.5 }, alignItems: { sm: 'center' }, width: { xs: '100%', sm: 'auto' } }}
+                sx={{ gap: { xs: 0.75, sm: 1.5 }, alignItems: { sm: 'center' }, width: { xs: '100%', sm: 'auto' }, flexWrap: 'wrap' }}
               >
                 <TextField
                   size="small"
@@ -408,11 +519,31 @@ export default function Home() {
                     },
                   }}
                 />
-                <FormControlLabel
-                  control={<Switch checked={onlyWithSyllabi} onChange={(e) => setOnlyWithSyllabi(e.target.checked)} />}
-                  label="Only with syllabi"
-                  sx={{ mr: 0, flexShrink: 0, minHeight: { xs: 44, sm: 'auto' } }}
-                />
+                <Stack direction="row" role="group" aria-label="Course level" sx={{ gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {LEVELS.map((lvl) => {
+                    const selected = level === lvl;
+                    return (
+                      <Chip
+                        key={lvl}
+                        label={lvl}
+                        clickable
+                        size="small"
+                        variant={selected ? 'filled' : 'outlined'}
+                        color={selected ? 'primary' : 'default'}
+                        aria-pressed={selected}
+                        onClick={() => toggleLevel(lvl)}
+                        sx={{ minHeight: { xs: 36, sm: 28 } }}
+                      />
+                    );
+                  })}
+                </Stack>
+                {!missingOnly && (
+                  <FormControlLabel
+                    control={<Switch checked={onlyWithSyllabi} onChange={(e) => setOnlyWithSyllabi(e.target.checked)} />}
+                    label="Only with syllabi"
+                    sx={{ mr: 0, flexShrink: 0, minHeight: { xs: 44, sm: 'auto' } }}
+                  />
+                )}
               </Stack>
             </Toolbar>
           </Paper>
@@ -437,7 +568,14 @@ export default function Home() {
                   >
                     <CardActionArea
                       component={RouterLink}
-                      to={coursePath(course.code)}
+                      to={
+                        missingOnly
+                          ? `/upload?${new URLSearchParams({
+                              course: course.display,
+                              ...(!gmu && { school: school.key }),
+                            })}`
+                          : coursePath(course.code)
+                      }
                       sx={{
                         height: '100%',
                         p: 2.25,
@@ -474,7 +612,9 @@ export default function Home() {
                               ? course.syllabusCount != null
                                 ? countLabel(course.syllabusCount, 'syllabus', 'syllabi')
                                 : 'Has syllabi'
-                              : 'No syllabi yet'
+                              : missingOnly
+                                ? 'Upload syllabus'
+                                : 'No syllabi yet'
                           }
                           sx={
                             course.hasSyllabi
@@ -513,6 +653,10 @@ export default function Home() {
             <Alert severity="info">
               {normalizedFilter ? (
                 <>No {current.name} courses match “{filterText.trim()}”.</>
+              ) : missingOnly && !level ? (
+                <>Every {current.name} course has at least one syllabus.</>
+              ) : level ? (
+                <>No {current.name} {level} courses{missingOnly ? ' missing a syllabus' : onlyWithSyllabi ? ' with syllabi' : ''} yet.</>
               ) : (
                 <>
                   No {current.name} syllabi yet.{' '}

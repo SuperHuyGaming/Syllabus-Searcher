@@ -87,6 +87,7 @@ describe('Course page special-topics and online hints', () => {
     renderCourse('CS399');
     expect(await screen.findByText('CS 399 · Fall 2026 · AI, Technology & Society')).toBeInTheDocument();
     expect(screen.queryByText('CS 399 · Fall 2025')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Search inside these syllabi' })).toHaveAttribute('href', '/search?course=CS399');
   });
 
   test('shows online hint notice on zero-syllabus course without external links', async () => {

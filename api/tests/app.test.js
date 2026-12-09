@@ -292,7 +292,7 @@ describe('catalog routes', () => {
     expect((await app(event('GET', '/api/professors', { query: { slug: 'nobody' } }))).statusCode).toBe(404);
   });
 
-  test('popular courses: most viewed with syllabi at the school, a few views minimum, titles from the catalog', async () => {
+  test('popular courses: most viewed with syllabi at the school, falling back to most syllabi when views are too few', async () => {
     const deps = fakes();
     deps.analytics = {
       courseViews: jest.fn().mockResolvedValue([
@@ -308,8 +308,22 @@ describe('catalog routes', () => {
     expect(parse(res).courses).toEqual([
       { code: 'CS310', display: 'CS 310', title: 'Data Structures' },
       { code: 'MATH113', display: 'MATH 113', title: 'Analytic Geometry and Calculus I' },
+      { code: 'CS211', display: 'CS 211', title: 'OOP' },
     ]);
     expect(res.headers['Cache-Control']).toMatch(/s-maxage=3600/);
+
+    deps.analytics.courseViews.mockResolvedValue([]);
+    deps.catalog.listOfferings = jest.fn().mockResolvedValue([
+      { code: 'CS310', title: 'Data Structures' },
+      { code: 'CS310', title: 'Data Structures' },
+      { code: 'CS211', title: 'OOP' },
+      { code: 'unc:COMP110', title: 'Intro Programming' },
+    ]);
+    const fallbackRes = await createApp(deps)(event('GET', '/api/popular-courses'));
+    expect(parse(fallbackRes).courses).toEqual([
+      { code: 'CS310', display: 'CS 310', title: 'Data Structures' },
+      { code: 'CS211', display: 'CS 211', title: 'OOP' },
+    ]);
   });
 
   test('404s for unknown courses', async () => {
@@ -336,6 +350,11 @@ describe('catalog routes', () => {
     expect(res.statusCode).toBe(200);
     expect(deps.search.search).toHaveBeenCalledWith('java', 'gmu');
     expect(parse(res).results).toHaveLength(1);
+
+    const scoped = await createApp(deps)(event('GET', '/api/search', { query: { q: 'java', course: 'CS 310' } }));
+    expect(scoped.statusCode).toBe(200);
+    expect(deps.search.search).toHaveBeenCalledWith('java', 'gmu', { course: 'CS310' });
+    expect(parse(scoped).course).toBe('CS310');
   });
 
   test('rejects searches that are too short or too long', async () => {

@@ -72,10 +72,11 @@ function createSearch({ db, textDb } = {}) {
   };
 
   return {
-    async search(query, school = DEFAULT_SCHOOL) {
+    async search(query, school = DEFAULT_SCHOOL, { course } = {}) {
       const collection = (await database()).collection('syllabus_text');
+      const filter = { $text: { $search: query }, ...schoolFilter(school), ...(course && { codes: course }) };
       const docs = await collection
-        .find({ $text: { $search: query }, ...schoolFilter(school) }, { projection: { score: { $meta: 'textScore' } } })
+        .find(filter, { projection: { score: { $meta: 'textScore' } } })
         .sort({ score: { $meta: 'textScore' } })
         .limit(RESULT_LIMIT)
         .toArray();

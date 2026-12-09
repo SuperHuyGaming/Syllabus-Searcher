@@ -114,6 +114,13 @@ function createDepartments({ db } = {}) {
       return doc ? courseOf(doc) : null;
     },
 
+    async titles(codes) {
+      const unique = [...new Set(codes)].filter(Boolean);
+      if (unique.length === 0) return new Map();
+      const docs = await (await collection('courses')).find({ _id: { $in: unique } }, { projection: { title: 1 } }).toArray();
+      return new Map(docs.map((d) => [d._id, d.title || '']));
+    },
+
     // One school's courses whose code starts with the query ("math 2", "CS") or whose
     // title has every word in it ("data struct"). Code matches come first.
     async search(query, school = DEFAULT_SCHOOL, limit = SEARCH_LIMIT) {

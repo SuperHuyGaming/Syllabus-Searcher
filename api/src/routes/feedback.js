@@ -1,10 +1,12 @@
 const crypto = require('node:crypto');
 const config = require('../config');
 const { json, header, bodyJson, clientIp, HttpError } = require('../lib/http');
-const { normalizeCourse, schoolOf } = require('../lib/terms');
+const { normalizeCourse, displayCourse, schoolOf, DEFAULT_SCHOOL } = require('../lib/terms');
 const { REASONS } = require('../repos/feedback');
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
+const REQUESTS_CACHE = { 'Cache-Control': 'public, max-age=60, s-maxage=300' };
+const TOP_REQUESTS_LIMIT = 6;
 const REPORTS_PER_HOUR = 10;
 const BUG_REPORTS_PER_HOUR = 5;
 const REQUESTS_PER_HOUR = 20;
@@ -142,6 +144,32 @@ module.exports = ({ feedback, catalog, departments, uploads }) => {
           throw new HttpError(503, 'Reports are paused right now. Please email us instead.');
         }
         return json(201, { ok: true }, NO_STORE);
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/requests$/,
+      async handler({ query }) {
+        const school = String(query.school || DEFAULT_SCHOOL).toLowerCase();
+        const schoolOk = typeof departments?.schoolExists === 'function' ? await departments.schoolExists(school) : school === DEFAULT_SCHOOL;
+        if (!/^[a-z]{2,12}$/.test(school) || !schoolOk) {
+          throw new HttpError(404, `No school called "${school}" on the site`);
+        }
+        const top = await feedback.topRequests({ school, limit: 100 });
+        if (!top.length) return json(200, { school, requests: [] }, REQUESTS_CACHE);
+        const withSyllabi = await catalog.coursesWithSyllabi(top.map((r) => r.code));
+        const missing = top.filter((r) => !withSyllabi.has(r.code)).slice(0, TOP_REQUESTS_LIMIT);
+        const titles =
+          missing.length && typeof departments.titles === 'function'
+            ? await departments.titles(missing.map((r) => r.code))
+            : new Map();
+        const requests = missing.map((r) => ({
+          code: r.code,
+          display: displayCourse(r.code),
+          title: titles.get(r.code) || '',
+          count: r.count || 0,
+        }));
+        return json(200, { school, requests }, REQUESTS_CACHE);
       },
     },
     {

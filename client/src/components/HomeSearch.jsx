@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Autocomplete, Box, Button, InputAdornment, Link, ListSubheader, TextField, Typography, useMediaQuery } from '@mui/material';
+import { Autocomplete, Box, Button, InputAdornment, Link, ListSubheader, Stack, TextField, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
 import SchoolIcon from '@mui/icons-material/School';
@@ -10,7 +10,7 @@ import CourseIcon from '@mui/icons-material/Description';
 import PersonIcon from '@mui/icons-material/Person';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { api } from '../api';
-import { coursePath, deptOf, displayCourse, isLiveSchool, normalizeCourse, withoutSchool } from '../lib/courses';
+import { DEFAULT_SCHOOL, coursePath, deptOf, displayCourse, isLiveSchool, normalizeCourse, withoutSchool } from '../lib/courses';
 import { countLabel } from '../lib/plural';
 import { professorPath } from '../lib/professors';
 import { matchSchools, popularSubjects, subjectSuggestions } from '../lib/suggest';
@@ -718,16 +718,25 @@ export default function HomeSearch({
         />
       </Box>
 
-      <Typography variant="body2" color="text.secondary" sx={{ mt: { xs: 0.25, sm: 1.25 } }}>
+      <Box sx={{ mt: { xs: 0.25, sm: 1.25 }, fontSize: '0.875rem', color: 'text.secondary' }}>
         {subjectMode ? (
-          <Link
-            component="button"
-            type="button"
-            onClick={() => switchTo('school')}
-            sx={{ ...BAND_LINK, fontWeight: 400, color: 'primary.main', display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
-          >
-            I want a different school
-          </Link>
+          <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', columnGap: 2.5, rowGap: 0.5 }}>
+            <Link
+              component="button"
+              type="button"
+              onClick={() => switchTo('school')}
+              sx={{ ...BAND_LINK, fontWeight: 400, color: 'primary.main', display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
+            >
+              I want a different school
+            </Link>
+            <Link
+              component={RouterLink}
+              to={`/search${school.key !== DEFAULT_SCHOOL ? `?school=${school.key}` : ''}`}
+              sx={{ ...BAND_LINK, fontWeight: 400, color: 'primary.main', display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
+            >
+              Search inside syllabi
+            </Link>
+          </Stack>
         ) : (
           chosen && school && (
             <Link
@@ -740,7 +749,7 @@ export default function HomeSearch({
             </Link>
           )
         )}
-      </Typography>
+      </Box>
     </Box>
   );
 }
