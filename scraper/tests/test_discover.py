@@ -70,15 +70,26 @@ class FakeFetcher(sources.Fetcher):
 
 
 class FakeCache:
-    def __init__(self, catalog=()):
+    def __init__(self, catalog=(), instructors=()):
         self.catalog = set(catalog)
         self.pages = {}
+        self.faculty = {}
+        self._instructors = list(instructors)
 
     def listing_page(self, key):
         return self.pages.get(key)
 
     def save_listing_page(self, key, doc):
         self.pages[key] = {"_id": key, **doc}
+
+    def faculty_page(self, key):
+        return self.faculty.get(key)
+
+    def save_faculty_page(self, key, doc):
+        self.faculty[key] = {"_id": key, **doc}
+
+    def instructor_names(self, now=None, refresh_days=30):
+        return list(self._instructors)
 
     def course_title(self, code):
         return code if code in self.catalog else None
@@ -291,9 +302,11 @@ def test_index_reading_stops_at_the_time_limit():
 
 @pytest.fixture(autouse=True)
 def no_seeds(monkeypatch):
-    """Other tests count every file read; the live seed list and Common Crawl would add to them."""
+    """Other tests count every file read; the live seed list, Common Crawl and people pages would add to them."""
     monkeypatch.setattr(discover, "SEEDS", [])
     monkeypatch.setattr(discover, "CC_CRAWLS", 0)
+    monkeypatch.setattr(discover, "PEOPLE_PAGES", [])
+    monkeypatch.setattr(discover, "CHHS_PATHS", [])
 
 
 def test_file_name_pattern_finds_faculty_syllabi_without_the_word():
@@ -655,3 +668,184 @@ def test_offsite_faculty_hosts_are_wanted_but_other_sites_are_not():
     assert discover.wanted("https://dkepplinger.org/pub/syllabus/stat463_f2023.pdf")
     assert not discover.wanted("https://example.org/stat463.pdf")
     assert "https://coscc.science.gmu.edu/wp-content/uploads/2024/05/CHEM-322_Quantitative-Chemical-Analysis-Lecture.pdf" in open(discover.__file__, encoding="utf-8").read()
+
+
+# ---------- faculty directory & personal pages ----------
+
+def test_people_page_to_profile_to_teaching_subpage_to_syllabus(monkeypatch):
+    people_url = "https://cs.gmu.edu/people/faculty"
+    people_html = b"""<html><body>
+        <a href="/profiles/kandrea">Kevin Andrea</a>
+        <a href="/people/faculty/adjunct-faculty">Adjunct Faculty</a>
+        <a href="https://mason.gmu.edu/~jsmith/">Jane Smith</a>
+        <a href="https://maps.app.goo.gl/abc">Campus Map</a>
+    </body></html>"""
+    profile_html = b"""<html><body>
+        <a href="https://people.cs.gmu.edu/~kandrea/">Kevin Andrea web page</a>
+        <a href="https://scholar.google.com/citations?user=xyz">Google Scholar</a>
+        <a href="https://twitter.com/kandrea">Twitter</a>
+    </body></html>"""
+    personal_html = b"""<html><body>
+        <a href="/~kandrea/teaching.html">Teaching</a>
+        <a href="/~kandrea/research.html">Research</a>
+        <a href="/~kandrea/courses/cs367.html">CS 367</a>
+        <a href="/~kandrea/c1.html">Course 1</a>
+        <a href="/~kandrea/c2.html">Course 2</a>
+        <a href="/~kandrea/c3.html">Course 3</a>
+    </body></html>"""
+    teaching_html = b"""<html><body>
+        <a href="/~kandrea/syllabi/cs367_fall2025.html">CS 367 Syllabus</a>
+        <a href="/~kandrea/photo.jpg">Photo</a>
+    </body></html>"""
+    jsmith_html = b"<html><body><a href='chem211_syl.html'>CHEM 211</a></body></html>"
+
+    pages = {
+        people_url: people_html,
+        "https://cs.gmu.edu/profiles/kandrea": profile_html,
+        "https://people.cs.gmu.edu/~kandrea/teaching.html": teaching_html,
+        "https://people.cs.gmu.edu/~kandrea/courses/cs367.html": b"<html></html>",
+        "https://people.cs.gmu.edu/~kandrea/c1.html": b"<html></html>",
+        "https://people.cs.gmu.edu/~kandrea/c2.html": b"<html></html>",
+        "https://people.cs.gmu.edu/~kandrea/c3.html": b"<html></html>",
+        "https://people.cs.gmu.edu/~kandrea/": personal_html,
+        "https://mason.gmu.edu/~jsmith/chem211_syl.html": SYLLABUS_HTML,
+        "https://mason.gmu.edu/~jsmith/": jsmith_html,
+    }
+    monkeypatch.setattr(discover, "PEOPLE_PAGES", [people_url])
+    cache = FakeCache(catalog={"CHEM211"})
+    fetcher = FakeFetcher(pages)
+    found = discover.candidates(fetcher, cache=cache, hosts=[], faculty_hosts=[], sleep=lambda _: None)
+
+    assert "https://people.cs.gmu.edu/~kandrea/syllabi/cs367_fall2025.html" in found
+    assert "https://mason.gmu.edu/~jsmith/chem211_syl.html" in found
+    assert not any("photo.jpg" in u for u in found)
+    # At most FACULTY_SUBPAGES_LIMIT (3) teaching subpages fetched (c2.html and c3.html skipped).
+    assert "https://people.cs.gmu.edu/~kandrea/c2.html" not in fetcher.calls
+    assert "https://people.cs.gmu.edu/~kandrea/c3.html" not in fetcher.calls
+    # Feeds into discover.rows() like normal candidates.
+    rows = list(discover.rows(FakeFetcher(pages), listings.SINCE, cache=cache, classify_per_run=10, pages_per_run=0))
+    assert any(r.row.codes == ["CHEM211"] for r in rows)
+
+
+def test_offsite_allowlist_is_scoped_to_people_page_discoveries():
+    people_url = "https://statistics.gmu.edu/people/faculty"
+    people_html = b'<html><body><a href="/profiles/rbai2">Ray Bai</a></body></html>'
+    profile_html = b'<html><body><a href="https://raybai.org/">Personal Website</a></body></html>'
+    raybai_html = b"""<html><body>
+        <a href="/teaching/">Teaching</a>
+        <a href="https://arbitrary-other.org/stat100.pdf">Other host</a>
+    </body></html>"""
+    teaching_html = b'<html><body><a href="/files/stat554.pdf">STAT 554 Syllabus</a></body></html>'
+
+    pages = {
+        people_url: people_html,
+        "https://statistics.gmu.edu/profiles/rbai2": profile_html,
+        "https://raybai.org/teaching/": teaching_html,
+        "https://raybai.org/": raybai_html,
+    }
+    found = discover.candidates(FakeFetcher(pages), cache=FakeCache(), hosts=[], faculty_hosts=[],
+                                people_pages=[people_url], sleep=lambda _: None)
+    assert "https://raybai.org/files/stat554.pdf" in found
+    assert "https://arbitrary-other.org/stat100.pdf" not in found
+    # Global wanted() is NOT opened to raybai.org or arbitrary hosts.
+    assert not discover.wanted("https://raybai.org/files/stat554.pdf")
+    assert not discover.wanted("https://arbitrary-other.org/stat100.pdf")
+
+
+def test_faculty_pages_rotate_and_respect_limit_and_deadline():
+    from datetime import datetime, timedelta, timezone
+    import time as _time
+
+    people_url = "https://ece.gmu.edu/people/faculty"
+    people_html = b"""<html><body>
+        <a href="https://mason.gmu.edu/~u1/">U1</a>
+        <a href="https://mason.gmu.edu/~u2/">U2</a>
+        <a href="https://mason.gmu.edu/~u3/">U3</a>
+    </body></html>"""
+    pages = {
+        people_url: people_html,
+        "https://mason.gmu.edu/~u1/": b'<html><body><a href="s1.pdf">S1</a></body></html>',
+        "https://mason.gmu.edu/~u2/": b'<html><body><a href="s2.pdf">S2</a></body></html>',
+        "https://mason.gmu.edu/~u3/": b'<html><body><a href="s3.pdf">S3</a></body></html>',
+    }
+    cache = FakeCache()
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    f1 = FakeFetcher(pages)
+    u1 = discover.faculty_candidates(f1, cache=cache, people_pages=[people_url], pages_per_run=2, now=t0)
+    assert len(u1) == 2
+    assert "faculty:page:https://mason.gmu.edu/~u1/" in cache.faculty
+    assert "faculty:page:https://mason.gmu.edu/~u2/" in cache.faculty
+    assert "faculty:page:https://mason.gmu.edu/~u3/" not in cache.faculty
+
+    # Run 2 picks up u3 (unchecked) and u1 (oldest checked).
+    t1 = t0 + timedelta(days=1)
+    f2 = FakeFetcher(pages)
+    u2 = discover.faculty_candidates(f2, cache=cache, people_pages=[people_url], pages_per_run=2, now=t1)
+    assert len(u2) == 3
+    assert "https://mason.gmu.edu/~u3/" in f2.calls
+    assert "https://mason.gmu.edu/~u1/" in f2.calls
+    assert "https://mason.gmu.edu/~u2/" not in f2.calls
+
+    # Expired deadline makes zero requests.
+    f3 = FakeFetcher(pages)
+    assert discover.faculty_candidates(f3, cache=cache, people_pages=[people_url],
+                                       deadline=_time.monotonic() - 1, now=t1) == []
+    assert f3.calls == []
+
+
+def test_store_instructor_names_caches_in_faculty_pages_and_feeds_netid_guesses():
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+    from syllabus_scraper.store import Store
+
+    store = Store.__new__(Store)
+    faculty_docs = {}
+
+    class Col:
+        def find_one(self, q):
+            return faculty_docs.get(q["_id"])
+
+        def replace_one(self, q, doc, upsert=False):
+            faculty_docs[q["_id"]] = doc
+
+    store.db = {"faculty_pages": Col()}
+    store.table = MagicMock()
+    store.table.scan.return_value = {
+        "Items": [
+            {"instructors": ["Andrea, Kevin", "Staff"]},
+            {"instructors": ["Andrea, Kevin", "Roberts, Gerald"]},
+        ]
+    }
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    names = store.instructor_names(now=t0)
+    assert names == ["Andrea, Kevin", "Roberts, Gerald"]
+    assert store.table.scan.call_count == 1
+    assert faculty_docs["discover:instructors"]["names"] == names
+
+    # Cached within 30 days: no second DynamoDB scan.
+    assert store.instructor_names(now=t0 + timedelta(days=10)) == names
+    assert store.table.scan.call_count == 1
+
+    # Refreshes after 30 days.
+    store.instructor_names(now=t0 + timedelta(days=31))
+    assert store.table.scan.call_count == 2
+
+    # NetID guess from instructor_names() is fetched as mason.gmu.edu/~kandrea/.
+    cache = FakeCache(instructors=["Andrea, Kevin"])
+    fetcher = FakeFetcher({"https://mason.gmu.edu/~kandrea/": b'<html><a href="cs367.pdf">Syl</a></html>'})
+    urls = discover.faculty_candidates(fetcher, cache=cache, people_pages=[], pages_per_run=5, now=t0)
+    assert urls == ["https://mason.gmu.edu/~kandrea/cs367.pdf"]
+
+
+def test_biology_in_hosts_and_chhs_paths_walked_2008_to_2015():
+    assert "biology.gmu.edu" in discover.HOSTS
+    pages = {
+        "showNumPages": b"1",
+        "url=chhs.gmu.edu%2Fnursing%2F": cdx(("20120101000000", "http://chhs.gmu.edu/nursing/nurs310.pdf")),
+        "/cdx/search/cdx": cdx(),
+    }
+    fetcher = FakeFetcher(pages)
+    found = discover.candidates(fetcher, cache=FakeCache(), hosts=[], faculty_hosts=[],
+                                chhs_paths=["chhs.gmu.edu/nursing/"], sleep=lambda _: None)
+    assert found == {"https://chhs.gmu.edu/nursing/nurs310.pdf": "20120101000000"}
+    assert any("from=2008" in c and "to=2015" in c for c in fetcher.calls)

@@ -9,7 +9,7 @@ import logging
 import os
 import re
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import boto3
@@ -276,6 +276,40 @@ class Store:
 
     def save_listing_page(self, url, doc):
         self.db["listing_pages"].replace_one({"_id": url}, {"_id": url, **doc}, upsert=True)
+
+    def faculty_page(self, key):
+        """Cached state for a GMU faculty directory or personal page (syllabus_scraper/discover.py)."""
+        return self.db["faculty_pages"].find_one({"_id": key})
+
+    def save_faculty_page(self, key, doc):
+        self.db["faculty_pages"].replace_one({"_id": key}, {"_id": key, **doc}, upsert=True)
+
+    def instructor_names(self, now=None, refresh_days=30):
+        """Unique instructor names from DynamoDB offerings, cached in MongoDB 'faculty_pages'."""
+        now = now or datetime.now(timezone.utc)
+        cached = self.faculty_page("discover:instructors")
+        if cached:
+            when = cached.get("fetchedAt")
+            if when is not None:
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=timezone.utc)
+                if now - when < timedelta(days=refresh_days):
+                    return list(cached.get("names") or [])
+        names = set()
+        kwargs = {"FilterExpression": Attr("SK").begins_with("TERM#"), "ProjectionExpression": "instructors"}
+        while True:
+            page = self.table.scan(**kwargs)
+            for item in page.get("Items", []):
+                for name in item.get("instructors") or []:
+                    cleaned = (name or "").strip()
+                    if cleaned and cleaned.lower() != "staff":
+                        names.add(cleaned)
+            if "LastEvaluatedKey" not in page:
+                break
+            kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+        result = sorted(names)
+        self.save_faculty_page("discover:instructors", {"names": result, "fetchedAt": now})
+        return result
 
     def course_title(self, code):
         item = self.table.get_item(Key={"PK": f"COURSE#{code}", "SK": "META"}).get("Item")
