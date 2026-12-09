@@ -5,10 +5,10 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page);
 });
 
-test('home no longer links to /search, while the /search route still works directly', async ({ page }) => {
+test('home and header link to /search, and the search page finds syllabus text', async ({ page }) => {
   await page.goto('/?school=gmu');
-  await expect(page.getByRole('link', { name: 'Search inside syllabi' })).toHaveCount(0);
-  await expect(page.getByRole('banner').getByRole('link', { name: 'Search' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Search inside syllabi' })).toHaveAttribute('href', /\/search/);
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Search syllabi' })).toHaveAttribute('href', /\/search/);
 
   await page.goto('/search?school=gmu');
   await page.getByLabel('Search syllabus text').fill('python');
