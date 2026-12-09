@@ -22,8 +22,7 @@ const PREREQ_CONTEXT_RE = /\b(?:prereq(?:uisite)?s?|coreq(?:uisite)?s?|recommend
 
 function cleanInstructor(raw) {
   // A name never spans lines: keep only the first line.
-  let name = String(raw || '').split(/?
-/)[0].trim();
+  let name = String(raw || '').split(/\r?\n/)[0].trim();
   // Stop before common trailing labels/words on the same line (e.g. "Office Hours:", "Email:", "TA:")
   name = name.replace(/\s+(?:(?:Office|Hours|Email|E-mail|Phone|Room)\b|(?:TA|Location)\s*:).*$/i, '').trim();
   // Strip honorifics like "Dr.", "Prof.", "Professor"
