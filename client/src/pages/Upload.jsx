@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { Alert, Box, Button, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { api } from '../api';
 import { recentTerms } from '../lib/terms';
@@ -9,7 +9,7 @@ import { DEFAULT_SCHOOL } from '../lib/courses';
 import { usePageMeta } from '../lib/seo';
 import { CourseField, ProfessorField } from '../components/CourseFields';
 import { SchoolPicker, useSchool } from '../components/School';
-import { eyebrowAccentSx, eyebrowSx } from '../theme';
+import { RADIUS, eyebrowAccentSx, eyebrowSx } from '../theme';
 
 const MAX_BYTES = 4 * 1024 * 1024;
 // Some professors post the syllabus as a web page; the site makes a PDF copy of those.
@@ -34,24 +34,86 @@ export default function Upload() {
           canonical: '/upload',
         }
   );
+  const initialCourse = params.get('course') || '';
   const [form, setForm] = useState({
-    course: params.get('course') || '',
+    course: initialCourse,
     term: TERMS[0].label,
     section: '',
     instructor: '',
   });
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState('');
-  const upload = useMutation({ mutationFn: api.upload });
+  const [dragging, setDragging] = useState(false);
+  const [detectNotice, setDetectNotice] = useState(null); // 'prefilled' | 'fallback' | 'rate-limited' | null
+  const inputRef = useRef(null);
+  const latestPickRef = useRef(0);
+  const touchedRef = useRef({ course: false, term: false, section: false, instructor: false });
 
-  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  const upload = useMutation({ mutationFn: api.upload });
+  const detect = useMutation({
+    mutationFn: api.detectUpload,
+  });
+
+  function updateField(key, value) {
+    setForm((prev) => {
+      if (prev[key] === value) return prev;
+      touchedRef.current[key] = true;
+      return { ...prev, [key]: value };
+    });
+  }
+  const set = (key) => (e) => updateField(key, e.target.value);
+
+  async function handleFile(picked) {
+    const pickId = ++latestPickRef.current;
+    setFileError('');
+    setDetectNotice(null);
+    if (!picked) {
+      setFile(null);
+      return;
+    }
+    if (!isPdf(picked) && !isHtml(picked)) return setFileError('Choose a PDF or HTML file.');
+    if (picked.size > MAX_BYTES) return setFileError('File must be under 4 MB.');
+    setFile(picked);
+
+    try {
+      const detected = await detect.mutateAsync({
+        file: picked,
+        school: ready ? school.key : DEFAULT_SCHOOL,
+        course: initialCourse || form.course,
+      });
+      if (pickId !== latestPickRef.current) return;
+
+      const termMatch = detected?.term && TERMS.find((t) => t.label === detected.term);
+      const canFill = (key, prevVal) => !touchedRef.current[key] || !String(prevVal || '').trim();
+      const hasAny = Boolean(detected?.course || termMatch || detected?.section || detected?.instructor);
+      setForm((prev) => ({
+        course: detected?.course && canFill('course', prev.course) ? detected.course : prev.course,
+        term: termMatch && canFill('term', prev.term) ? termMatch.label : prev.term,
+        section: detected?.section && canFill('section', prev.section) ? detected.section : prev.section,
+        instructor: detected?.instructor && canFill('instructor', prev.instructor) ? detected.instructor : prev.instructor,
+      }));
+      setDetectNotice(hasAny ? 'prefilled' : 'fallback');
+    } catch (err) {
+      if (pickId !== latestPickRef.current) return;
+      if (err?.status === 413 || err?.status === 415 || err?.status === 422) {
+        setFile(null);
+        setFileError(err.message);
+        return;
+      }
+      setDetectNotice(err?.status === 429 ? 'rate-limited' : 'fallback');
+    }
+  }
 
   function pickFile(e) {
     const picked = e.target.files?.[0] || null;
-    setFileError('');
-    if (picked && !isPdf(picked) && !isHtml(picked)) return setFileError('Choose a PDF or HTML file.');
-    if (picked && picked.size > MAX_BYTES) return setFileError('File must be under 4 MB.');
-    setFile(picked);
+    e.target.value = '';
+    handleFile(picked);
+  }
+
+  function onDrop(e) {
+    e.preventDefault();
+    setDragging(false);
+    handleFile(e.dataTransfer?.files?.[0] || null);
   }
 
   function submit(e) {
@@ -82,7 +144,7 @@ export default function Upload() {
           Upload a syllabus
         </Typography>
         <Typography color="text.secondary">
-          No account needed. Uploads are checked before they appear on the site.
+          Drop your file first and we&apos;ll fill in the details for you to check. No account needed.
           {ready && schools.length > 1 && ` This one is for ${school.name}; pick another school at the top.`}
         </Typography>
       </Box>
@@ -106,10 +168,85 @@ export default function Upload() {
               }}
             />
           )}
+
+          <Box
+            role="button"
+            tabIndex={0}
+            aria-label={file ? `Selected file ${file.name}. Choose a different PDF or HTML file` : 'Drop a PDF or HTML syllabus here, or press Enter to choose a file'}
+            onClick={() => inputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                inputRef.current?.click();
+              }
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={onDrop}
+            sx={{
+              border: '2px dashed',
+              borderColor: dragging || file ? 'primary.main' : 'surface.lineStrong',
+              bgcolor: dragging ? 'surface.soft' : 'surface.subtle',
+              borderRadius: `${RADIUS.md}px`,
+              p: { xs: 2.5, sm: 3.5 },
+              textAlign: 'center',
+              cursor: 'pointer',
+              transition: 'border-color 150ms, background-color 150ms',
+              '&:hover': { borderColor: 'primary.main', bgcolor: 'surface.soft' },
+              '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+            }}
+          >
+            <input
+              ref={inputRef}
+              type="file"
+              accept="application/pdf,.pdf,text/html,.html,.htm"
+              hidden
+              onChange={pickFile}
+              data-testid="syllabus-file-input"
+            />
+            <Stack spacing={1} sx={{ alignItems: 'center' }}>
+              <UploadFileIcon color="primary" fontSize="large" />
+              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                {file ? file.name : 'Drop your syllabus here, or choose a file'}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                PDF or HTML, max 4 MB
+              </Typography>
+              {detect.isPending && (
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', pt: 0.5 }}>
+                  <CircularProgress size={16} />
+                  <Typography variant="body2" color="text.secondary">
+                    Reading your syllabus…
+                  </Typography>
+                </Stack>
+              )}
+            </Stack>
+          </Box>
+
+          {fileError && <Alert severity="warning">{fileError}</Alert>}
+          {detectNotice === 'prefilled' && (
+            <Alert severity="success" variant="outlined">
+              We filled these in from your file — check them
+            </Alert>
+          )}
+          {detectNotice === 'fallback' && (
+            <Alert severity="info" variant="outlined">
+              We couldn&apos;t read the details automatically — please fill them in below.
+            </Alert>
+          )}
+          {detectNotice === 'rate-limited' && (
+            <Alert severity="info" variant="outlined">
+              Too many files checked — fill in the details yourself
+            </Alert>
+          )}
+
           <CourseField
             school={ready ? school.key : null}
             value={form.course}
-            onChange={(course) => setForm((f) => ({ ...f, course }))}
+            onChange={(course) => updateField('course', course)}
             required
           />
           <TextField select label="Term" value={form.term} onChange={set('term')} required>
@@ -130,20 +267,10 @@ export default function Upload() {
             school={ready ? school.key : null}
             course={form.course}
             value={form.instructor}
-            onChange={(instructor) => setForm((f) => ({ ...f, instructor }))}
+            onChange={(instructor) => updateField('instructor', instructor)}
             label="Professor (optional)"
             helperText="Last name, first name. Leave blank if you don't know it"
           />
-          <Button
-            component="label"
-            variant="outlined"
-            startIcon={<UploadFileIcon />}
-            sx={{ justifyContent: 'flex-start', borderStyle: 'dashed', py: 1.5 }}
-          >
-            {file ? file.name : 'Choose PDF or HTML file (max 4 MB)'}
-            <input type="file" accept="application/pdf,.pdf,text/html,.html,.htm" hidden onChange={pickFile} />
-          </Button>
-          {fileError && <Alert severity="warning">{fileError}</Alert>}
           {upload.isError && <Alert severity="error">{upload.error.message}</Alert>}
           <Button type="submit" variant="contained" size="large" loading={upload.isPending}>
             Submit for review

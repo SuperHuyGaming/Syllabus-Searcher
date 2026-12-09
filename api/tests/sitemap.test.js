@@ -1,6 +1,7 @@
 const { createApp } = require('../src/app');
 const {
   DEFAULT_SITE_URL,
+  MAX_URLS,
   buildSitemap,
   escapeXml,
   formatLastmod,
@@ -42,7 +43,7 @@ describe('sitemap helpers', () => {
 });
 
 describe('buildSitemap', () => {
-  test('generates valid XML with static, school, course, and professor URLs and lastmod', () => {
+  test('generates valid XML with static, school, course (with offerings only), and professor URLs and real lastmod', () => {
     const xml = buildSitemap({
       baseUrl: 'https://findmysyllabus.bentruong.dev/',
       schools: [
@@ -78,7 +79,7 @@ describe('buildSitemap', () => {
     });
 
     expect(xml).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
-    expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/</loc>');
+    expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/</loc>\n    <lastmod>2026-11-02</lastmod>');
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/professors</loc>');
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/search</loc>');
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/upload</loc>');
@@ -86,14 +87,40 @@ describe('buildSitemap', () => {
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/?school=unc</loc>');
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/professors?school=unc</loc>');
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/courses/CS310</loc>\n    <lastmod>2026-10-15</lastmod>');
-    expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/courses/unc:COMP110</loc>\n    <lastmod>2026-11-02</lastmod>');
+    // Course and professor entries without offering dates omit <lastmod> instead of falling back to siteLastmod
+    expect(xml).toContain('  <url>\n    <loc>https://findmysyllabus.bentruong.dev/courses/unc:COMP110</loc>\n  </url>');
     // "Zhu, Z" merges into "Zhu, Ziwei" via groupByProfessor
     expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/professors/zhu-ziwei</loc>\n    <lastmod>2026-10-15</lastmod>');
     expect(xml).not.toContain('professors/zhu-z<');
-    expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/professors/jordan-kris?school=unc</loc>');
+    expect(xml).toContain('  <url>\n    <loc>https://findmysyllabus.bentruong.dev/professors/jordan-kris?school=unc</loc>\n  </url>');
     // No duplicate CS310 entry
     expect(xml.match(/\/courses\/CS310</g)).toHaveLength(1);
     expect(xml.trimEnd().endsWith('</urlset>')).toBe(true);
+  });
+
+  test('caps output at MAX_URLS (45,000), dropping professors before courses, schools, and static pages', () => {
+    const offerings = [];
+    for (let i = 0; i < MAX_URLS; i += 1) {
+      offerings.push({
+        code: `CS${10000 + i}`,
+        termKey: '2026-3',
+        section: '001',
+        instructors: [`Prof, Person${i}`],
+        fileId: 'a'.repeat(24),
+      });
+    }
+    const xml = buildSitemap({
+      baseUrl: 'https://findmysyllabus.bentruong.dev',
+      schools: [{ key: 'gmu' }, { key: 'unc' }],
+      offerings,
+    });
+    const urls = xml.match(/<url>/g) || [];
+    expect(urls).toHaveLength(MAX_URLS);
+    // Static (5) + school (2) + courses (44,993) = 45,000; all professor entries are dropped.
+    expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/</loc>');
+    expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/?school=unc</loc>');
+    expect(xml).toContain('<loc>https://findmysyllabus.bentruong.dev/courses/CS10000</loc>');
+    expect(xml).not.toContain('/professors/');
   });
 
   test('escapes XML characters in baseUrl and query strings', () => {
@@ -123,6 +150,7 @@ describe('GET /api/sitemap.xml route', () => {
       },
       departments: {
         schools: jest.fn().mockResolvedValue([{ key: 'gmu', name: 'George Mason University' }]),
+        codesWithSyllabi: jest.fn().mockResolvedValue(['CS310', 'ECON103']),
       },
       files: {},
       uploads: {},
@@ -140,8 +168,9 @@ describe('GET /api/sitemap.xml route', () => {
     expect(res.headers['Content-Type']).toBe('application/xml; charset=utf-8');
     expect(res.headers['Cache-Control']).toContain('s-maxage=3600');
     expect(res.body).toContain('<loc>https://findmysyllabus.bentruong.dev/courses/CS310</loc>');
+    expect(res.body).not.toContain('/courses/ECON103');
     expect(res.body).toContain('<loc>https://findmysyllabus.bentruong.dev/professors/ada-lovelace</loc>');
-    expect(res.body).toContain('<lastmod>2026-11-02</lastmod>');
+    expect(res.body).toContain('<loc>https://findmysyllabus.bentruong.dev/</loc>\n    <lastmod>2026-11-02</lastmod>');
   });
 
   test('when the full syllabus list is slow, lists courses with syllabi from the catalog instead', async () => {

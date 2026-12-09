@@ -8,6 +8,8 @@ const { checkUpload: aiCheck } = require('../lib/ai');
 const { fileText } = require('../lib/text');
 const { aiReview } = require('../lib/review');
 const { scanUpload } = require('../lib/virusscan');
+const { detectSyllabusFields } = require('../lib/detect');
+const { DEFAULT_SCHOOL } = require('../lib/terms');
 
 // What kind of file the body is, by its first bytes: a PDF, or an HTML page
 // (some professors post their syllabus as a web page). Anything else is refused.
@@ -18,7 +20,73 @@ function fileKind(buffer) {
   return html ? { type: 'text/html; charset=utf-8', ext: 'html' } : null;
 }
 
+async function prepareUploadFile({ event, catalog, virusScan, ratePrefix = '', rateLimit = config.uploadsPerHour }) {
+  const file = bodyBuffer(event);
+  if (file.length === 0) throw new HttpError(400, 'Attach a PDF or HTML file');
+  if (file.length > config.maxFileBytes) throw new HttpError(413, 'File must be under 4 MB');
+  const kind = fileKind(file);
+  if (!kind) throw new HttpError(415, 'Only PDF or HTML files are accepted');
+
+  const ipHash = crypto.createHash('sha256').update(config.ipHashSalt + clientIp(event, config.proxySecret)).digest('hex');
+  if (!(await catalog.hitRateLimit(`${ratePrefix}${ipHash}`, rateLimit))) {
+    throw new HttpError(429, ratePrefix ? 'Too many files checked. Try again in an hour.' : 'Too many uploads. Try again in an hour.');
+  }
+
+  // The student's original bytes are scanned, before anything is rebuilt or stored.
+  const scan = await virusScan(file);
+  if (scan.status === 'infected') {
+    console.error('Upload refused by the virus scan', scan.signature);
+    throw new HttpError(422, 'The virus scanner flagged this file, so it was not uploaded.');
+  }
+
+  // A PDF is rebuilt from its pages with scripts and attachments removed.
+  let stored = file;
+  let fileCheck = { status: 'html' };
+  if (kind.ext === 'pdf') {
+    try {
+      ({ buffer: stored, check: fileCheck } = await sanitizePdf(file));
+    } catch (err) {
+      if (err instanceof PdfRejected) throw new HttpError(422, err.message);
+      throw err;
+    }
+  }
+
+  return { kind, ipHash, scan, stored, fileCheck };
+}
+
 module.exports = ({ catalog, departments, files, uploads, analyze = analyzeSyllabus, checkUpload = aiCheck, readText = fileText, virusScan = scanUpload }) => [
+  {
+    // Reads a dropped/picked syllabus without storing it and suggests course, term,
+    // section and instructor for the upload form.
+    method: 'POST',
+    path: /^\/api\/uploads\/detect$/,
+    async handler({ event, query }) {
+      const { kind, stored } = await prepareUploadFile({
+        event,
+        catalog,
+        virusScan,
+        ratePrefix: 'detect:',
+        rateLimit: config.detectsPerHour,
+      });
+      let text = '';
+      try {
+        text = await readText(stored, kind.type);
+      } catch (err) {
+        console.error('Detect text extraction failed', err);
+      }
+
+      const school = String(query.school || DEFAULT_SCHOOL).toLowerCase();
+      const detected = await detectSyllabusFields({
+        text,
+        filename: String(query.filename || ''),
+        school,
+        preferredCourse: String(query.course || ''),
+        departments,
+        catalog,
+      });
+      return json(200, detected);
+    },
+  },
   {
     // The PDF is the raw request body; course details ride in the query string.
     method: 'POST',
@@ -27,35 +95,7 @@ module.exports = ({ catalog, departments, files, uploads, analyze = analyzeSylla
       const details = parseUploadDetails(query);
       await requireDepartment(departments, details.code);
 
-      const file = bodyBuffer(event);
-      if (file.length === 0) throw new HttpError(400, 'Attach a PDF or HTML file');
-      if (file.length > config.maxFileBytes) throw new HttpError(413, 'File must be under 4 MB');
-      const kind = fileKind(file);
-      if (!kind) throw new HttpError(415, 'Only PDF or HTML files are accepted');
-
-      const ipHash = crypto.createHash('sha256').update(config.ipHashSalt + clientIp(event, config.proxySecret)).digest('hex');
-      if (!(await catalog.hitRateLimit(ipHash, config.uploadsPerHour))) {
-        throw new HttpError(429, 'Too many uploads. Try again in an hour.');
-      }
-
-      // The student's original bytes are scanned, before anything is rebuilt or stored.
-      const scan = await virusScan(file);
-      if (scan.status === 'infected') {
-        console.error('Upload refused by the virus scan', scan.signature);
-        throw new HttpError(422, 'The virus scanner flagged this file, so it was not uploaded.');
-      }
-
-      // A PDF is stored as a rebuilt copy with scripts and attachments removed.
-      let stored = file;
-      let fileCheck = { status: 'html' };
-      if (kind.ext === 'pdf') {
-        try {
-          ({ buffer: stored, check: fileCheck } = await sanitizePdf(file));
-        } catch (err) {
-          if (err instanceof PdfRejected) throw new HttpError(422, err.message);
-          throw err;
-        }
-      }
+      const { kind, ipHash, scan, stored, fileCheck } = await prepareUploadFile({ event, catalog, virusScan });
 
       const fileId = await files.save('pending', stored, {
         filename: `${details.code}_${details.term.key}_${details.section}.${kind.ext}`,

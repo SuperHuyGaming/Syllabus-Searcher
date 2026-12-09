@@ -21,7 +21,7 @@ import { api } from '../api';
 import { matchProfessors, professorPath } from '../lib/professors';
 import { DEFAULT_SCHOOL, displayCourse as display } from '../lib/courses';
 import { countLabel } from '../lib/plural';
-import { usePageMeta } from '../lib/seo';
+import { SITE_NAME, usePageMeta } from '../lib/seo';
 import { useSchool } from '../components/School';
 import { MONO, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
@@ -31,7 +31,7 @@ export default function Professors() {
   usePageMeta(
     ready
       ? {
-          title: `Professors · ${school.name}`,
+          title: `Professors – ${school.name} | ${SITE_NAME}`,
           description: `Browse every ${school.short} professor with a syllabus on file and the courses they have taught.`,
           canonical: school.key === DEFAULT_SCHOOL ? '/professors' : `/professors?school=${school.key}`,
         }

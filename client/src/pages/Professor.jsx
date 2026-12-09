@@ -8,7 +8,7 @@ import SyllabusButtons from '../components/SyllabusButtons';
 import { groupByTerm } from '../lib/terms';
 import { rateMyProfessorsUrl } from '../lib/links';
 import { countLabel } from '../lib/plural';
-import { professorMeta, usePageMeta } from '../lib/seo';
+import { SITE_NAME, professorJsonLd, professorMeta, usePageMeta } from '../lib/seo';
 import { useSchool } from '../components/School';
 import { MONO, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
@@ -24,7 +24,11 @@ export default function Professor() {
   });
   const professor = data?.professor || null;
   usePageMeta(
-    ready ? (professor ? professorMeta(professor, school) : { title: `Professor · ${school.name}` }) : {}
+    ready
+      ? professor
+        ? { ...professorMeta(professor, school), jsonLd: professorJsonLd(professor, school) }
+        : { title: `Professor – ${school.name} | ${SITE_NAME}` }
+      : {}
   );
 
   if (!ready) return <Navigate to="/" replace />;
