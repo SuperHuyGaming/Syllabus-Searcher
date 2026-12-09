@@ -111,3 +111,29 @@ describe('topics routes', () => {
     expect(missing.statusCode).toBe(404);
   });
 });
+
+describe('topics index on a slow cold start', () => {
+  test('answers building quickly, then serves the index once the scan finishes', async () => {
+    jest.useFakeTimers();
+    try {
+      const topicRoutes = require('../src/routes/topics');
+      let finish;
+      const slow = new Promise((resolve) => { finish = resolve; });
+      const routes = topicRoutes({
+        catalog: { listOfferings: () => slow, listSummaries: async () => [] },
+        departments: { schoolExists: async () => true },
+      });
+      const list = routes.find((r) => String(r.path) === String(/^\/api\/topics$/));
+      const first = list.handler({ query: { school: 'gmu' } });
+      await jest.advanceTimersByTimeAsync(8000);
+      const res1 = await first;
+      expect(JSON.parse(res1.body)).toMatchObject({ building: true, topics: [] });
+      finish([]);
+      await jest.advanceTimersByTimeAsync(0);
+      const res2 = await list.handler({ query: { school: 'gmu' } });
+      expect(JSON.parse(res2.body).building).toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
