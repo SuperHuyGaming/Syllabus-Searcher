@@ -24,6 +24,7 @@ const SEARCH_TOPICS = [
 export default function Search() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') || '';
+  const course = params.get('course') || '';
   const [draft, setDraft] = useState(q);
   const [seenQ, setSeenQ] = useState(q);
   if (q !== seenQ) {
@@ -42,8 +43,8 @@ export default function Search() {
       : {}
   );
   const { data, isFetching, error } = useQuery({
-    queryKey: ['search', school?.key, q],
-    queryFn: () => api.search(q, school.key),
+    queryKey: ['search', school?.key, q, course],
+    queryFn: () => api.search(q, school.key, course),
     enabled: ready && q.trim().length >= 2,
   });
   const terms = searchTerms(q);
@@ -53,7 +54,18 @@ export default function Search() {
   const runQuery = (value) => {
     const trimmed = value.trim();
     setDraft(value);
-    setParams({ ...(school.key !== DEFAULT_SCHOOL && { school: school.key }), ...(trimmed && { q: trimmed }) });
+    setParams({
+      ...(school.key !== DEFAULT_SCHOOL && { school: school.key }),
+      ...(course && { course }),
+      ...(trimmed && { q: trimmed }),
+    });
+  };
+
+  const clearCourse = () => {
+    setParams({
+      ...(school.key !== DEFAULT_SCHOOL && { school: school.key }),
+      ...(q.trim() && { q: q.trim() }),
+    });
   };
 
   return (
@@ -65,8 +77,21 @@ export default function Search() {
           Search inside syllabi
         </Typography>
         <Typography color="text.secondary" sx={{ maxWidth: '46rem' }}>
-          Find {school.short} syllabi that mention a language, textbook, tool or policy. Use quotes for an exact phrase.
+          {course
+            ? `Searching inside ${display(course)} syllabi at ${school.short}. Use quotes for an exact phrase.`
+            : `Find ${school.short} syllabi that mention a language, textbook, tool or policy. Use quotes for an exact phrase.`}
         </Typography>
+        {course && (
+          <Box sx={{ mt: 1.5 }}>
+            <Chip
+              label={`Course: ${display(course)}`}
+              onDelete={clearCourse}
+              color="primary"
+              variant="outlined"
+              size="small"
+            />
+          </Box>
+        )}
       </Box>
 
       <Box
