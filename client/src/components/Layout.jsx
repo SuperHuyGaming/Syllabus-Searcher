@@ -131,7 +131,8 @@ function Page() {
                 component="nav"
                 aria-label="Main"
                 sx={{
-                  display: 'flex',
+                  // Phones get "Search inside syllabi" under the search box instead of a second header row.
+                  display: { xs: 'none', md: 'flex' },
                   alignItems: 'center',
                   order: { xs: 3, md: 0 },
                   width: { xs: '100%', md: 'auto' },
