@@ -15,7 +15,7 @@ const CATALOG_CACHE = { 'Cache-Control': 'public, max-age=0, s-maxage=60' };
 const NAMES_CACHE = { 'Cache-Control': 'public, max-age=300, s-maxage=600, stale-while-revalidate=86400' };
 // Sitemap changes only on scrapes or approved uploads; CloudFront caches it for an hour.
 // Popular courses change slowly; an hour at the edge keeps the analytics and catalog reads rare.
-const POPULAR_MIN_VIEWS = 3;
+const POPULAR_MIN_VIEWS = 1;
 const POPULAR_LIMIT = 6;
 const POPULAR_CACHE = { 'Cache-Control': 'public, max-age=600, s-maxage=3600, stale-while-revalidate=86400' };
 const SITEMAP_CACHE = { 'Cache-Control': 'public, max-age=0, s-maxage=3600' };
@@ -48,19 +48,61 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
     {
       method: 'GET',
       path: /^\/api\/popular-courses$/,
-      // The school's most viewed course pages over the last 30 days that have syllabi. Only counts
-      // are read (no visitor data), and a course needs a few views to be listed at all.
+      // The school's most viewed course pages over the last 30 days that have syllabi,
+      // falling back to the courses with the most syllabi when views are too few.
       async handler({ query }) {
         const school = await schoolParam(query);
-        if (!analytics?.courseViews) return json(200, { school, courses: [] }, POPULAR_CACHE);
-        const views = (await analytics.courseViews({ days: 30 }))
-          .filter(({ key, count }) => count >= POPULAR_MIN_VIEWS && schoolOf(key) === school)
-          .slice(0, 20);
-        const titles = await catalog.titlesWithSyllabi(views.map((v) => v.key));
-        const courses = views
-          .filter((v) => titles.has(v.key))
-          .slice(0, POPULAR_LIMIT)
-          .map((v) => ({ code: v.key, display: displayCourse(v.key), title: titles.get(v.key) }));
+        const courses = [];
+        const seen = new Set();
+
+        if (analytics?.courseViews) {
+          const views = (await analytics.courseViews({ days: 30 }))
+            .filter(({ key, count }) => count >= POPULAR_MIN_VIEWS && schoolOf(key) === school)
+            .slice(0, 20);
+          const titles = await catalog.titlesWithSyllabi(views.map((v) => v.key));
+          for (const v of views) {
+            if (!titles.has(v.key) || seen.has(v.key)) continue;
+            seen.add(v.key);
+            courses.push({ code: v.key, display: displayCourse(v.key), title: titles.get(v.key) });
+            if (courses.length >= POPULAR_LIMIT) break;
+          }
+        }
+
+        if (courses.length < POPULAR_LIMIT) {
+          if (typeof catalog.listOfferings === 'function') {
+            const counts = new Map();
+            for (const o of await catalog.listOfferings()) {
+              if (schoolOf(o.code) !== school || seen.has(o.code)) continue;
+              const entry = counts.get(o.code) || { code: o.code, title: o.title || '', count: 0 };
+              entry.count += 1;
+              if (!entry.title && o.title) entry.title = o.title;
+              counts.set(o.code, entry);
+            }
+            const topBySyllabi = [...counts.values()]
+              .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code))
+              .slice(0, POPULAR_LIMIT - courses.length);
+            for (const c of topBySyllabi) {
+              seen.add(c.code);
+              courses.push({ code: c.code, display: displayCourse(c.code), title: c.title });
+            }
+          } else if (typeof departments.list === 'function' && typeof catalog.listCourses === 'function') {
+            const topDepts = (await departments.list(school))
+              .filter((d) => (d.withSyllabi ?? 0) > 0)
+              .sort((a, b) => (b.withSyllabi ?? 0) - (a.withSyllabi ?? 0))
+              .slice(0, 3);
+            for (const d of topDepts) {
+              if (courses.length >= POPULAR_LIMIT) break;
+              const deptCourses = await catalog.listCourses(d.code);
+              for (const c of deptCourses) {
+                if (!c.hasSyllabi || seen.has(c.code)) continue;
+                seen.add(c.code);
+                courses.push({ code: c.code, display: c.display || displayCourse(c.code), title: c.title || '' });
+                if (courses.length >= POPULAR_LIMIT) break;
+              }
+            }
+          }
+        }
+
         return json(200, { school, courses }, POPULAR_CACHE);
       },
     },
@@ -72,7 +114,21 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
         if (q.length < 2) throw new HttpError(400, 'Type at least 2 characters');
         if (q.length > 100) throw new HttpError(400, 'Search is limited to 100 characters');
         const school = await schoolParam(query);
-        return json(200, { query: q, school, results: await search.search(q, school) }, CATALOG_CACHE);
+        let course;
+        if (query.course) {
+          course = normalizeCourse(String(query.course), school);
+          if (!course) throw new HttpError(400, 'Course code should look like "CS 310"');
+        }
+        return json(
+          200,
+          {
+            query: q,
+            school,
+            ...(course && { course }),
+            results: await (course ? search.search(q, school, { course }) : search.search(q, school)),
+          },
+          CATALOG_CACHE
+        );
       },
     },
     {

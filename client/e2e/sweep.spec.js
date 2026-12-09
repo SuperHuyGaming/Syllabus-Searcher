@@ -84,7 +84,7 @@ test('unknown routes show Page not found with a working link home', async ({ pag
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await expect(page.getByText('The page you requested could not be found.')).toBeVisible();
 
-  await page.getByRole('link', { name: 'Search syllabi' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Search syllabi' }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeVisible();
 

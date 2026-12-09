@@ -16,6 +16,7 @@ vi.mock('../api', () => ({
     departments: vi.fn(),
     courses: vi.fn(),
     course: vi.fn(),
+    requestedCourses: vi.fn(),
     detectUpload: vi.fn(),
     upload: vi.fn(),
   },
@@ -50,6 +51,10 @@ beforeEach(() => {
     courses: [{ code: 'CS310', display: 'CS 310', title: 'Data Structures' }],
   });
   api.course.mockResolvedValue({ code: 'CS310', offerings: [] });
+  api.requestedCourses.mockResolvedValue({
+    school: 'gmu',
+    requests: [{ code: 'CS483', display: 'CS 483', title: 'Analysis of Algorithms', count: 5 }],
+  });
 });
 
 afterEach(() => {
@@ -76,6 +81,15 @@ describe('Upload page drop-first detection', () => {
     expect(screen.getByLabelText(/Course code/i)).toHaveValue('CS 310');
     expect(screen.getByLabelText(/Section/i)).toHaveValue('DL1');
     expect(screen.getByLabelText(/Professor/i)).toHaveValue('Ada Lovelace');
+  });
+
+  test('shows Most requested syllabi linking to /upload?course=', async () => {
+    renderUpload();
+    expect(await screen.findByRole('heading', { name: 'Most requested syllabi' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /CS 483.*Analysis of Algorithms.*5 requests/ })).toHaveAttribute(
+      'href',
+      '/upload?course=CS+483'
+    );
   });
 
   test('keeps manual path working when detection fails', async () => {
