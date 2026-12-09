@@ -52,6 +52,7 @@ module.exports = {
   proxySecret: process.env.PROXY_SECRET || '',
   ipHashSalt: process.env.IP_HASH_SALT || '',
   uploadsPerHour: Number(process.env.UPLOADS_PER_HOUR || 5),
+  detectsPerHour: Number(process.env.DETECTS_PER_HOUR || 20),
 
   // Departments always covered, even before the scraper loads GMU's catalog of every
   // department into MongoDB (repos/departments.js).
