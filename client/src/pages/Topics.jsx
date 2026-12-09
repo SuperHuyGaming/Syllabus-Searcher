@@ -26,6 +26,8 @@ export default function Topics() {
   const { data, isPending, error } = useQuery({
     queryKey: ['topics', schoolKey],
     queryFn: () => api.topics(schoolKey),
+    // The server answers "building" on a cold start; ask again shortly.
+    refetchInterval: (query) => (query.state.data?.building ? 5000 : false),
   });
   const [filter, setFilter] = useState('');
 
@@ -56,7 +58,9 @@ export default function Topics() {
       )}
       {error && <Alert severity="error">{error.message}</Alert>}
 
-      {!isPending && !error && topics.length === 0 && (
+      {data?.building && <Alert severity="info">Gathering topics from every syllabus. This takes a few seconds.</Alert>}
+
+      {!isPending && !error && !data?.building && topics.length === 0 && (
         <Alert severity="info">No shared topics or tools are indexed yet for this school.</Alert>
       )}
 

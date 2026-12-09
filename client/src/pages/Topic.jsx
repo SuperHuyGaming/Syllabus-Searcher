@@ -20,6 +20,7 @@ export default function Topic() {
   const { data, isPending, error } = useQuery({
     queryKey: ['topic', schoolKey, rawTag],
     queryFn: () => api.topic(rawTag, schoolKey),
+    refetchInterval: (query) => (query.state.data?.building ? 5000 : false),
     enabled: Boolean(rawTag),
   });
 
@@ -67,6 +68,8 @@ export default function Topic() {
           {error.status === 404 ? `No courses with at least 3 matches were found for “${rawTag}”.` : error.message}
         </Alert>
       )}
+
+      {data?.building && <Alert severity="info">Gathering topics from every syllabus. This takes a few seconds.</Alert>}
 
       {data?.courses?.length > 0 && (
         <Stack spacing={1.25}>
