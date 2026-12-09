@@ -38,6 +38,13 @@ export const api = {
   status: () => json('/status'),
   search: (q, school) => json(`/search?${withSchool({ q }, school)}`),
 
+  detectUpload: ({ file, school, course }) => {
+    const params = { ...(file?.name ? { filename: file.name } : {}), ...(course ? { course } : {}) };
+    const query = withSchool(params, school);
+    const type = /\.html?$/i.test(file.name) ? 'text/html' : 'application/pdf';
+    return json(`/uploads/detect?${query}`, { method: 'POST', headers: { 'Content-Type': type }, body: file });
+  },
+
   upload: ({ course, term, section, instructor, file, school }) => {
     const query = withSchool({ course, term, section, instructor }, school);
     const type = /\.html?$/i.test(file.name) ? 'text/html' : 'application/pdf';

@@ -102,7 +102,9 @@ describe('Course page special-topics and online hints', () => {
 
     renderCourse('MATH113');
     expect(await screen.findByText('A syllabus for this course was spotted online. Took it? Upload it.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Upload a syllabus' })).toBeInTheDocument();
+    const uploadLink = screen.getByRole('link', { name: 'Upload a syllabus' });
+    expect(uploadLink).toBeInTheDocument();
+    expect(uploadLink).toHaveAttribute('href', '/upload?course=MATH+113');
     const links = screen.getAllByRole('link');
     for (const link of links) {
       expect(link.getAttribute('href') || '').not.toMatch(/studocu|coursehero/i);
