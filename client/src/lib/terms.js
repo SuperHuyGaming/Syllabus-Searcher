@@ -43,3 +43,15 @@ export function groupByTerm(offerings) {
 export function instructorsOf(offerings) {
   return [...new Set(offerings.flatMap((o) => o.instructors))].sort();
 }
+
+// True when a term key ("2022-3") is strictly older than `years` years from `now`.
+export function isTermOlderThanYears(termKey, years = 3, now = new Date()) {
+  const match = String(termKey || '').match(/^(\d{4})-([123])$/);
+  if (!match) return false;
+  const termYear = Number(match[1]);
+  const termN = Number(match[2]);
+  const month = now.getMonth();
+  const currentYear = now.getFullYear();
+  const currentN = month < 5 ? 1 : month < 8 ? 2 : 3;
+  return (currentYear - termYear) * 3 + (currentN - termN) > years * 3;
+}

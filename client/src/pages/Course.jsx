@@ -25,14 +25,17 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SummarizeIcon from '@mui/icons-material/Summarize';
 import { api } from '../api';
 import OfferingRow from '../components/OfferingRow';
+import PdfPreviewDialog from '../components/PdfPreviewDialog';
+import PrereqText from '../components/PrereqText';
 import RequestSyllabus from '../components/RequestSyllabus';
+import ShareButton from '../components/ShareButton';
 import { StartList } from '../components/PopularSubjects';
 import GradingMix from '../components/GradingMix';
 import SyllabusSummary from '../components/SyllabusSummary';
 import ShortText from '../components/ShortText';
 import { campusOf } from '../lib/campus';
 import { hasRollup } from '../lib/summary';
-import { groupByTerm, instructorsOf } from '../lib/terms';
+import { groupByTerm, instructorsOf, isTermOlderThanYears } from '../lib/terms';
 import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, schoolOf, withoutSchool } from '../lib/courses';
 import { useSchool } from '../components/School';
 import { catalogCourseUrl } from '../lib/links';
@@ -59,6 +62,7 @@ export default function Course() {
   const { data: course, isPending, error } = useQuery({ queryKey: ['course', code], queryFn: () => api.course(code) });
   const [term, setTerm] = useState(ALL);
   const [instructor, setInstructor] = useState(ALL);
+  const [preview, setPreview] = useState(null);
 
   const offerings = useMemo(() => course?.offerings || [], [course]);
   const terms = useMemo(() => groupByTerm(offerings), [offerings]);
@@ -92,6 +96,9 @@ export default function Course() {
   // With our own summary of the syllabi, it leads the page and the catalog's description is
   // left to the official catalog link; the catalog's prerequisites follow the summary.
   const summarized = offerings.length > 0 && hasRollup(course.rollup?.rollup);
+  const latestTerm = terms[0] || null;
+  const stale = latestTerm ? isTermOlderThanYears(latestTerm.termKey, 3) : false;
+  const schoolName = school?.name || 'George Mason';
 
   return (
     <>
@@ -113,9 +120,32 @@ export default function Course() {
           {schoolOf(course.code) !== DEFAULT_SCHOOL && `${school?.short || schoolOf(course.code).toUpperCase()} `}
           {course.display}
         </Typography>
-        <Typography variant="h4" component="p" color="text.secondary" sx={{ mb: { xs: 1.25, sm: 2 } }}>
+        <Typography variant="h4" component="p" color="text.secondary" sx={{ mb: { xs: 1.25, sm: 1.5 } }}>
           {course.title}
         </Typography>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center', mb: { xs: 1.25, sm: 1.5 } }}>
+          {course.credits && (
+            <Chip
+              size="small"
+              sx={{ bgcolor: 'surface.soft', color: 'primary.main', borderColor: 'transparent' }}
+              label={countLabel(course.credits, 'credit')}
+            />
+          )}
+          {latestTerm && <Chip size="small" variant="outlined" label={`Latest: ${latestTerm.label}`} />}
+          <ShareButton
+            title={`${course.display} – ${schoolName}`}
+            text={`${course.display} syllabi at ${schoolName} – findmysyllabus`}
+          />
+        </Stack>
+        {stale && (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: { xs: 1.25, sm: 1.5 } }}>
+            The newest syllabus on file is from {latestTerm.label}. Took it more recently?{' '}
+            <Link component={RouterLink} to={uploadPath(course.code)} sx={{ fontWeight: 500 }}>
+              Upload a newer one
+            </Link>
+            .
+          </Typography>
+        )}
         <CourseDetails course={course} school={school} summarized={summarized} />
       </Box>
 
@@ -144,8 +174,23 @@ export default function Course() {
           setInstructor={setInstructor}
           instructors={instructors}
           visible={visible}
+          onPreview={({ fileId, linked, offering }) =>
+            setPreview({
+              fileId,
+              linked,
+              title: [course.display, offering.termLabel, offering.section && `Section ${offering.section}`].filter(Boolean).join(' · '),
+            })
+          }
         />
       )}
+
+      <PdfPreviewDialog
+        open={Boolean(preview)}
+        onClose={() => setPreview(null)}
+        fileId={preview?.fileId}
+        linked={Boolean(preview?.linked)}
+        title={preview?.title}
+      />
     </>
   );
 }
@@ -173,7 +218,7 @@ function CoursePrereqs({ course, school }) {
       {course.prereqs && (
         <Box>
           <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '68ch' }}>
-            <strong>Prerequisites:</strong> {course.prereqs}
+            <strong>Prerequisites:</strong> <PrereqText text={course.prereqs} school={schoolOf(course.code)} />
           </Typography>
           {GRADE_MARK.test(course.prereqs) && <GradeNote />}
         </Box>
@@ -185,22 +230,14 @@ function CoursePrereqs({ course, school }) {
   );
 }
 
-// Credits, then (when there's no summary of our own) a short catalog description,
-// prerequisites and a reference link to the official catalog entry.
+// A short catalog description, prerequisites and a reference link to the official catalog entry
+// when there's no summary of our own.
 function CourseDetails({ course, school, summarized }) {
   const catalogLink = <CatalogLink course={course} school={school} />;
-  const credits = course.credits && (
-    <Chip
-      size="small"
-      sx={{ mb: { xs: 1, sm: 1.5 }, bgcolor: 'surface.soft', color: 'primary.main', borderColor: 'transparent' }}
-      label={countLabel(course.credits, 'credit')}
-    />
-  );
-  if (summarized) return credits || null;
-  if (!course.description && !course.credits && !course.prereqs && !catalogCourseUrl(course.code)) return null;
+  if (summarized) return null;
+  if (!course.description && !course.prereqs && !catalogCourseUrl(course.code)) return null;
   return (
     <Box>
-      {credits}
       {course.description ? (
         <ShortText text={course.description} sentences={2} after={catalogLink} sx={{ mb: 1, maxWidth: '68ch' }} />
       ) : (
@@ -209,7 +246,7 @@ function CourseDetails({ course, school, summarized }) {
       {course.prereqs && (
         <Box>
           <Typography variant="body2" color="text.secondary">
-            <strong>Prerequisites:</strong> {course.prereqs}
+            <strong>Prerequisites:</strong> <PrereqText text={course.prereqs} school={schoolOf(course.code)} />
           </Typography>
           {GRADE_MARK.test(course.prereqs) && <GradeNote />}
         </Box>
@@ -218,7 +255,7 @@ function CourseDetails({ course, school, summarized }) {
   );
 }
 
-function CourseSyllabi({ code, display, hideBackground, allMasonKorea, term, setTerm, terms, instructor, setInstructor, instructors, visible }) {
+function CourseSyllabi({ code, display, hideBackground, allMasonKorea, term, setTerm, terms, instructor, setInstructor, instructors, visible, onPreview }) {
   const totalVisible = visible.reduce((sum, g) => sum + g.offerings.length, 0);
   const totalAll = terms.reduce((sum, g) => sum + g.offerings.length, 0);
   const filtered = term !== ALL || instructor !== ALL;
@@ -326,7 +363,7 @@ function CourseSyllabi({ code, display, hideBackground, allMasonKorea, term, set
               {group.offerings.map((o, i) => (
                 <Box key={o.id || `${o.fileId}-${o.section}-${i}`}>
                   {i > 0 && <Divider />}
-                  <OfferingRow offering={o} courseCode={code} courseDisplay={display} hideBackground={hideBackground} />
+                  <OfferingRow offering={o} courseCode={code} courseDisplay={display} hideBackground={hideBackground} onPreview={onPreview} />
                 </Box>
               ))}
             </Card>

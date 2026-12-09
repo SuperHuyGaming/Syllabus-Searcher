@@ -35,6 +35,21 @@ describe('course lists from the catalog and DynamoDB', () => {
     expect(mergeCourse(course, null)).toBe(course);
   });
 
+  test('attaches latestTermKey and latestTermLabel when latestByCode is provided', () => {
+    const listed = [
+      { code: 'CS310', display: 'CS 310', title: 'Data Structures', hasSyllabi: true },
+      { code: 'CS112', display: 'CS 112', title: 'Intro', hasSyllabi: false },
+    ];
+    const latest = new Map([
+      ['CS310', '2026-3'],
+      ['CS112', '2020-1'],
+    ]);
+    expect(mergeCourses(listed, [], latest)).toEqual([
+      { code: 'CS112', display: 'CS 112', title: 'Intro', hasSyllabi: false },
+      { code: 'CS310', display: 'CS 310', title: 'Data Structures', hasSyllabi: true, latestTermKey: '2026-3', latestTermLabel: 'Fall 2026' },
+    ]);
+  });
+
   test('a catalog course without syllabi gets an empty page', () => {
     const official = { code: 'MATH113', title: 'Calculus I', credits: '4', description: '', prereqs: '' };
     expect(mergeCourse(null, official)).toMatchObject({ code: 'MATH113', display: 'MATH 113', rollup: null, offerings: [] });

@@ -111,14 +111,22 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
         const dept = deptKey(bare, school);
         const known = /^[A-Z]{2,5}$/.test(bare) && (await departments.exists(dept));
         if (!known) throw new HttpError(404, `${bare} isn't a department at ${await departments.schoolName(school)}`);
-        const [listed, official, info] = await Promise.all([
+        const [listed, official, info, allOfferings] = await Promise.all([
           catalog.listCourses(dept),
           departments.courses(dept),
           departments.get(dept),
+          // Only for the 'Latest:' labels: a failed scan must not break the list.
+          catalog.listOfferings ? catalog.listOfferings().catch(() => []) : Promise.resolve([]),
         ]);
+        const latestByCode = new Map();
+        for (const o of allOfferings || []) {
+          if (!o.termKey || !o.code) continue;
+          const prev = latestByCode.get(o.code);
+          if (!prev || o.termKey > prev) latestByCode.set(o.code, o.termKey);
+        }
         return json(
           200,
-          { dept, display: bare, school, name: info?.name || bare, courses: mergeCourses(listed, official) },
+          { dept, display: bare, school, name: info?.name || bare, courses: mergeCourses(listed, official, latestByCode) },
           CATALOG_CACHE
         );
       },
