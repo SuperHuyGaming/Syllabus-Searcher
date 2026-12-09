@@ -238,12 +238,20 @@ function CourseSyllabi({ code, display, hideBackground, allMasonKorea, term, set
           gap: { xs: 1.25, sm: 1.5 },
         }}
       >
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <Stack direction="row" sx={{ alignItems: 'center', columnGap: 2, rowGap: 0.5, flexWrap: 'wrap' }}>
           <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
             {filtered
               ? `Showing ${totalVisible} of ${countLabel(totalAll, 'syllabus', 'syllabi')}`
               : `${countLabel(totalAll, 'syllabus', 'syllabi')} across ${countLabel(terms.length, 'term')}`}
           </Typography>
+          <Link
+            component={RouterLink}
+            to={searchPath(code)}
+            variant="body2"
+            sx={{ fontWeight: 500, display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
+          >
+            Search inside these syllabi
+          </Link>
           {filtered && (
             <Button
               size="small"
@@ -448,6 +456,12 @@ function NearbyCourses({ code }) {
     />
   );
 }
+
+const searchPath = (code) =>
+  `/search?${new URLSearchParams({
+    ...(schoolOf(code) !== DEFAULT_SCHOOL && { school: schoolOf(code) }),
+    course: code,
+  })}`;
 
 const uploadPath = (code) =>
   `/upload?${new URLSearchParams({

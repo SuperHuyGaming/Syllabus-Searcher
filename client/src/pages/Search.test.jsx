@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -85,5 +85,17 @@ describe('Search page special-topics formatting', () => {
   test('redirects to landing when no school is chosen', () => {
     renderSearch('AI', '/search?q=AI');
     expect(screen.getByText('Landing stub')).toBeInTheDocument();
+  });
+
+  test('pre-fills and clears course filter from ?course= query param', async () => {
+    api.search.mockResolvedValue({ query: 'Java', school: 'gmu', course: 'CS310', results: [] });
+    renderSearch('Java', '/search?school=gmu&course=CS310&q=Java');
+
+    expect(await screen.findByText('Course: CS 310')).toBeInTheDocument();
+    expect(api.search).toHaveBeenCalledWith('Java', 'gmu', 'CS310');
+
+    fireEvent.click(screen.getByTestId('CancelIcon'));
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith('Java', 'gmu', ''));
+    expect(screen.queryByText('Course: CS 310')).not.toBeInTheDocument();
   });
 });

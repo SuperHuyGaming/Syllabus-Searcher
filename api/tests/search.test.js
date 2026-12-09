@@ -243,4 +243,23 @@ describe('text cluster selection', () => {
     expect(connect).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
   });
+
+  test('filters by course code when course option is passed', async () => {
+    const col = {
+      find: jest.fn(() => ({
+        sort: () => ({
+          limit: () => ({
+            toArray: async () => [],
+          }),
+        }),
+      })),
+    };
+    const { createSearch: makeSearch } = require('../src/repos/search');
+    const search = makeSearch({ db: { collection: () => col } });
+    await search.search('Python', 'gmu', { course: 'CS310' });
+    expect(col.find).toHaveBeenCalledWith(
+      expect.objectContaining({ $text: { $search: 'Python' }, codes: 'CS310' }),
+      expect.any(Object)
+    );
+  });
 });

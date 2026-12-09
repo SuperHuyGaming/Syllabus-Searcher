@@ -1,7 +1,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import Home from './Home';
 import { SchoolProvider } from '../components/School';
@@ -17,9 +17,16 @@ vi.mock('../api', () => ({
     course: vi.fn(),
     findCourses: vi.fn().mockResolvedValue({ courses: [] }),
     professors: vi.fn().mockResolvedValue({ professors: [] }),
+    popularCourses: vi.fn().mockResolvedValue({ courses: [] }),
+    requestedCourses: vi.fn().mockResolvedValue({ requests: [] }),
   },
   syllabusUrl: (id) => `/api/syllabi/${id}`,
 }));
+
+function LocationDisplay() {
+  const { search } = useLocation();
+  return <div data-testid="location-search">{search}</div>;
+}
 
 function renderHome(initialEntry = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -28,7 +35,15 @@ function renderHome(initialEntry = '/') {
       <MemoryRouter initialEntries={[initialEntry]}>
         <SchoolProvider>
           <Routes>
-            <Route path="/" element={<Home />} />
+            <Route
+              path="/"
+              element={
+                <>
+                  <Home />
+                  <LocationDisplay />
+                </>
+              }
+            />
           </Routes>
         </SchoolProvider>
       </MemoryRouter>
@@ -55,6 +70,8 @@ beforeEach(() => {
     name: 'Computer Science',
     courses: [{ code: 'CS310', display: 'CS 310', title: 'Data Structures', hasSyllabi: true }],
   });
+  api.popularCourses.mockResolvedValue({ courses: [] });
+  api.requestedCourses.mockResolvedValue({ requests: [] });
   api.course.mockResolvedValue({
     code: 'CS310',
     display: 'CS 310',
@@ -117,7 +134,11 @@ describe('Home landing state', () => {
 
     expect(await screen.findByRole('heading', { name: 'At a glance: Computer Science' })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: /CS 310.*Data Structures/ })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Search inside syllabi' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Search inside syllabi' })).toHaveAttribute('href', '/search');
+    expect(screen.getByRole('link', { name: 'Help fill this department' })).toHaveAttribute(
+      'href',
+      '/?school=gmu&dept=CS&missing=1'
+    );
     expect(screen.getByRole('link', { name: "Upload a syllabus that's missing" })).toHaveAttribute('href', '/upload');
 
     fireEvent.click(screen.getByRole('button', { name: 'Change subject' }));
@@ -168,5 +189,78 @@ describe('Home landing state', () => {
     renderHome('/?school=unc');
     await screen.findByText('UNC is coming soon.');
     expect(document.head.querySelector('link[rel="canonical"]').getAttribute('href')).toBe(`${window.location.origin}/?school=unc`);
+  });
+
+  test('shows Courses students open most even with fewer than 3 courses, and Most requested syllabi linking to upload', async () => {
+    api.popularCourses.mockResolvedValue({
+      courses: [{ code: 'CS310', display: 'CS 310', title: 'Data Structures' }],
+    });
+    api.requestedCourses.mockResolvedValue({
+      requests: [{ code: 'CS483', display: 'CS 483', title: 'Analysis of Algorithms', count: 4 }],
+    });
+
+    renderHome('/?school=gmu');
+    expect(await screen.findByRole('heading', { name: 'Courses students open most' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /CS 310.*Data Structures/ })).toHaveAttribute('href', '/courses/CS310');
+    expect(screen.getByRole('heading', { name: 'Most requested syllabi' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /CS 483.*Analysis of Algorithms.*4 requests/ })).toHaveAttribute(
+      'href',
+      '/upload?course=CS+483'
+    );
+  });
+
+  test('level filter chips filter courses and keep ?level= in sync', async () => {
+    api.courses.mockResolvedValue({
+      dept: 'CS',
+      display: 'CS',
+      name: 'Computer Science',
+      courses: [
+        { code: 'CS112', display: 'CS 112', title: 'Intro Programming', hasSyllabi: true },
+        { code: 'CS310', display: 'CS 310', title: 'Data Structures', hasSyllabi: true },
+        { code: 'CS580', display: 'CS 580', title: 'Intro to AI', hasSyllabi: false },
+      ],
+    });
+
+    renderHome('/?school=gmu&dept=CS');
+    expect(await screen.findByRole('link', { name: /CS 112/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /CS 310/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /CS 580/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '300-400' }));
+    expect(screen.queryByRole('link', { name: /CS 112/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /CS 310/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /CS 580/ })).not.toBeInTheDocument();
+    expect(screen.getByTestId('location-search').textContent).toContain('level=300-400');
+
+    fireEvent.click(screen.getByRole('button', { name: '300-400' }));
+    expect(screen.getByRole('link', { name: /CS 112/ })).toBeInTheDocument();
+    expect(screen.getByTestId('location-search').textContent).not.toContain('level=');
+  });
+
+  test('missing=1 shows shareable Missing syllabi view with upload links, club note, and Copy link button', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    api.courses.mockResolvedValue({
+      dept: 'CS',
+      display: 'CS',
+      name: 'Computer Science',
+      courses: [
+        { code: 'CS310', display: 'CS 310', title: 'Data Structures', hasSyllabi: true },
+        { code: 'CS483', display: 'CS 483', title: 'Analysis of Algorithms', hasSyllabi: false },
+      ],
+    });
+
+    renderHome('/?school=gmu&dept=CS&missing=1');
+    expect(await screen.findByRole('heading', { name: 'Missing syllabi in Computer Science' })).toBeInTheDocument();
+    expect(screen.getByText(/Share this page with your major's club/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /CS 310/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /CS 483.*Analysis of Algorithms/ })).toHaveAttribute(
+      'href',
+      '/upload?course=CS+483'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(writeText).toHaveBeenCalledWith(window.location.href);
+    expect(await screen.findByRole('button', { name: 'Link copied' })).toBeInTheDocument();
   });
 });
