@@ -982,7 +982,7 @@ def test_search_log_records_per_query_counts_ttl_and_hit_rates(monkeypatch, capl
     assert recent_logs[0] == {
         "engine": "Google", "school": "gmu", "course": "CS 310",
         "query": '"CS 310" syllabus "George Mason"',
-        "results": 2, "saved": 1, "hints": 1, "saved_urls": [gmu_url], "at": now,
+        "results": 2, "saved": 1, "hints": 1, "saved_urls": [gmu_url], "skipped": {}, "at": now,
     }
     assert recent_logs[1]["course"] == "CS 321" and recent_logs[1]["results"] == 0 and recent_logs[1]["saved"] == 0
     assert recent_logs[1]["saved_urls"] == []
@@ -1410,3 +1410,16 @@ def test_hosts_without_syllabi_are_dropped():
     assert search.classify_host("https://infoguides.gmu.edu/BENG") is None
     assert search.classify_host("https://catalog.gmu.edu/courses/cs/") == "link"
     assert search.classify_host("https://cs.gmu.edu/syllabus.pdf") == "link"
+
+
+def test_skipped_results_count_their_reason():
+    reasons = {}
+    out = search._process_result(
+        None, None, {"link": ""}, school="gmu", display_code="CS 310", compact_code="CS310",
+        delay=0, sleep=lambda _: None, now=datetime.now(timezone.utc), seen_urls=set(), seen_hashes=set(),
+        reasons=reasons,
+    )
+    assert out == "skipped"
+    assert reasons == {"no link": 1}
+    assert search._skip(reasons, "no link") == "skipped"
+    assert reasons == {"no link": 2}
