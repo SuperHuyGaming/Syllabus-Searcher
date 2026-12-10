@@ -89,6 +89,14 @@ const PAGE_PARAMS = ['school', 'dept'];
 
 // The path and query a page's og:url and canonical link should use, e.g. "/?school=gatech&dept=CS".
 // The default school (gmu) is omitted so "/?school=gmu" canonicalizes to "/"; other schools are lowercased.
+// Paths the app has a page for (client/src/App.jsx routes). Anything else is the app's "not found"
+// page, which must answer 404 so Google doesn't index it as a copy of the home page.
+const KNOWN_PATHS = /^\/(?:|courses\/[^/]+|professors|professors\/[^/]+|topics|topics\/[^/]+|search|upload|privacy|copyright|admin(?:\/.*)?)\/?$/;
+
+export function isKnownPath(pathname) {
+	return KNOWN_PATHS.test(pathname);
+}
+
 export function pagePath(url) {
 	const path = url.pathname.replace(/\/+$/, '') || '/';
 	const keep = new URLSearchParams();
