@@ -7,6 +7,7 @@ import {
 	courseFromPath,
 	courseJsonLd,
 	courseMeta,
+	isKnownPath,
 	isCrawler,
 	pagePath,
 	professorFromPath,
@@ -84,6 +85,8 @@ export default {
 			}
 		}
 
+		if (!isKnownPath(url.pathname)) return notFound(out);
+
 		const pageMeta = staticPageMeta(url);
 		if (pageMeta) return withMeta(out, pageMeta, site, null);
 
@@ -115,6 +118,17 @@ function rewrite(rewriter, response) {
 }
 
 const setHref = (value) => ({ element: (el) => el.setAttribute('href', value) });
+
+// The app shows its own "not found" page; the status and noindex keep the address out of Google.
+function notFound(response) {
+	const page = rewrite(
+		new HTMLRewriter().on('head', {
+			element: (el) => el.append('<meta name="robots" content="noindex">', { html: true }),
+		}),
+		response,
+	);
+	return new Response(page.body, { status: 404, headers: page.headers });
+}
 
 function withPageUrl(response, pageUrl) {
 	return rewrite(
