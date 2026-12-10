@@ -198,6 +198,8 @@ def classify_host(url):
         if inner == "hint":
             return "hint"
         return "wayback" if inner in ("link", "copy") else None
+    if host in NO_SYLLABUS_HOSTS:
+        return None
     if host == "gmu.edu" or host.endswith(".gmu.edu") or host in LINK_ONLY_HOSTS:
         return "link"
     if host in COPY_HOSTS or host.endswith(".github.io"):
@@ -255,7 +257,15 @@ EXCLUDE_DOMAINS = (
     "coursehero.com",
     "catalog.gmu.edu",
     "registrar.gmu.edu",
+    # GMU hosts that came back hundreds of times in search with no syllabus (search_rejects, 2026-12):
+    # transfer guides, degree plans, library guides, and Mason Online course lists.
+    "advancesuccess.gmu.edu",
+    "advising.gmu.edu",
+    "infoguides.gmu.edu",
+    "masononline.gmu.edu",
 )
+# Hosts to drop from results and leave out of queries (search engines have no exclude list).
+NO_SYLLABUS_HOSTS = frozenset(EXCLUDE_DOMAINS[4:])
 
 
 def _short_title(title, max_words=5):
@@ -292,7 +302,8 @@ def build_engine_queries(code, *, engine="Google", title="", school=DEFAULT_SCHO
     if engine in ("SerpApi", "Serper", "Jina"):
         return (
             f'("{display}" OR {compact}){title_part} syllabus (GMU OR "George Mason") '
-            f"-site:studocu.com -site:coursehero.com -site:catalog.gmu.edu",
+            f"-site:studocu.com -site:coursehero.com -site:catalog.gmu.edu -site:advancesuccess.gmu.edu "
+            f"-site:advising.gmu.edu",
         )
     if engine == "Tavily":
         primary = f"{display}{title_part} syllabus George Mason University GMU"
