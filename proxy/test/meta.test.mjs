@@ -5,6 +5,7 @@ import {
   courseJsonLd,
   courseMeta,
   isCrawler,
+  isKnownPath,
   pagePath,
   professorFromPath,
   professorJsonLd,
@@ -127,4 +128,14 @@ test('recognizes search engine and link-preview crawlers, not browsers', () => {
   assert.equal(isCrawler('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'), false);
   assert.equal(isCrawler(''), false);
   assert.equal(isCrawler(null), false);
+});
+
+test('knows which paths the app has pages for', () => {
+  for (const ok of ['/', '/courses/CS310', '/courses/CS310/', '/professors', '/professors/zhu-ziwei', '/topics',
+    '/topics/python', '/search', '/upload/', '/privacy', '/copyright', '/admin', '/admin/review']) {
+    assert.equal(isKnownPath(ok), true, ok);
+  }
+  for (const bad of ['/gmu', '/requests', '/does-not-exist', '/courses', '/courses/CS310/extra', '/index.php']) {
+    assert.equal(isKnownPath(bad), false, bad);
+  }
 });
