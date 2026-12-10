@@ -982,10 +982,12 @@ def test_search_log_records_per_query_counts_ttl_and_hit_rates(monkeypatch, capl
     assert recent_logs[0] == {
         "engine": "Google", "school": "gmu", "course": "CS 310",
         "query": '"CS 310" syllabus "George Mason"',
-        "results": 2, "saved": 1, "hints": 1, "at": now,
+        "results": 2, "saved": 1, "hints": 1, "saved_urls": [gmu_url], "at": now,
     }
     assert recent_logs[1]["course"] == "CS 321" and recent_logs[1]["results"] == 0 and recent_logs[1]["saved"] == 0
+    assert recent_logs[1]["saved_urls"] == []
     assert recent_logs[2]["course"] == "CS 321" and recent_logs[2]["query"] == "CS321 syllabus gmu"
+    assert recent_logs[2]["saved_urls"] == []
 
     # TTL index created once on search_log.at for 120 days
     assert store.db["search_log"].indexes == [("at", {"expireAfterSeconds": 120 * 86400})]
@@ -1239,3 +1241,162 @@ def test_select_targets_reaches_departments_with_no_syllabi_first():
     ]}
     targets = search.select_targets(FakeStore(coverage_doc=cov).db, school="gmu", now=now)
     assert targets == ["ME 211", "CHEM 211", "CS 100", "ME 212", "CS 101", "CS 102"]
+
+
+def test_search_report_sections_low_out_and_missing_saved_urls():
+    now = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
+    run_started = now - timedelta(minutes=10)
+    usage = [
+        {"_id": "tavily:2026-12-09", "queries": 10},
+        {"_id": "tavily:2026-12", "queries": 810},   # >= 85% of 950 -> LOW
+        {"_id": "serper:2026-12-09", "queries": 5},
+        {"_id": "serper:total", "queries": 2400},    # 2400/2400 -> OUT
+        {"_id": "gemini:2026-12-09", "queries": 2},
+        {"_id": "gemini:2026-12", "queries": 2},
+    ]
+    store = FakeStore(search_usage=usage)
+    # Old doc without saved_urls (4 days ago) + current run doc
+    store.db["search_log"].insert_one({
+        "engine": "Tavily", "school": "gmu", "course": "MATH 113",
+        "query": "q1", "results": 3, "saved": 1, "hints": 0,
+        "at": now - timedelta(days=4),
+    })
+    store.db["search_log"].insert_one({
+        "engine": "Tavily", "school": "gmu", "course": "CS 310",
+        "query": "q2", "results": 4, "saved": 2, "hints": 1,
+        "saved_urls": ["https://cs.gmu.edu/a.pdf", "https://mason.gmu.edu/b.pdf"],
+        "at": now,
+    })
+    for i in range(12):
+        store.db["search_log"].insert_one({
+            "engine": "Serper", "school": "gmu", "course": f"ACCT {200 + i}",
+            "query": f"aq{i}", "results": 0, "saved": 0, "hints": 0,
+            "saved_urls": [], "at": now - timedelta(days=2),
+        })
+
+    report = search.search_report(store.db, run_started=run_started, now=now)
+    assert "## This run" in report
+    assert "Tavily: 1 queries, 4 results, 2 saved, 1 hints (200.0%)" in report
+    assert "## Last 7 days" in report
+    assert "Tavily: 3/2 (150.0%)" in report
+    assert "## Quota left" in report
+    assert "Tavily: today 10/30, month 810/950 LOW" in report
+    assert "Serper: today 5/300, total 2400/2400 OUT" in report
+    assert "Gemini: today 2/25, month 2/700" in report
+    assert "Google:" not in report  # no counter exists
+    assert "## Departments" in report
+    assert "CS (2/1)" in report
+    assert "MATH (1/1)" in report
+    assert "ACCT (12q)" in report
+    assert "## Hosts that gave syllabi" in report
+    assert "cs.gmu.edu: 1" in report
+    assert "mason.gmu.edu: 1" in report
+    assert "## Tuning for next run" in report
+    assert "Dry departments: ACCT" in report
+
+
+def test_engine_ordering_by_7d_hit_rate_and_min_queries(monkeypatch, caplog):
+    now = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
+    cov = {
+        "_id": "gmu", "school": "gmu",
+        "departments": [{"dept": "CS", "courses": 4, "missingCourses": ["CS 101", "CS 102", "CS 103", "CS 104"]}],
+    }
+    store = FakeStore(coverage_doc=cov)
+    # Tavily: 25 queries, 2 saved (8%); SerpApi: 20 queries, 6 saved (30%); Exa: 5 queries (<20 -> goes first).
+    for i in range(25):
+        store.db["search_log"].insert_one({
+            "engine": "Tavily", "school": "gmu", "course": "HIST 100",
+            "query": f"t{i}", "results": 1, "saved": 1 if i < 2 else 0, "hints": 0,
+            "at": now - timedelta(days=1),
+        })
+    for i in range(20):
+        store.db["search_log"].insert_one({
+            "engine": "SerpApi", "school": "gmu", "course": "HIST 100",
+            "query": f"s{i}", "results": 1, "saved": 1 if i < 6 else 0, "hints": 0,
+            "at": now - timedelta(days=1),
+        })
+    for i in range(5):
+        store.db["search_log"].insert_one({
+            "engine": "Exa", "school": "gmu", "course": "HIST 100",
+            "query": f"e{i}", "results": 0, "saved": 0, "hints": 0,
+            "at": now - timedelta(days=1),
+        })
+
+    call_order = []
+
+    class OrderSession:
+        headers = {}
+
+        def post(self, url, json=None, headers=None, timeout=None):
+            if "tavily" in url:
+                call_order.append("Tavily")
+                return FakeResponse(200, {"results": []})
+            call_order.append("Exa")
+            return FakeResponse(200, {"results": []})
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            call_order.append("SerpApi")
+            return FakeResponse(200, {"organic_results": []})
+
+    with caplog.at_level("INFO", logger="scraper"):
+        search.run_search(
+            store, budget=1, tavily_key="tk",
+            engine_keys={"SerpApi": "sk", "Exa": "ek"},
+            session=OrderSession(), sleep=lambda _: None, now=now,
+        )
+
+    assert "search: engine order by 7d hit rate: Exa, SerpApi, Tavily" in caplog.text
+    assert call_order[:3] == ["Exa", "SerpApi", "Tavily"]
+
+
+def test_dry_departments_and_select_targets_ordering(caplog):
+    now = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
+    cov = {
+        "_id": "gmu", "school": "gmu", "totals": {},
+        "departments": [
+            {"dept": "ACCT", "courses": 50, "withSyllabi": 0, "missingCourses": ["ACCT 203", "ACCT 303"]},
+            {"dept": "CS", "courses": 50, "withSyllabi": 10, "missingCourses": ["CS 310"]},
+        ],
+    }
+    store = FakeStore(
+        coverage_doc=cov,
+        requests=[{"_id": "ACCT303", "school": "gmu", "count": 1}],
+    )
+    # 12 queries for ACCT in last 14 days with 0 saved -> dry; 15-day-old queries ignored.
+    for i in range(12):
+        store.db["search_log"].insert_one({
+            "engine": "Tavily", "school": "gmu", "course": "ACCT 101",
+            "query": f"q{i}", "results": 0, "saved": 0, "hints": 0,
+            "at": now - timedelta(days=3),
+        })
+    for i in range(15):
+        store.db["search_log"].insert_one({
+            "engine": "Tavily", "school": "gmu", "course": "CS 101",
+            "query": f"old{i}", "results": 0, "saved": 0, "hints": 0,
+            "at": now - timedelta(days=15),
+        })
+
+    assert search.dry_departments(store.db, now=now) == {"ACCT": 12}
+
+    with caplog.at_level("INFO", logger="scraper"):
+        targets = search.select_targets(store.db, school="gmu", now=now)
+    # Requested ACCT 303 stays first; non-dry CS 310 comes before unrequested dry ACCT 203.
+    assert targets == ["ACCT 303", "CS 310", "ACCT 203"]
+    assert "moved 1 dry department(s) back (ACCT)" in caplog.text
+
+
+def test_run_search_writes_github_step_summary_and_logs_report(monkeypatch, tmp_path, caplog):
+    now = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
+    cov = {"_id": "gmu", "school": "gmu", "departments": [{"dept": "CS", "courses": 1, "missingCourses": ["CS 310"]}]}
+    store = FakeStore(coverage_doc=cov)
+    summary_file = tmp_path / "step_summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_file))
+
+    session = FakeSession(search_responses={})
+    with caplog.at_level("INFO", logger="scraper"):
+        search.run_search(store, budget=2, api_key="k", cx="c", session=session, sleep=lambda _: None, now=now)
+
+    content = summary_file.read_text(encoding="utf-8")
+    assert "## This run" in content
+    assert "## Tuning for next run" in content
+    assert "search report: ## This run" in caplog.text
