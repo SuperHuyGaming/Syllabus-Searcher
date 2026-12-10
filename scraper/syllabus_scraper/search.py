@@ -942,7 +942,8 @@ def _record_reject(db, url, course, now):
     )
 
 
-def _log_search_query(db, *, engine, school, course, query, results, saved, hints, at, saved_urls=None):
+def _log_search_query(db, *, engine, school, course, query, results, saved, hints, at, saved_urls=None,
+                      skipped=None):
     _ensure_ttl_index(db, "search_log", "at", SEARCH_LOG_TTL_DAYS)
     db["search_log"].insert_one({
         "engine": engine,
@@ -953,6 +954,7 @@ def _log_search_query(db, *, engine, school, course, query, results, saved, hint
         "saved": saved,
         "hints": hints,
         "saved_urls": list(saved_urls or []),
+        "skipped": dict(skipped or {}),
         "at": at,
     })
 
@@ -1015,6 +1017,11 @@ def search_report(db, *, run_started, now=None, days=7):
         entry["saved"] += int(doc.get("saved") or 0)
         entry["hints"] += int(doc.get("hints") or 0)
 
+    run_skips = {}
+    for doc in db["search_log"].find({"at": {"$gte": run_started}}):
+        for why, n in (doc.get("skipped") or {}).items():
+            run_skips[why] = run_skips.get(why, 0) + int(n or 0)
+
     lines = ["## This run"]
     if run_stats:
         for eng, s in sorted(run_stats.items()):
@@ -1025,6 +1032,10 @@ def search_report(db, *, run_started, now=None, days=7):
             )
     else:
         lines.append("- (none)")
+
+    if run_skips:
+        lines.append("- Skipped results: " + ", ".join(
+            f"{why} {n}" for why, n in sorted(run_skips.items(), key=lambda x: (-x[1], x[0]))))
 
     rates = hit_rates(db, days=days, now=now)
     lines.append(f"\n## Last {days} days")
@@ -1119,6 +1130,13 @@ def _has_text_hash(db, text_hash):
     return db["syllabus_text"].find_one({"textHash": text_hash}, {"_id": 1}) is not None
 
 
+def _skip(reasons, why):
+    """Counts why a result was skipped (for the search report) and returns 'skipped'."""
+    if reasons is not None:
+        reasons[why] = reasons.get(why, 0) + 1
+    return "skipped"
+
+
 def _process_result(
     store,
     session,
@@ -1132,16 +1150,17 @@ def _process_result(
     now,
     seen_urls,
     seen_hashes,
+    reasons=None,
 ):
     """Handles one search result item (Google's shape; Tavily's are mapped to it).
     Returns one of: 'linked', 'copied', 'hint', 'skipped', 'full'."""
     raw_url = (item.get("link") or "").strip()
     if not raw_url:
-        return "skipped"
+        return _skip(reasons, "no link")
 
     kind = classify_host(raw_url)
     if kind is None:
-        return "skipped"
+        return _skip(reasons, "blocked host")
 
     title = item.get("title") or ""
     snippet = item.get("snippet") or ""
@@ -1154,7 +1173,7 @@ def _process_result(
     if kind == "wayback":
         target_url = normalize_wayback_url(raw_url)
         if not target_url:
-            return "skipped"
+            return _skip(reasons, "bad archive link")
         link_only = True
     elif kind == "link":
         target_url = raw_url
@@ -1164,34 +1183,34 @@ def _process_result(
         link_only = False
 
     if is_listing_page(target_url):
-        return "skipped"
+        return _skip(reasons, "listing page")
 
     canonical_url = unquote(target_url)
     if _is_rejected(store.db, canonical_url, display_code):
-        return "skipped"
+        return _skip(reasons, "rejected before")
 
     if canonical_url in seen_urls:
-        return "skipped"
+        return _skip(reasons, "duplicate URL")
     seen_urls.add(canonical_url)
 
     if store.is_curated(canonical_url) or store.file_for(canonical_url):
-        return "skipped"
+        return _skip(reasons, "already saved")
 
     data, hdr_ct = _download(session, target_url, delay=delay, sleep=sleep)
     if not data:
         _record_reject(store.db, canonical_url, display_code, now)
-        return "skipped"
+        return _skip(reasons, "download failed")
 
     verified = verify_syllabus(data, target_url, compact_code, header_content_type=hdr_ct)
     if not verified:
         _record_reject(store.db, canonical_url, display_code, now)
-        return "skipped"
+        return _skip(reasons, "not a syllabus")
 
     content_type, text, text_hash = verified
     text_db = getattr(store, "text_db", None)
     text_db = store.db if text_db is None else text_db
     if text_hash in seen_hashes or _has_text_hash(text_db, text_hash):
-        return "skipped"
+        return _skip(reasons, "same text saved")
     seen_hashes.add(text_hash)
 
     file_id = listings.keep_file(store, data, canonical_url, content_type, link_only=link_only)
@@ -1445,6 +1464,7 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
             query_saved = 0
             query_hints = 0
             query_saved_urls = []
+            query_skips = {}
             for item in items:
                 if limit and counts["saved"] >= limit:
                     break
@@ -1460,6 +1480,7 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
                     now=now,
                     seen_urls=seen_urls,
                     seen_hashes=seen_hashes,
+                    reasons=query_skips,
                 )
                 if outcome == "full":
                     counts["full"] = True
@@ -1481,7 +1502,7 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
             _log_search_query(
                 store.db, engine=provider, school=school, course=display,
                 query=query, results=len(items), saved=query_saved, hints=query_hints, at=now,
-                saved_urls=query_saved_urls,
+                saved_urls=query_saved_urls, skipped=query_skips,
             )
             if counts["full"] or (limit and counts["saved"] >= limit):
                 break
