@@ -550,6 +550,30 @@ def _course_titles(db, school):
     return titles
 
 
+def _course_dept(course):
+    m = re.match(r"^\s*(?:[a-z]+:)?([A-Za-z]+)", str(course or ""))
+    return m.group(1).upper() if m else ""
+
+
+def dry_departments(db, now=None, days=14, min_queries=12):
+    """Returns {dept: queries} for departments with >= min_queries and 0 saved in the last `days` days."""
+    now = now if now is not None else datetime.now(timezone.utc)
+    since = now - timedelta(days=days)
+    queries = {}
+    saved = {}
+    for doc in db["search_log"].find({"at": {"$gte": since}}):
+        dept = _course_dept(doc.get("course"))
+        if not dept:
+            continue
+        queries[dept] = queries.get(dept, 0) + 1
+        saved[dept] = saved.get(dept, 0) + int(doc.get("saved") or 0)
+    return {
+        dept: q
+        for dept, q in sorted(queries.items())
+        if q >= min_queries and saved.get(dept, 0) == 0
+    }
+
+
 def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COOLDOWN_DAYS, text_db=None):
     """Returns uncovered course display codes in the order worth searching, skipping courses
     searched within `cooldown_days` and low-yield courses (thesis/internship/etc., unless requested).
@@ -568,11 +592,13 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
 
     cov = coverage.get_or_compute_coverage(db, school=school, now=now, text_db=text_db)
     demand = _demand(db, school, now)
+    dry = dry_departments(db, now=now)
 
     titles = _course_titles(db, school)
 
     candidates = []
     skipped_low_yield = 0
+    dry_depts_moved = set()
     state_col = db["search_state"]
     for dept in cov.get("departments") or []:
         size = dept.get("courses", 0)
@@ -592,11 +618,17 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
                 skipped_low_yield += 1
                 continue
             turn += 1
+            dept_code = _course_dept(display)
+            is_dry = 1 if dept_code in dry else 0
+            if is_dry:
+                dry_depts_moved.add(dept_code)
             candidates.append(
-                (-requests_, -views, turn, round(covered_share, 3), -size, coverage.natural_sort_key(display), display)
+                (-requests_, -views, is_dry, turn, round(covered_share, 3), -size, coverage.natural_sort_key(display), display)
             )
     if skipped_low_yield:
         log.info("search: skipped %d low-yield courses (thesis/internship/research/etc.)", skipped_low_yield)
+    if dry_depts_moved:
+        log.info("search: moved %d dry department(s) back (%s)", len(dry_depts_moved), ", ".join(sorted(dry_depts_moved)))
     candidates.sort()
     seen, targets = set(), []
     for *_, display in candidates:
@@ -910,7 +942,7 @@ def _record_reject(db, url, course, now):
     )
 
 
-def _log_search_query(db, *, engine, school, course, query, results, saved, hints, at):
+def _log_search_query(db, *, engine, school, course, query, results, saved, hints, at, saved_urls=None):
     _ensure_ttl_index(db, "search_log", "at", SEARCH_LOG_TTL_DAYS)
     db["search_log"].insert_one({
         "engine": engine,
@@ -920,6 +952,7 @@ def _log_search_query(db, *, engine, school, course, query, results, saved, hint
         "results": results,
         "saved": saved,
         "hints": hints,
+        "saved_urls": list(saved_urls or []),
         "at": at,
     })
 
@@ -938,6 +971,148 @@ def hit_rates(db, days=7, now=None):
         q = entry["queries"]
         entry["rate"] = entry["saved"] / q if q else 0.0
     return stats
+
+
+ENGINE_MIN_QUERIES_FOR_RANK = 20
+
+
+def _order_engines(engines, rates, name_fn=lambda e: e["name"]):
+    """Orders non-fallback engines: <20 queries first (original order), >=20 sorted by 7d hit rate desc."""
+    indexed = list(enumerate(engines))
+    indexed.sort(
+        key=lambda pair: (
+            (1, -rates[name_fn(pair[1])]["rate"], pair[0])
+            if (rates.get(name_fn(pair[1])) or {}).get("queries", 0) >= ENGINE_MIN_QUERIES_FOR_RANK
+            else (0, pair[0])
+        )
+    )
+    return [eng for _, eng in indexed]
+
+
+def _quota_specs():
+    specs = [
+        ("Tavily", "tavily:", TAVILY_DAILY_BUDGET, TAVILY_MONTHLY_BUDGET, None, False),
+    ]
+    for name, _env, _fn, daily, monthly, total in MORE_ENGINES:
+        specs.append((name, name.lower() + ":", daily, monthly, total, False))
+    specs.append(("Gemini", "gemini:", GEMINI_DAILY_BUDGET, GEMINI_MONTHLY_BUDGET, None, True))
+    specs.append(("Google", "", DEFAULT_DAILY_BUDGET, None, None, True))
+    return specs
+
+
+def search_report(db, *, run_started, now=None, days=7):
+    """Builds a compact markdown search report from `search_log` and `search_usage`."""
+    now = now if now is not None else datetime.now(timezone.utc)
+    since = now - timedelta(days=days)
+    today = now.date()
+
+    run_stats = {}
+    for doc in db["search_log"].find({"at": {"$gte": run_started}}):
+        eng = doc.get("engine") or "unknown"
+        entry = run_stats.setdefault(eng, {"queries": 0, "results": 0, "saved": 0, "hints": 0})
+        entry["queries"] += 1
+        entry["results"] += int(doc.get("results") or 0)
+        entry["saved"] += int(doc.get("saved") or 0)
+        entry["hints"] += int(doc.get("hints") or 0)
+
+    lines = ["## This run"]
+    if run_stats:
+        for eng, s in sorted(run_stats.items()):
+            rate = s["saved"] / s["queries"] if s["queries"] else 0.0
+            lines.append(
+                f"- {eng}: {s['queries']} queries, {s['results']} results, "
+                f"{s['saved']} saved, {s['hints']} hints ({rate:.1%})"
+            )
+    else:
+        lines.append("- (none)")
+
+    rates = hit_rates(db, days=days, now=now)
+    lines.append(f"\n## Last {days} days")
+    if rates:
+        for eng, info in sorted(rates.items()):
+            lines.append(f"- {eng}: {info['saved']}/{info['queries']} ({info['rate']:.1%})")
+    else:
+        lines.append("- (none)")
+
+    lines.append("\n## Quota left")
+    usage_col = db["search_usage"]
+    for name, prefix, daily_cap, monthly_limit, total_limit, only_if_used in _quota_specs():
+        tracker = BudgetTracker(
+            db, limit=daily_cap, today=today, prefix=prefix,
+            monthly_limit=monthly_limit, total_limit=total_limit, max_daily=daily_cap,
+        )
+        if only_if_used:
+            has_counter = usage_col.find_one({"_id": tracker.day_key}) is not None
+            if monthly_limit is not None and not has_counter:
+                has_counter = usage_col.find_one({"_id": tracker.month_key}) is not None
+            if not has_counter:
+                continue
+        daily_used = tracker.used()
+        parts = [f"today {daily_used}/{tracker.limit}"]
+        is_out = False
+        is_low = False
+        if monthly_limit is not None:
+            m_used = tracker._count(tracker.month_key)
+            parts.append(f"month {m_used}/{monthly_limit}")
+            if m_used >= monthly_limit:
+                is_out = True
+            elif m_used >= 0.85 * monthly_limit:
+                is_low = True
+        if total_limit is not None:
+            t_used = tracker._count(tracker.total_key)
+            parts.append(f"total {t_used}/{total_limit}")
+            if t_used >= total_limit:
+                is_out = True
+            elif t_used >= 0.85 * total_limit:
+                is_low = True
+        if monthly_limit is None and total_limit is None and daily_used >= tracker.limit:
+            is_out = True
+        flag = " OUT" if is_out else (" LOW" if is_low else "")
+        lines.append(f"- {name}: {', '.join(parts)}{flag}")
+
+    dept_saves = {}
+    dept_queries = {}
+    host_counts = {}
+    for doc in db["search_log"].find({"at": {"$gte": since}}):
+        dept = _course_dept(doc.get("course"))
+        if dept:
+            dept_queries[dept] = dept_queries.get(dept, 0) + 1
+            dept_saves[dept] = dept_saves.get(dept, 0) + int(doc.get("saved") or 0)
+        for url in doc.get("saved_urls") or []:
+            host = (urlsplit(url).hostname or "").lower()
+            if host:
+                host_counts[host] = host_counts.get(host, 0) + 1
+
+    dry = dry_departments(db, now=now)
+    lines.append("\n## Departments")
+    top_depts = sorted(
+        ((d, dept_saves[d], dept_queries[d]) for d in dept_saves if dept_saves[d] > 0),
+        key=lambda x: (-x[1], -x[2], x[0]),
+    )[:10]
+    if top_depts:
+        lines.append("- Top saves: " + ", ".join(f"{d} ({s}/{q})" for d, s, q in top_depts))
+    else:
+        lines.append("- Top saves: (none)")
+    if dry:
+        lines.append("- Dry: " + ", ".join(f"{d} ({q}q)" for d, q in sorted(dry.items())))
+    else:
+        lines.append("- Dry: (none)")
+
+    lines.append("\n## Hosts that gave syllabi")
+    top_hosts = sorted(host_counts.items(), key=lambda x: (-x[1], x[0]))[:15]
+    if top_hosts:
+        for host, count in top_hosts:
+            lines.append(f"- {host}: {count}")
+    else:
+        lines.append("- (none)")
+
+    all_engine_names = ["Tavily", *(n for n, *_ in MORE_ENGINES), "Gemini"]
+    next_order = _order_engines(all_engine_names, rates, name_fn=lambda n: n)
+    lines.append("\n## Tuning for next run")
+    lines.append(f"- Engine order: {', '.join(next_order)}")
+    lines.append(f"- Dry departments: {', '.join(sorted(dry)) if dry else '(none)'}")
+
+    return "\n".join(lines)
 
 
 def _has_text_hash(db, text_hash):
@@ -1073,6 +1248,7 @@ def run_search(
     budget = validate_budget(budget)
     school = (school or DEFAULT_SCHOOL).strip().lower()
     now = now if now is not None else datetime.now(timezone.utc)
+    run_started = now
 
     counts = {
         "searched": 0,
@@ -1177,6 +1353,14 @@ def run_search(
             "search": lambda q: google_search(session, q, api_key=api_key, cx=cx, num=10),
         })
 
+    pre_rates = hit_rates(store.db, now=now)
+    non_fallback = [e for e in engines if not e.get("fallback")]
+    fallback_engines = [e for e in engines if e.get("fallback")]
+    if non_fallback:
+        non_fallback = _order_engines(non_fallback, pre_rates)
+        engines = non_fallback + fallback_engines
+        log.info("search: engine order by 7d hit rate: %s", ", ".join(e["name"] for e in non_fallback))
+
     seen_urls = set()
     seen_hashes = set()
     for engine in engines:
@@ -1191,6 +1375,18 @@ def run_search(
             for eng, info in sorted(rates.items())
         )
         log.info("search: 7d hit rates: %s", summary)
+    try:
+        report = search_report(store.db, run_started=run_started, now=now)
+        for line in report.splitlines():
+            log.info("search report: %s", line)
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as fh:
+                fh.write(report)
+                if not report.endswith("\n"):
+                    fh.write("\n")
+    except Exception as err:
+        log.warning("search: failed to build/write search report: %s", err)
     return counts
 
 
@@ -1238,7 +1434,7 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
                 log.warning("%s search returned %s for %r", provider, err, query)
                 _log_search_query(
                     store.db, engine=provider, school=school, course=display,
-                    query=query, results=0, saved=0, hints=0, at=now,
+                    query=query, results=0, saved=0, hints=0, at=now, saved_urls=[],
                 )
                 if err.fatal or failures_in_a_row >= MAX_FAILURES_IN_A_ROW:
                     stop = True
@@ -1248,6 +1444,7 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
             answered += 1
             query_saved = 0
             query_hints = 0
+            query_saved_urls = []
             for item in items:
                 if limit and counts["saved"] >= limit:
                     break
@@ -1273,6 +1470,9 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
                     counts["saved"] += 1
                     saved_for_course += 1
                     query_saved += 1
+                    url = (item.get("link") or "").strip()
+                    if url:
+                        query_saved_urls.append(url)
                 elif outcome == "hint":
                     counts["hints"] += 1
                     query_hints += 1
@@ -1281,6 +1481,7 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
             _log_search_query(
                 store.db, engine=provider, school=school, course=display,
                 query=query, results=len(items), saved=query_saved, hints=query_hints, at=now,
+                saved_urls=query_saved_urls,
             )
             if counts["full"] or (limit and counts["saved"] >= limit):
                 break
