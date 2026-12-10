@@ -1150,15 +1150,18 @@ def test_build_engine_queries_per_engine_and_non_gmu():
     # Shortened to first 5 words with punctuation dropped: "Introduction to Computing Algorithms Data"
     assert search.build_engine_queries("CS 310", engine="SerpApi", title=long_title) == (
         '("CS 310" OR CS310) Introduction to Computing Algorithms Data syllabus '
-        '(GMU OR "George Mason") -site:studocu.com -site:coursehero.com -site:catalog.gmu.edu',
+        '(GMU OR "George Mason") -site:studocu.com -site:coursehero.com -site:catalog.gmu.edu '
+        '-site:advancesuccess.gmu.edu -site:advising.gmu.edu',
     )
     assert search.build_engine_queries("CS 310", engine="Serper", title="Data Structures") == (
         '("CS 310" OR CS310) Data Structures syllabus '
-        '(GMU OR "George Mason") -site:studocu.com -site:coursehero.com -site:catalog.gmu.edu',
+        '(GMU OR "George Mason") -site:studocu.com -site:coursehero.com -site:catalog.gmu.edu '
+        '-site:advancesuccess.gmu.edu -site:advising.gmu.edu',
     )
     assert search.build_engine_queries("CS 310", engine="Jina", title="") == (
         '("CS 310" OR CS310) syllabus '
-        '(GMU OR "George Mason") -site:studocu.com -site:coursehero.com -site:catalog.gmu.edu',
+        '(GMU OR "George Mason") -site:studocu.com -site:coursehero.com -site:catalog.gmu.edu '
+        '-site:advancesuccess.gmu.edu -site:advising.gmu.edu',
     )
     assert search.build_engine_queries("CS 310", engine="Tavily", title="Data Structures", requested=False) == (
         "CS 310 Data Structures syllabus George Mason University GMU",
@@ -1400,6 +1403,13 @@ def test_run_search_writes_github_step_summary_and_logs_report(monkeypatch, tmp_
     assert "## This run" in content
     assert "## Tuning for next run" in content
     assert "search report: ## This run" in caplog.text
+
+
+def test_hosts_without_syllabi_are_dropped():
+    assert search.classify_host("https://advising.gmu.edu/wp-content/uploads/VSE-ME-19-20-combined.pdf") is None
+    assert search.classify_host("https://infoguides.gmu.edu/BENG") is None
+    assert search.classify_host("https://catalog.gmu.edu/courses/cs/") == "link"
+    assert search.classify_host("https://cs.gmu.edu/syllabus.pdf") == "link"
 
 
 def test_skipped_results_count_their_reason():
