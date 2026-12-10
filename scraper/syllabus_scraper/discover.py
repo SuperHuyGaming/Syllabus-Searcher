@@ -1092,9 +1092,11 @@ def faculty_candidates(fetcher, cache=None, people_pages=None, pages_per_run=FAC
         return (when is not None, when or epoch, not from_people, page_url)
 
     ordered = sorted(entries.items(), key=sort_key)
+    read = 0
     for page_url, from_people in ordered[:pages_per_run]:
         if time.monotonic() >= deadline:
             break
+        read += 1
         links = _scrape_personal_page(fetcher, page_url, from_people, subpages_limit, deadline)
         doc = {"checkedAt": now, "links": links, "fromPeoplePage": from_people}
         _faculty_cache_save(cache, memory, f"faculty:page:{page_url}", doc)
@@ -1106,6 +1108,10 @@ def faculty_candidates(fetcher, cache=None, people_pages=None, pages_per_run=FAC
             if link not in seen_urls:
                 seen_urls.add(link)
                 urls.append(link)
+    listed = sum(1 for from_people in entries.values() if from_people)
+    log.info("discover: faculty pages: %d from people pages, %d guessed from instructor names, "
+             "%d read this run; %d syllabus links, %d off-site hosts",
+             listed, len(entries) - listed, read, len(urls), len(allowlist))
     return urls
 
 
