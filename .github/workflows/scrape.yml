@@ -115,6 +115,7 @@ jobs:
           EXA_API_KEY: ${{ matrix.environment == 'production' && secrets.EXA_API_KEY || '' }}
           SERPER_API_KEY: ${{ matrix.environment == 'production' && secrets.SERPER_API_KEY || '' }}
           JINA_API_KEY: ${{ matrix.environment == 'production' && secrets.JINA_API_KEY || '' }}
+          KEENABLE_API_KEY: ${{ matrix.environment == 'production' && secrets.KEENABLE_API_KEY || '' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           STORAGE_BUDGET_MB: ${{ vars.STORAGE_BUDGET_MB || (matrix.environment == 'staging' && '120' || '') }}
