@@ -1178,6 +1178,11 @@ def test_build_engine_queries_per_engine_and_non_gmu():
     assert search.build_engine_queries("CS 310", engine="Keenable", title="Data Structures") == (
         '"CS 310" Data Structures syllabus site:gmu.edu',
     )
+    assert search.build_engine_queries("CS 310", engine="Keenable", instructors=["Ada B Lovelace", "Alan Turing", "X Y"]) == (
+        '"CS 310" syllabus site:gmu.edu',
+        '"CS 310" Lovelace syllabus "George Mason"',
+        '"CS 310" Turing syllabus "George Mason"',
+    )
     assert search.build_engine_queries("CS 310", engine="Keenable", title="") == (
         '"CS 310" syllabus site:gmu.edu',
     )
@@ -1246,7 +1251,7 @@ def test_keenable_search_caps_num_maps_fields_and_more_engines_entry():
         {"link": "https://gmu.edu/0.pdf", "title": "T0", "snippet": "S0"},
         {"link": "https://gmu.edu/1.pdf", "title": "T1", "snippet": "S1"},
     ]
-    assert ("Keenable", "KEENABLE_API_KEY", search.keenable_search, 400, 95000, None) in search.MORE_ENGINES
+    assert ("Keenable", "KEENABLE_API_KEY", search.keenable_search, 1500, 95000, None) in search.MORE_ENGINES
 
 
 def test_tavily_fallback_runs_only_when_requested():

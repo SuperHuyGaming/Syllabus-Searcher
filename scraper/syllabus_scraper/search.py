@@ -32,7 +32,7 @@ import zipfile
 
 import requests
 
-from . import coverage, doc, listings, rules, sources
+from . import coverage, doc, listings, rules, schedule, sources
 from .listings import MAX_FILE_BYTES, dept_of
 from .parse import Row, parse_term
 from .schools import DEFAULT_SCHOOL
@@ -136,7 +136,7 @@ MAX_COURSES_NAMED = 15
 COURSE_CODE_RE = re.compile(r"\b([A-Z]{2,4})\s?(\d{3})\b")
 # Course lists, never syllabi: the catalog, the registrar's and schools' class schedules.
 LISTING_HOSTS = {"catalog.gmu.edu", "registrar.gmu.edu", "schedule.gmu.edu", "patriotweb.gmu.edu"}
-LISTING_PATH_RE = re.compile(r"/(schedules?|class-schedule|course-schedule|catalog)(/|$)", re.I)
+LISTING_PATH_RE = re.compile(r"/(schedules?|class-schedule|course-schedule|catalog|catalogarchive|requirements)(/|$)", re.I)
 
 LINK_ONLY_HOSTS = {"d101vc9winf8ln.cloudfront.net"}
 WAYBACK_HOST = "web.archive.org"
@@ -265,6 +265,9 @@ EXCLUDE_DOMAINS = (
     "advising.gmu.edu",
     "infoguides.gmu.edu",
     "masononline.gmu.edu",
+    "transferguide.admissions.gmu.edu",
+    "listings.jobs.gmu.edu",
+    "gmu-preview.courseleaf.com",
 )
 # Hosts to drop from results and leave out of queries (search engines have no exclude list).
 NO_SYLLABUS_HOSTS = frozenset(EXCLUDE_DOMAINS[4:])
@@ -289,8 +292,10 @@ def build_queries(code, school=DEFAULT_SCHOOL):
     )
 
 
-def build_engine_queries(code, *, engine="Google", title="", school=DEFAULT_SCHOOL, requested=False):
-    """Builds the ordered query list for `engine` and `code`."""
+def build_engine_queries(code, *, engine="Google", title="", school=DEFAULT_SCHOOL, requested=False,
+                         instructors=()):
+    """Builds the ordered query list for `engine` and `code`; later queries run only while the
+    earlier ones saved nothing. `instructors` are names from the schedule of classes."""
     school_key = (school or DEFAULT_SCHOOL).strip().lower()
     if school_key != DEFAULT_SCHOOL:
         primary, fallback = build_queries(code, school=school_key)
@@ -313,7 +318,12 @@ def build_engine_queries(code, *, engine="Google", title="", school=DEFAULT_SCHO
     if engine == "Exa":
         return (f"Course syllabus for George Mason University (GMU) {display}{title_part}",)
     if engine == "Keenable":
-        return (f'"{display}"{title_part} syllabus site:gmu.edu',)
+        # Keenable's free quota is large, so a course also gets a query per recent instructor.
+        # (It ignores filetype: and site: below gmu.edu, 2026-12-11.)
+        queries = [f'"{display}"{title_part} syllabus site:gmu.edu']
+        queries += [f'"{display}" {name.split()[-1]} syllabus "George Mason"' for name in list(instructors)[:2]
+                    if name.split()]
+        return tuple(queries)
 
     primary, fallback = build_queries(display, school=school_key)
     return (primary, fallback) if engine == "Google" else (primary,)
@@ -874,7 +884,8 @@ MORE_ENGINES = (
     ("Serper", "SERPER_API_KEY", serper_search, 300, None, 2400),
     ("Jina", "JINA_API_KEY", jina_search, 150, None, 900),
     # free 100,000 requests/month; the daily cap is set by run time, not quota.
-    ("Keenable", "KEENABLE_API_KEY", keenable_search, 400, 95000, None),
+    # Up to three queries a course; 1,500 a day stays well under the free 100,000 a month.
+    ("Keenable", "KEENABLE_API_KEY", keenable_search, 1500, 95000, None),
 )
 
 
@@ -1167,6 +1178,22 @@ def _skip(reasons, why):
     return "skipped"
 
 
+LEADS_TTL_DAYS = 180
+
+
+def _save_lead(db, url, display_code, data, header_content_type, now):
+    """Keeps a gmu.edu web page that links to syllabi (a course or teaching page) for discover to follow."""
+    host = (urlsplit(url).hostname or "").lower()
+    if not (host == "gmu.edu" or host.endswith(".gmu.edu")) or data[:5] == b"%PDF-":
+        return
+    if "html" not in (header_content_type or "text/html").lower():
+        return
+    if not re.search(rb"<a [^>]*href=[^>]*>[^<]*syllab", data[:500_000], re.I):
+        return
+    _ensure_ttl_index(db, "search_leads", "at", LEADS_TTL_DAYS)
+    db["search_leads"].replace_one({"_id": url}, {"_id": url, "course": display_code, "at": now}, upsert=True)
+
+
 def _process_result(
     store,
     session,
@@ -1234,6 +1261,7 @@ def _process_result(
     verified = verify_syllabus(data, target_url, compact_code, header_content_type=hdr_ct)
     if not verified:
         _record_reject(store.db, canonical_url, display_code, now)
+        _save_lead(store.db, target_url, display_code, data, hdr_ct, now)
         return _skip(reasons, "not a syllabus")
 
     content_type, text, text_hash = verified
@@ -1464,13 +1492,14 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
         compact = re.sub(r"\s+", "", display)
         title = (store.course_title(compact) if hasattr(store, "course_title") else "") or titles.get(compact, "")
         requested = demand.get(display, (0, 0))[0] > 0
-        queries = build_engine_queries(display, engine=provider, title=title, school=school, requested=requested)
+        queries = build_engine_queries(display, engine=provider, title=title, school=school, requested=requested,
+                                       instructors=[n for n, _ in schedule.instructors(store, display)])
 
         saved_for_course = 0
         answered = 0
         stop = False
         for query_idx, query in enumerate(queries):
-            if query_idx == 1 and saved_for_course > 0:
+            if query_idx >= 1 and saved_for_course > 0:
                 break
             if not tracker.spend():
                 break

@@ -41,6 +41,7 @@ from .search import INSTRUCTOR_RE, SECTION_RE, UNKNOWN_TERM, is_listing_page, is
 from .sources import wayback_url
 from .store import detect_content_type
 from .text import extract_text
+from . import extra, schedule
 from .wayback import OLDEST, canonical, cdx_query
 
 log = logging.getLogger("scraper")
@@ -825,6 +826,8 @@ FACULTY_MINUTES = 6
 FACULTY_PAGES_PER_RUN = 150
 FACULTY_SUBPAGES_LIMIT = 3
 FACULTY_REFRESH_DAYS = 30
+ARCHIVE_READS_PER_RUN = 40  # gone personal pages read from the Internet Archive instead
+ARCHIVE_NEAR = "2026"  # the archive answers with the capture nearest this
 # Confirmed GMU department faculty directory pages (checked 2026-12-09).
 PEOPLE_PAGES = [
     "https://cs.gmu.edu/people/faculty",
@@ -1004,12 +1007,23 @@ def _accept_faculty_link(link_url, page_host, allow_offsite=False):
     return False
 
 
-def _scrape_personal_page(fetcher, page_url, allow_offsite, subpages_limit, deadline):
+def _scrape_personal_page(fetcher, page_url, allow_offsite, subpages_limit, deadline, archive=None):
+    """Syllabus-looking links on a personal page and up to `subpages_limit` teaching subpages.
+    When the page is gone and `archive` (a one-item list of archive reads left) allows, its newest
+    archived copy is read instead and `archive` gets the page's URL appended."""
     res = fetcher.get(page_url, retries=1)
     html = _html_of(res, page_url)
+    base = getattr(res, "url", None) or page_url
+    from_archive = False
+    if not html and archive is not None and archive[0] > 0:
+        archive[0] -= 1
+        from_archive = True
+        html = _html_of(fetcher.get(wayback_url(ARCHIVE_NEAR, page_url), retries=1), page_url)
+        base = page_url
+        if html:
+            archive.append(page_url)
     if not html:
         return []
-    base = getattr(res, "url", None) or page_url
     page_host = _host_of(base)
     found, seen = [], set()
     subpages, seen_sub = [], {_strip_fragment(base)}
@@ -1038,15 +1052,16 @@ def _scrape_personal_page(fetcher, page_url, allow_offsite, subpages_limit, dead
     for sub_url in subpages:
         if time.monotonic() >= deadline:
             break
-        s_res = fetcher.get(sub_url, retries=1)
+        s_res = fetcher.get(wayback_url(ARCHIVE_NEAR, sub_url) if from_archive else sub_url, retries=1)
         s_html = _html_of(s_res, sub_url)
         if s_html:
-            collect(_extract_links(s_html, getattr(s_res, "url", None) or sub_url))
+            collect(_extract_links(s_html, sub_url if from_archive else getattr(s_res, "url", None) or sub_url))
     return found
 
 
 def faculty_candidates(fetcher, cache=None, people_pages=None, pages_per_run=FACULTY_PAGES_PER_RUN,
-                       subpages_limit=FACULTY_SUBPAGES_LIMIT, deadline=None, now=None, allowlist=None):
+                       subpages_limit=FACULTY_SUBPAGES_LIMIT, deadline=None, now=None, allowlist=None,
+                       missing=None, archived=None):
     """Candidate syllabus URLs from GMU faculty directory pages and stored instructor names.
     Rotates up to `pages_per_run` personal pages per run under `deadline` (FACULTY_MINUTES),
     remembering when each was checked in `faculty_pages`. Populates `allowlist` with off-site
@@ -1073,6 +1088,20 @@ def faculty_candidates(fetcher, cache=None, people_pages=None, pages_per_run=FAC
             if guess:
                 entries.setdefault(guess, False)
 
+    # Pages most likely to hold a missing course's syllabus are read first: the personal pages of
+    # who teaches it (schedule of classes), and pages search found that link to syllabi.
+    priority = set()
+    for code in sorted(missing or ()):
+        for _name, netid in schedule.instructors(cache, code):
+            if netid:
+                url = f"https://mason.gmu.edu/~{netid}/"
+                entries.setdefault(url, False)
+                priority.add(url)
+    if cache is not None and hasattr(cache, "search_leads"):
+        for url in cache.search_leads():
+            entries.setdefault(url, True)
+            priority.add(url)
+
     for page_url, from_people in entries.items():
         if from_people:
             host = _host_of(page_url)
@@ -1089,16 +1118,19 @@ def faculty_candidates(fetcher, cache=None, people_pages=None, pages_per_run=FAC
         when = states[page_url].get("checkedAt")
         if when is not None and when.tzinfo is None:
             when = when.replace(tzinfo=timezone.utc)
-        return (when is not None, when or epoch, not from_people, page_url)
+        return (when is not None, when or epoch, page_url not in priority, not from_people, page_url)
 
     ordered = sorted(entries.items(), key=sort_key)
+    archive = [ARCHIVE_READS_PER_RUN]
     read = 0
     for page_url, from_people in ordered[:pages_per_run]:
         if time.monotonic() >= deadline:
             break
         read += 1
-        links = _scrape_personal_page(fetcher, page_url, from_people, subpages_limit, deadline)
-        doc = {"checkedAt": now, "links": links, "fromPeoplePage": from_people}
+        links = _scrape_personal_page(fetcher, page_url, from_people, subpages_limit, deadline,
+                                      archive=archive if from_people else None)
+        doc = {"checkedAt": now, "links": links, "fromPeoplePage": from_people,
+               "archived": archive[-1] == page_url if len(archive) > 1 else False}
         _faculty_cache_save(cache, memory, f"faculty:page:{page_url}", doc)
         states[page_url] = doc
 
@@ -1108,10 +1140,13 @@ def faculty_candidates(fetcher, cache=None, people_pages=None, pages_per_run=FAC
             if link not in seen_urls:
                 seen_urls.add(link)
                 urls.append(link)
+                if archived is not None and states[page_url].get("archived"):
+                    archived.add(link)
     listed = sum(1 for from_people in entries.values() if from_people)
     log.info("discover: faculty pages: %d from people pages, %d guessed from instructor names, "
-             "%d read this run; %d syllabus links, %d off-site hosts",
-             listed, len(entries) - listed, read, len(urls), len(allowlist))
+             "%d teaching missing courses or found by search, %d read this run (%d from the archive); "
+             "%d syllabus links, %d off-site hosts",
+             listed, len(entries) - listed, len(priority), read, len(archive) - 1, len(urls), len(allowlist))
     return urls
 
 
@@ -1146,11 +1181,22 @@ def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_R
             if wanted(original):
                 canon = canonical(original)
                 found[canon] = max(found.get(canon) or "", timestamp)
-    allowlist = set()
+    missing = cache.missing_courses() if cache is not None and hasattr(cache, "missing_courses") else set()
+    if missing and hasattr(cache, "faculty_page"):
+        schedule.read(fetcher, cache, {code.split()[0] for code in missing}, now=now)
+    allowlist, archived = set(), set()
     for url in faculty_candidates(fetcher, cache=cache, people_pages=people_pages,
-                                  pages_per_run=faculty_pages_per_run, now=now, allowlist=allowlist):
+                                  pages_per_run=faculty_pages_per_run, now=now, allowlist=allowlist,
+                                  missing=missing, archived=archived):
         if wanted(url, allowlist=allowlist):
-            found.setdefault(canonical(url), None)
+            found.setdefault(canonical(url), ARCHIVE_NEAR if url in archived else None)
+    if missing and hasattr(cache, "faculty_page"):
+        extra_urls = extra.psych_archive(fetcher, cache, missing, now=now)
+        if hasattr(cache, "known_syllabus_urls"):
+            extra_urls += extra.sibling_guesses(fetcher, cache, missing, cache.known_syllabus_urls(), now=now)
+        for url in extra_urls:
+            if wanted(url):
+                found.setdefault(canonical(url), None)
     for seed in seeds:
         if wanted(seed):
             found.setdefault(canonical(seed), None)
