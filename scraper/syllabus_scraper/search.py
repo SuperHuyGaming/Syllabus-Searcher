@@ -63,6 +63,8 @@ SERPAPI_URL = "https://serpapi.com/search.json"  # Google results; 250 searches 
 EXA_URL = "https://api.exa.ai/search"  # Exa's own index; monthly free credit
 SERPER_URL = "https://google.serper.dev/search"  # Google results; 2,500 searches once
 JINA_URL = "https://s.jina.ai/"  # 10M tokens once, about 10,000 tokens a search
+KEENABLE_URL = "https://api.keenable.ai/v1/search"  # free 100,000 requests/month
+KEENABLE_PUBLIC_URL = "https://api.keenable.ai/v1/search/public"
 DEFAULT_DAILY_BUDGET = 95
 MAX_DAILY_BUDGET = 100
 SEARCH_COOLDOWN_DAYS = 90
@@ -310,6 +312,8 @@ def build_engine_queries(code, *, engine="Google", title="", school=DEFAULT_SCHO
         return (primary, f"{compact} syllabus gmu") if requested else (primary,)
     if engine == "Exa":
         return (f"Course syllabus for George Mason University (GMU) {display}{title_part}",)
+    if engine == "Keenable":
+        return (f'"{display}"{title_part} syllabus site:gmu.edu',)
 
     primary, fallback = build_queries(display, school=school_key)
     return (primary, fallback) if engine == "Google" else (primary,)
@@ -849,6 +853,19 @@ def jina_search(session, query, api_key, num=10):
     )
 
 
+def keenable_search(session, query, api_key=None, num=20, exclude_domains=None):
+    """One Keenable search without fetching page contents (uses /public when api_key is empty)."""
+    body = {"query": query, "max_results": num}
+    if exclude_domains:
+        body["exclude_domains"] = list(exclude_domains)
+    url = KEENABLE_URL if api_key else KEENABLE_PUBLIC_URL
+    headers = {"X-API-Key": api_key} if api_key else {"X-Keenable-Title": "Syllabus Searcher"}
+    return _call(
+        lambda: session.post(url, json=body, headers=headers, timeout=30),
+        lambda p: _items(p.get("results"), link="url")[:num],
+    )
+
+
 # Engines after Tavily, in order: (name, env var, function, daily cap, monthly cap, lifetime cap).
 MORE_ENGINES = (
     ("SerpApi", "SERPAPI_API_KEY", serpapi_search, 10, 240, None),
@@ -856,6 +873,8 @@ MORE_ENGINES = (
     # One-time grants: the daily cap only sets how fast they are used (coverage push, 2026-12-08).
     ("Serper", "SERPER_API_KEY", serper_search, 300, None, 2400),
     ("Jina", "JINA_API_KEY", jina_search, 150, None, 900),
+    # free 100,000 requests/month; the daily cap is set by run time, not quota.
+    ("Keenable", "KEENABLE_API_KEY", keenable_search, 400, 95000, None),
 )
 
 
@@ -1342,7 +1361,7 @@ def run_search(
     for name, env, fn, daily, monthly, total in MORE_ENGINES:
         key = engine_keys.get(name)
         if key:
-            if name == "Exa":
+            if name in ("Exa", "Keenable"):
                 search_fn = (lambda f, k, ex: lambda q: f(session, q, api_key=k, num=10, exclude_domains=ex))(fn, key, exclude)
             else:
                 search_fn = (lambda f, k: lambda q: f(session, q, api_key=k, num=10))(fn, key)
