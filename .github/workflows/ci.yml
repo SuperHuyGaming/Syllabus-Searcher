@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node --test test/meta.test.mjs
+      - run: node --test test/meta.test.mjs test/scheduler.test.mjs
       - run: npx --yes wrangler@4 deploy --dry-run
 
   # The virus-scan client against a real clamd, same image as docker-compose.yml.

@@ -9,13 +9,9 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Scrape syllabi
 
 on:
   schedule:
-    - cron: '0 9 * * 1' # Mondays 09:00 UTC: every source, both sites
-    # Production only: discover and search. The discover source (syllabus_scraper/discover.py) reads the
-    # Internet Archive's index slowly (~1 page a minute when busy). Daily after the search engines' caps
-    # reset at midnight UTC, plus a backup run: GitHub often skips scheduled runs (it skipped 06:30 on
-    # 2026-12-10). Odd minutes, since GitHub drops more runs at :00 and :30. The second run only uses
-    # search quota the first one left.
-    - cron: '17 5 * * *'
+    # Production only: discover and search. The Cloudflare Worker (proxy/src/scheduler.js) starts the daily
+    # (05:17 UTC) and Monday runs through the API, because GitHub creates only a few scheduled runs.
+    # This cron is a backup; it only uses search quota the Worker's run left.
     - cron: '43 13 * * *'
   workflow_dispatch:
     inputs:
@@ -115,6 +111,7 @@ jobs:
           EXA_API_KEY: ${{ matrix.environment == 'production' && secrets.EXA_API_KEY || '' }}
           SERPER_API_KEY: ${{ matrix.environment == 'production' && secrets.SERPER_API_KEY || '' }}
           JINA_API_KEY: ${{ matrix.environment == 'production' && secrets.JINA_API_KEY || '' }}
+          KEENABLE_API_KEY: ${{ matrix.environment == 'production' && secrets.KEENABLE_API_KEY || '' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           STORAGE_BUDGET_MB: ${{ vars.STORAGE_BUDGET_MB || (matrix.environment == 'staging' && '120' || '') }}

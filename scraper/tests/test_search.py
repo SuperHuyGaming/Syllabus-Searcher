@@ -880,6 +880,7 @@ class EngineSession(FakeSession):
             search.EXA_URL: {"results": [{"url": hit["u"], "title": hit["t"]}]},
             search.SERPER_URL: {"organic": [{"link": hit["u"], "title": hit["t"], "snippet": "s"}]},
             search.JINA_URL: {"data": [{"url": hit["u"], "title": hit["t"], "description": "d"}]},
+            search.KEENABLE_URL: {"results": [{"url": hit["u"], "title": hit["t"], "snippet": "s"}]},
         }[url])
 
     def get(self, url, params=None, timeout=30, headers=None):
@@ -896,6 +897,7 @@ class EngineSession(FakeSession):
     (search.exa_search, search.EXA_URL, ("x-api-key", "k")),
     (search.serper_search, search.SERPER_URL, ("X-API-KEY", "k")),
     (search.jina_search, search.JINA_URL, ("Authorization", "Bearer k")),
+    (search.keenable_search, search.KEENABLE_URL, ("X-API-Key", "k")),
 ])
 def test_each_engine_returns_google_style_items(fn, url, auth):
     session = EngineSession()
@@ -1173,6 +1175,12 @@ def test_build_engine_queries_per_engine_and_non_gmu():
     assert search.build_engine_queries("CS 310", engine="Exa", title="Data Structures") == (
         "Course syllabus for George Mason University (GMU) CS 310 Data Structures",
     )
+    assert search.build_engine_queries("CS 310", engine="Keenable", title="Data Structures") == (
+        '"CS 310" Data Structures syllabus site:gmu.edu',
+    )
+    assert search.build_engine_queries("CS 310", engine="Keenable", title="") == (
+        '"CS 310" syllabus site:gmu.edu',
+    )
 
     # Non-GMU school keeps school-neutral query without GMU / George Mason
     unc_q = search.build_engine_queries("COMP 110", engine="SerpApi", title="Intro", school="unc")
@@ -1200,6 +1208,8 @@ def test_engine_params_and_exclude_domains():
     search.jina_search(sess, "q3", api_key="k")
     search.tavily_search(sess, "q4", api_key="k", exclude_domains=search.EXCLUDE_DOMAINS)
     search.exa_search(sess, "q5", api_key="k", exclude_domains=search.EXCLUDE_DOMAINS)
+    search.keenable_search(sess, "q6", api_key="k", exclude_domains=search.EXCLUDE_DOMAINS)
+    search.keenable_search(sess, "q7", api_key=None)
 
     assert recorded[0][2] == {"engine": "google", "q": "q1", "num": 10, "gl": "us", "hl": "en", "api_key": "k"}
     assert recorded[1][2] == {"q": "q2", "num": 10, "gl": "us", "hl": "en"}
@@ -1207,6 +1217,36 @@ def test_engine_params_and_exclude_domains():
     assert recorded[2][3]["X-Respond-With"] == "no-content"
     assert recorded[3][2]["exclude_domains"] == list(search.EXCLUDE_DOMAINS)
     assert recorded[4][2]["excludeDomains"] == list(search.EXCLUDE_DOMAINS)
+    assert recorded[5] == (
+        "POST",
+        search.KEENABLE_URL,
+        {"query": "q6", "max_results": 20, "exclude_domains": list(search.EXCLUDE_DOMAINS)},
+        {"X-API-Key": "k"},
+    )
+    assert recorded[6] == (
+        "POST",
+        search.KEENABLE_PUBLIC_URL,
+        {"query": "q7", "max_results": 20},
+        {"X-Keenable-Title": "Syllabus Searcher"},
+    )
+
+
+def test_keenable_search_caps_num_maps_fields_and_more_engines_entry():
+    class CapSession:
+        def post(self, url, json=None, headers=None, timeout=30):
+            return FakeResponse(200, json_data={
+                "results": [
+                    {"url": f"https://gmu.edu/{i}.pdf", "title": f"T{i}", "snippet": f"S{i}"}
+                    for i in range(5)
+                ],
+            })
+
+    items = search.keenable_search(CapSession(), "q", api_key="k", num=2)
+    assert items == [
+        {"link": "https://gmu.edu/0.pdf", "title": "T0", "snippet": "S0"},
+        {"link": "https://gmu.edu/1.pdf", "title": "T1", "snippet": "S1"},
+    ]
+    assert ("Keenable", "KEENABLE_API_KEY", search.keenable_search, 400, 95000, None) in search.MORE_ENGINES
 
 
 def test_tavily_fallback_runs_only_when_requested():
