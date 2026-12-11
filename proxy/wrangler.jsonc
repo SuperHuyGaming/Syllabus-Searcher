@@ -9,6 +9,8 @@
 		{ "pattern": "findmysyllabus.bentruong.dev", "custom_domain": true },
 		{ "pattern": "staging.findmysyllabus.bentruong.dev", "custom_domain": true }
 	],
+	// Starts the scrape workflow (src/scheduler.js); keep in step with DISPATCHES there.
+	"triggers": { "crons": ["17 5 * * *", "7 9 * * 1"] },
 	"vars": {
 		"ORIGINS": {
 			"findmysyllabus.bentruong.dev": "d2lwb3ttduhkvw.cloudfront.net",
@@ -17,4 +19,5 @@
 	}
 	// PROXY_SECRET is set as a secret in the Cloudflare dashboard (Settings -> Variables and Secrets),
 	// with the same value as the PROXY_SECRET GitHub secret of each environment.
+	// GH_DISPATCH_TOKEN (secret): fine-grained GitHub token, this repository only, Actions: read and write.
 }

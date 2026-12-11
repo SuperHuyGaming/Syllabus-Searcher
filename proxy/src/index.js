@@ -16,6 +16,7 @@ import {
 	serializeJsonLd,
 	staticPageMeta,
 } from './meta.js';
+import { dispatchScrapes } from './scheduler.js';
 
 const API_TIMEOUT_MS = 1500; // a slow API never holds up the page: it goes out with the generic title
 // Crawlers wait longer: a cold course/professor lookup can take 2-3 s, and without it Google sees the generic title.
@@ -24,6 +25,10 @@ const CRAWLER_TIMEOUT_MS = 8000;
 const META_CACHE_SECONDS = 3600;
 
 export default {
+	async scheduled(controller, env, ctx) {
+		ctx.waitUntil(dispatchScrapes(controller.cron, env));
+	},
+
 	async fetch(request, env) {
 		const url = new URL(request.url);
 		const origin = env.ORIGINS?.[url.hostname];
