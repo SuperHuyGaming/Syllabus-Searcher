@@ -311,6 +311,26 @@ class Store:
         self.save_faculty_page("discover:instructors", {"names": result, "fetchedAt": now})
         return result
 
+    def missing_courses(self, school="gmu"):
+        """Catalog courses ("ME 151") without a syllabus, from the last coverage report."""
+        doc = self.db["coverage"].find_one({"_id": school}) or {}
+        return {code for dept in doc.get("departments") or [] for code in dept.get("missingCourses") or []}
+
+    def known_syllabus_urls(self, limit=5000):
+        """[(course, url)] of syllabi found before by discover and search."""
+        pairs = []
+        for doc in self.db["listing_pages"].find({"_id": {"$regex": "^discover:file:"}, "syllabus": True},
+                                                 {"codes": 1, "href": 1}).limit(limit):
+            for code in doc.get("codes") or []:
+                pairs.append((code, doc.get("href") or doc["_id"].removeprefix("discover:file:")))
+        for doc in self.db["search_log"].find({"saved_urls.0": {"$exists": True}}, {"course": 1, "saved_urls": 1}):
+            pairs.extend((doc.get("course") or "", url) for url in doc.get("saved_urls") or [])
+        return pairs
+
+    def search_leads(self, limit=300):
+        """Newest gmu.edu pages from search results that link to syllabi (search.py _save_lead)."""
+        return [doc["_id"] for doc in self.db["search_leads"].find({}, {"_id": 1}).sort("at", -1).limit(limit)]
+
     def course_title(self, code):
         item = self.table.get_item(Key={"PK": f"COURSE#{code}", "SK": "META"}).get("Item")
         if item:
