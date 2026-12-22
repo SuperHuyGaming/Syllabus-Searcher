@@ -191,6 +191,11 @@ def test_codes_and_terms_from_real_addresses(part, codes, term):
     assert all(c.term == term for c in hits)
 
 
+def test_business_files_name_the_year_first():
+    assert oldsites.term_of("/syllabifiles/TECM_620_2010_Spring_001.pdf") == Term("Spring", 2010)
+    assert oldsites.term_of("/syllabifiles/notes.pdf") is None
+
+
 def test_carter_school_files_named_by_number_only():
     folder = oldsites.Folder("icar.gmu.edu/", subject="CONF")
     hit = found(folder, "08FA_300-2")[0]

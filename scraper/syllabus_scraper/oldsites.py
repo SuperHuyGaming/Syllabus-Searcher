@@ -90,21 +90,25 @@ FOLDERS = [
 
 DOCUMENT = re.compile(r"\.(pdf|docx?|html?)$", re.I)
 CODE = re.compile(r"(?<![A-Za-z])([A-Za-z]{2,4})[-_ ]{0,3}(\d{3})(?!\d)")
-# The other half of a joint proposal: "CSI676_STAT656_new.doc" has its own code, "PUAD-GOVT-511" doesn't.
+# "08FA_300-2.pdf": the subject comes from the folder.
 NUMBER_ONLY = re.compile(r"^(?P<yy>\d{2})(?P<season>FA|SP|SU)_(?P<num>\d{3})(?!\d)", re.I)
 NUMBERED_TERM = re.compile(r"/(?P<year>20\d{2})_(?P<n>[123])/")  # policy.gmu.edu/syllabi/2007_3/ is Fall 2007
+YEAR_FIRST = re.compile(r"(?<!\d)(?P<year>20\d{2})[-_ ](?P<season>Fall|Spring|Summer)(?![a-z])", re.I)
 REMOVED = re.compile(r"(?<![a-z])(del|delete[sd]?|deletion|inact\w*)(?![a-z])", re.I)
 NEW = re.compile(r"(?<![a-z])new(?![a-z])", re.I)
 
 
 def term_of(path):
-    """The term an address names, or None: "/2007_3/", "08FA_300-2.pdf", "puad502_fa05.doc"."""
+    """The term an address names, or None: "/2007_3/", "08FA_300-2.pdf", "TECM_620_2010_Spring", "puad502_fa05"."""
     numbered = NUMBERED_TERM.search(path)
     if numbered:
         return Term(SEASONS[int(numbered.group("n")) - 1], int(numbered.group("year")))
     short = NUMBER_ONLY.match(path.rsplit("/", 1)[-1])
     if short:
         return Term(season_of(short.group("season")), year_of(short.group("yy")))
+    year_first = YEAR_FIRST.search(path)
+    if year_first:
+        return Term(season_of(year_first.group("season")), int(year_first.group("year")))
     return url_term(path)
 
 
