@@ -327,6 +327,7 @@ describe('catalog routes', () => {
   });
 
   test('404s for unknown courses', async () => {
+    expect((await createApp(fakes())(event('GET', '/api/courses/%ZZ'))).statusCode).toBe(400);
     const res = await createApp(fakes())(event('GET', '/api/courses/CS999'));
     expect(res.statusCode).toBe(404);
   });
