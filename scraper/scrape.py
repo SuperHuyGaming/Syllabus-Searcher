@@ -208,6 +208,8 @@ def main(argv=None):
                         help="Copy syllabus_text documents and indexes from cluster 1 to cluster N and print counts")
     parser.add_argument("--remove-url", nargs=2, metavar=("COURSE", "URL_PREFIX"),
                         help="Delete COURSE's syllabi whose source URL starts with URL_PREFIX (e.g. HIST102 https://cehd.gmu.edu/courses/)")
+    parser.add_argument("--clear-text-cluster", action="store_true",
+                        help="Staging only: delete its file copies on the search-text cluster, leaving links to the originals (--dry-run counts them)")
     parser.add_argument("--drop-old-text", action="store_true",
                         help="With --move-text N, drop cluster 1's syllabus_text after verifying all docs on cluster N and TEXT_CLUSTER=N")
     parser.add_argument("--limit", type=int, default=0, help="Stop after this many new files (per source)")
@@ -254,6 +256,16 @@ def main(argv=None):
 
     if args.remove_url:
         return remove_by_url(Store(), *args.remove_url)
+
+    if args.clear_text_cluster:
+        try:
+            cleared, size, kept = Store().pool.clear_text_cluster(dry_run=args.dry_run)
+        except ValueError as err:
+            log.error("Nothing cleared: %s", err)
+            return 1
+        log.info("%s %d file copies (%.1f MB) from the search-text cluster, kept %d without a public original",
+                 "Would delete" if args.dry_run else "Deleted", cleared, size / (1024 * 1024), kept)
+        return 0
 
     if args.drop_old_text and args.move_text is None:
         parser.error("--drop-old-text requires --move-text N")
