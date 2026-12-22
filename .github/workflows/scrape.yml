@@ -88,6 +88,7 @@ jobs:
           cache: pip
           cache-dependency-path: scraper/requirements.txt
       - name: Scrape
+        id: scrape
         if: steps.check.outputs.ready == 'true'
         working-directory: scraper
         env:
@@ -134,3 +135,26 @@ jobs:
           python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || ((github.event_name == 'schedule' && github.event.schedule != '0 9 * * 1') && 'discover,search' || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd,chss,masonkorea,seor,law,hapi,csarchive,ece,ite,ist,schar,discover')) }}" --limit "${{ inputs.limit || '400' }}" ${{ (inputs.catalog == false || (github.event_name == 'schedule' && github.event.schedule != '0 9 * * 1')) && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }} --ocr "${{ inputs.ocr || (github.event.schedule == '0 9 * * 1' && '100' || '0') }}" --check-links "${{ inputs.check_links || (github.event.schedule == '0 9 * * 1' && matrix.environment == 'production' && '100' || '0') }}"
           # --coverage on its own only computes the report and exits, so it runs after the scrape.
           if [ "${{ inputs.coverage }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then python scrape.py --coverage; fi
+      # The site reads a saved copy of the offerings list (api/src/repos/offeringssnapshot.js), so
+      # new syllabi show on professor and topic pages once this has run. Also after a failed scrape:
+      # it may have saved some.
+      - uses: actions/setup-node@v7
+        id: node
+        if: ${{ !cancelled() && contains(fromJSON('["success","failure"]'), steps.scrape.outcome) && !inputs.ocr_preview }}
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Refresh the offerings list
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: api
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_DB: ${{ matrix.environment == 'production' && 'syllabus_searcher' || 'syllabus_searcher_staging' }}
+          TABLE_NAME: ${{ matrix.environment == 'production' && 'syllabus-searcher-catalog' || 'syllabus-searcher-staging-catalog' }}
+          AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          npm ci --omit=dev
+          node scripts/refresh-offerings.js

@@ -1,4 +1,6 @@
 const { createCatalog } = require('../src/repos/catalog');
+const { createOfferingsSnapshot } = require('../src/repos/offeringssnapshot');
+const { fakeMongo } = require('./helpers/fakemongo');
 
 const record = (id) => ({ PK: 'SUMMARY', SK: id, summary: { overview: `About ${id}` }, provider: 'Gemini' });
 
@@ -207,6 +209,137 @@ describe('offerings list cache', () => {
     await catalog.deleteOffering(offering('CS310'));
     expect(await catalog.listOfferings()).toEqual([]);
     expect(state.scans).toBe(2);
+  });
+});
+
+describe('saved copy of the offerings list', () => {
+  const item = (code, instructors = ['Zhu, Ziwei']) => ({
+    PK: `COURSE#${code}`,
+    SK: `TERM#2025-fall#SEC#001#f-${code}`,
+    code,
+    termKey: '2025-fall',
+    section: '001',
+    fileId: `f-${code}`,
+    instructors,
+  });
+
+  // `table` is what DynamoDB holds; `snapshot` is the saved copy every server shares.
+  function setup({ table = [item('CS310')], db = fakeMongo() } = {}) {
+    const state = { table, scans: 0 };
+    const client = fakeClient(async (name) => {
+      if (name === 'ScanCommand') {
+        state.scans += 1;
+        await state.duringScan?.();
+        return { Items: state.table };
+      }
+      if (name === 'QueryCommand') return { Items: [] };
+      if (name === 'UpdateCommand') return { Attributes: { hasSyllabi: true } };
+      return {};
+    });
+    const snapshot = createOfferingsSnapshot({ db });
+    // Each call is a new server with nothing in memory.
+    return { state, snapshot, server: () => createCatalog({ client, tableName: 'T', snapshot }) };
+  }
+  const codes = (list) => list.map((o) => o.code).sort();
+
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-22T12:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] }));
+  afterEach(() => jest.useRealTimers());
+
+  test('a new server uses the saved copy instead of reading the whole table', async () => {
+    const { state, server } = setup();
+    await server().refreshOfferings();
+    expect(await server().listOfferings()).toEqual([
+      { code: 'CS310', display: 'CS 310', termKey: '2025-fall', section: '001', fileId: 'f-CS310', instructors: ['Zhu, Ziwei'] },
+    ]);
+    expect(state.scans).toBe(1);
+  });
+
+  test('an admin edit shows on every new server without reading the table again', async () => {
+    const { state, server } = setup({ table: [item('CS310'), item('CS367')] });
+    await server().refreshOfferings();
+    const editing = server();
+    await editing.listOfferings();
+    await editing.deleteOffering(item('CS310'));
+    await editing.updateOffering(item('CS367'), {
+      dept: 'CS', code: 'CS368', title: 'Moved', term: { key: '2025-fall', label: 'Fall 2025' }, section: '001', instructors: ['Yu, Craig'],
+    });
+    await editing.putOffering({
+      dept: 'CS', code: 'CS500', title: 'New', term: { key: '2026-1', label: 'Spring 2026' }, section: '002', instructors: ['Staff'], fileId: 'n',
+    });
+    for (const catalog of [editing, server()]) {
+      const list = await catalog.listOfferings();
+      expect(codes(list)).toEqual(['CS368', 'CS500']);
+      expect(list.find((o) => o.code === 'CS368').instructors).toEqual(['Yu, Craig']);
+    }
+    expect(state.scans).toBe(1);
+  });
+
+  test('an edit made while the table is being read is not lost', async () => {
+    const { state, server, snapshot } = setup({ table: [item('CS310'), item('CS367')] });
+    const readStarted = new Date();
+    jest.advanceTimersByTime(5000);
+    await server().deleteOffering(item('CS310'));
+    jest.advanceTimersByTime(5000);
+    // The slow read saw the table before the delete, and saves its list after it.
+    const old = state.table.map((o) => ({ key: `${o.PK}|${o.SK}`, offering: { code: o.code } }));
+    await snapshot.save({ at: readStarted, items: old });
+    expect(codes(await server().listOfferings())).toEqual(['CS367']);
+  });
+
+  test('a slow read that finishes last does not replace a newer list', async () => {
+    const { server, snapshot } = setup();
+    await snapshot.save({ at: new Date('2026-12-22T11:00:00Z'), items: [{ key: 'new', offering: { code: 'CS367' } }] });
+    await snapshot.save({ at: new Date('2026-12-22T10:50:00Z'), items: [{ key: 'old', offering: { code: 'CS310' } }] });
+    expect(codes(await server().listOfferings())).toEqual(['CS367']);
+  });
+
+  test('two servers saving the first list at once keep the newer one', async () => {
+    const db = fakeMongo();
+    const { server, snapshot } = setup({ db });
+    const old = { at: new Date('2026-12-22T10:50:00Z'), items: [{ key: 'old', offering: { code: 'CS310' } }] };
+    db.beforeNextInsert(() => snapshot.save(old));
+    await snapshot.save({ at: new Date('2026-12-22T11:00:00Z'), items: [{ key: 'new', offering: { code: 'CS367' } }] });
+    expect(codes(await server().listOfferings())).toEqual(['CS367']);
+  });
+
+  test('a deleted syllabus stays gone for a page that loads while the list is being replaced', async () => {
+    const db = fakeMongo();
+    const { state, server } = setup({ table: [item('CS310'), item('CS367')], db });
+    await server().refreshOfferings();
+    jest.advanceTimersByTime(60 * 1000);
+    await server().deleteOffering(item('CS310'));
+    jest.advanceTimersByTime(60 * 60 * 1000);
+    state.table = [item('CS367')];
+    db.afterNextRead(() => server().refreshOfferings()); // the refresh lands between the two reads
+    expect(codes(await server().listOfferings())).toEqual(['CS367']);
+  });
+
+  test('an edit made while a server reads the table for want of a copy shows there too', async () => {
+    const { state, server } = setup({ table: [item('CS310'), item('CS367')] });
+    state.duringScan = () => server().deleteOffering(item('CS310')); // after the read passed that row
+    expect(codes(await server().listOfferings())).toEqual(['CS367']);
+  });
+
+  test('a refresh after a scrape shows the new syllabi on every new server', async () => {
+    const { state, server } = setup();
+    await server().refreshOfferings();
+    jest.advanceTimersByTime(60 * 60 * 1000);
+    state.table = [item('CS310'), item('CS367')];
+    expect(await server().refreshOfferings()).toBe(2);
+    expect(codes(await server().listOfferings())).toEqual(['CS310', 'CS367']);
+  });
+
+  test('reads the table when the saved copy cannot be reached', async () => {
+    const down = async () => {
+      throw new Error('Atlas is down');
+    };
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const client = fakeClient((name) => (name === 'ScanCommand' ? { Items: [item('CS310')] } : { Items: [] }));
+    const catalog = createCatalog({ client, tableName: 'T', snapshot: { load: down, save: down, record: down } });
+    expect(codes(await catalog.listOfferings())).toEqual(['CS310']);
+    await catalog.deleteOffering(item('CS310')); // the edit itself is saved
+    await expect(catalog.refreshOfferings()).rejects.toThrow('Atlas is down');
+    console.error.mockRestore();
   });
 });
 
