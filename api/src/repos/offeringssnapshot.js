@@ -5,6 +5,7 @@
 // MongoDB collections (main cluster):
 //   offerings_snapshot { _id: 'offerings', at, data }   data = gzipped JSON of the list; at = when
 //                                                       the table read behind it started
+//                      { _id: 'topics', at, data }      the topic tags of each syllabus file
 //   offerings_changes  { _id: <offering key>, at, offering }   edits made since, applied on load
 //                                                       (offering is null once deleted)
 const { promisify } = require('util');
@@ -15,6 +16,7 @@ const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
 
 const ID = 'offerings';
+const TOPICS_ID = 'topics';
 
 // An edit made just before the table read started may have been missed by it, so keep those too.
 const OVERLAP_MS = 5 * 1000;
@@ -43,8 +45,18 @@ function createOfferingsSnapshot({ db } = {}) {
       return { at: doc.at, items: [...byKey.values()] };
     },
 
+    // [{ fileId, summary: { topics, tools } }], or null when nothing was saved yet. An edited summary
+    // shows here after the next refresh.
+    async loadTopics() {
+      const doc = await (await collection('offerings_snapshot')).findOne({ _id: TOPICS_ID });
+      return doc && JSON.parse(await gunzip(bytes(doc.data)));
+    },
+
     // Replaces the copy, unless one from a read that started later is already there.
-    async save({ at, items }, { retry = true } = {}) {
+    async save({ at, items, topics }, { retry = true } = {}) {
+      if (topics) {
+        await (await collection('offerings_snapshot')).replaceOne({ _id: TOPICS_ID }, { at, data: await gzip(JSON.stringify(topics)) }, { upsert: true });
+      }
       const data = await gzip(JSON.stringify(items));
       try {
         await (await collection('offerings_snapshot')).replaceOne({ _id: ID, at: { $lte: at } }, { at, data }, { upsert: true });

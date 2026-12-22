@@ -94,16 +94,22 @@ function createCatalog({ client, tableName = config.tableName, snapshot } = {}) 
     summariesCache = null;
     summariesScan = null;
   };
-  // The list as [{ key, offering }], read from the table.
+  // One read of the table: the list as [{ key, offering }], and the topic tags of every summary
+  // (they come at no extra cost, a scan reads those rows anyway).
   async function scanOfferings() {
     const at = new Date();
     const items = await readAll(ScanCommand, {
-      FilterExpression: 'begins_with(SK, :term)',
-      ExpressionAttributeValues: { ':term': 'TERM#' },
-      ProjectionExpression: `PK, SK, ${LISTED_FIELDS.map((f) => `#${f}`).join(', ')}`,
-      ExpressionAttributeNames: Object.fromEntries(LISTED_FIELDS.map((f) => [`#${f}`, f])),
+      FilterExpression: 'begins_with(SK, :term) OR PK = :summary',
+      ExpressionAttributeValues: { ':term': 'TERM#', ':summary': 'SUMMARY' },
+      ProjectionExpression: `PK, SK, ${LISTED_FIELDS.map((f) => `#${f}`).join(', ')}, #summary.#topics, #summary.#tools`,
+      ExpressionAttributeNames: Object.fromEntries([...LISTED_FIELDS, 'summary', 'topics', 'tools'].map((f) => [`#${f}`, f])),
     });
-    return { at, items: items.map((item) => ({ key: offeringKey(item), offering: listed(item) })) };
+    const isSummary = (item) => item.PK === 'SUMMARY';
+    return {
+      at,
+      items: items.filter((item) => !isSummary(item)).map((item) => ({ key: offeringKey(item), offering: listed(item) })),
+      topics: items.filter((item) => isSummary(item) && item.summary).map(({ SK, summary }) => ({ fileId: SK, summary })),
+    };
   }
 
   const logged = (what) => (err) => {
@@ -127,6 +133,18 @@ function createCatalog({ client, tableName = config.tableName, snapshot } = {}) 
     await snapshot.save(copy).catch(logged('offerings copy: save'));
     // Loaded again for the edits made during the read.
     return (await savedOfferings()) || offeringsOf(copy);
+  }
+
+  // From the saved copy; reading every whole summary takes about 10 s.
+  async function readSummaries() {
+    const saved = snapshot && (await snapshot.loadTopics().catch(logged('topics copy: load')));
+    if (saved) return saved;
+    const items = await queryAll({
+      KeyConditionExpression: 'PK = :pk',
+      ExpressionAttributeValues: { ':pk': 'SUMMARY' },
+      ProjectionExpression: 'SK, summary',
+    });
+    return items.filter((item) => item.summary).map((item) => ({ fileId: item.SK, summary: item.summary }));
   }
 
   // Call after a write to the table. The edit is already saved there, so a failure here only
@@ -470,18 +488,14 @@ function createCatalog({ client, tableName = config.tableName, snapshot } = {}) 
       return new Set(items.map((item) => item.SK));
     },
 
+    // The topics and tools of each syllabus file, for the topic index.
     async listSummaries() {
       const fresh = summariesCache && Date.now() - summariesCache.at < OFFERINGS_TTL_MS;
       if (fresh) return summariesCache.items;
       if (!summariesScan) {
         const gen = summariesGeneration;
-        summariesScan = queryAll({
-          KeyConditionExpression: 'PK = :pk',
-          ExpressionAttributeValues: { ':pk': 'SUMMARY' },
-          ProjectionExpression: 'SK, summary',
-        })
-          .then((items) => {
-            const list = items.filter((item) => item.summary).map((item) => ({ fileId: item.SK, summary: item.summary }));
+        summariesScan = readSummaries()
+          .then((list) => {
             if (gen === summariesGeneration) summariesCache = { at: Date.now(), items: list };
             return list;
           })
