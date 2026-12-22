@@ -294,3 +294,43 @@ describe('HomeSearch phone empty state and mobile input attributes', () => {
     expect(options[9]).toHaveTextContent('Software Engineering');
   });
 });
+
+describe('HomeSearch when the course search fails', () => {
+  const type = (value) => {
+    const input = screen.getByRole('combobox');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value } });
+    return input;
+  };
+
+  test('says the search failed instead of "Nothing matches"', async () => {
+    api.findCourses.mockRejectedValue(Object.assign(new Error('Something went wrong'), { status: 500 }));
+    renderSearch();
+    type('algorithms');
+    expect(await screen.findByText("Search isn't working right now. Try again in a moment.")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing at GMU matches/)).not.toBeInTheDocument();
+  });
+
+  test('shows why a search was refused', async () => {
+    api.findCourses.mockRejectedValue(Object.assign(new Error('Search is limited to 60 characters'), { status: 400 }));
+    renderSearch();
+    type('x'.repeat(61));
+    expect(await screen.findByText('Search is limited to 60 characters')).toBeInTheDocument();
+  });
+
+  test.each(['Enter', 'Search button'])('%s still opens a full course code', async (how) => {
+    api.findCourses.mockRejectedValue(Object.assign(new Error('Something went wrong'), { status: 500 }));
+    renderSearch();
+    const input = type('CS 310');
+    await vi.waitFor(() => {
+      if (how === 'Enter') fireEvent.keyDown(input, { key: 'Enter' });
+      else fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(screen.getByTestId('location')).toHaveTextContent('/courses/CS310');
+    });
+  });
+});
+
+test('links to the topics page, which phones have no header link for', async () => {
+  renderSearch();
+  expect(await screen.findByRole('link', { name: 'Browse topics' })).toHaveAttribute('href', '/topics');
+});

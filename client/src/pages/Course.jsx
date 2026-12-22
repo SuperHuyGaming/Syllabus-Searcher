@@ -56,8 +56,14 @@ function GradeNote() {
   );
 }
 
+// Each course gets its own page state: going from one to another starts without the first one's
+// filters and preview.
 export default function Course() {
   const { code } = useParams();
+  return <CoursePage key={code} code={code} />;
+}
+
+function CoursePage({ code }) {
   const { school } = useSchool();
   const { data: course, isPending, error } = useQuery({ queryKey: ['course', code], queryFn: () => api.course(code) });
   const [term, setTerm] = useState(ALL);
@@ -178,10 +184,9 @@ export default function Course() {
           setInstructor={setInstructor}
           instructors={instructors}
           visible={visible}
-          onPreview={({ fileId, linked, offering }) =>
+          onPreview={({ fileId, offering }) =>
             setPreview({
               fileId,
-              linked,
               title: [course.display, offering.termLabel, offering.section && `Section ${offering.section}`].filter(Boolean).join(' · '),
             })
           }
@@ -192,7 +197,6 @@ export default function Course() {
         open={Boolean(preview)}
         onClose={() => setPreview(null)}
         fileId={preview?.fileId}
-        linked={Boolean(preview?.linked)}
         title={preview?.title}
       />
     </>

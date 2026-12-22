@@ -1,6 +1,6 @@
 const config = require('../config');
 const { json, xml, binary, redirect, HttpError } = require('../lib/http');
-const { isAllowedLink } = require('../repos/files');
+const { isAllowedLink, readFileBuffer } = require('../repos/files');
 const { normalizeCourse, displayCourse, schoolOf, deptOf, deptKey, withoutSchool, DEFAULT_SCHOOL } = require('../lib/terms');
 const { courseFromPath } = require('../lib/details');
 const { mergeCourses, mergeCourse } = require('../lib/courselist');
@@ -202,12 +202,18 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
           throw new HttpError(404, `${displayCourse(code)} isn't in the ${await departments.schoolName(schoolOf(code))} catalog`);
         }
         const merged = mergeCourse(course, official);
-        const linked =
-          merged.offerings?.length && files?.linkedIds
-            ? await files.linkedIds(merged.offerings.map((o) => o.fileId))
-            : new Set();
-        const offerings = linked.size
-          ? merged.offerings.map((o) => (linked.has(o.fileId) ? { ...o, linked: true } : o))
+        const links =
+          merged.offerings?.length && files?.storedLinks
+            ? await files.storedLinks(merged.offerings.flatMap((o) => [o.fileId, o.pdfFileId]))
+            : new Map();
+        // `noPreview`: the PDF is on another address, which the site's Content-Security-Policy keeps
+        // the page from reading. It can only be opened.
+        const offerings = links.size
+          ? merged.offerings.map((o) => ({
+              ...o,
+              ...(links.get(o.fileId) === 'external' && { linked: true }),
+              ...(links.has(o.pdfFileId || o.fileId) && { noPreview: true }),
+            }))
           : merged.offerings;
         return json(
           200,
@@ -280,8 +286,14 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
       method: 'GET',
       path: /^\/api\/syllabi\/([a-f0-9]{24})$/,
       async handler({ params }) {
-        const file = await files.read('syllabi', params[0]);
+        let file = await files.read('syllabi', params[0]);
         if (!file) throw new HttpError(404, 'Syllabus not found');
+        // The file host can't add the sandbox a web page needs, so pages kept there are sent from here.
+        if (file.storage === 'r2' && file.contentType.startsWith('text/html')) {
+          const buffer = await readFileBuffer(file);
+          if (!buffer) throw new HttpError(503, 'This syllabus could not be loaded. Try again in a minute.');
+          file = { buffer, contentType: file.contentType, filename: file.filename };
+        }
         if (file.link) {
           if (!isAllowedLink(file.link)) throw new HttpError(404, 'Syllabus not found');
           // Encode spaces and other unsafe characters (Georgia Tech file names have spaces); already

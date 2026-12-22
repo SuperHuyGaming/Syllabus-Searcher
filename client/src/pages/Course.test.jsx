@@ -451,3 +451,27 @@ describe('Course page extras (freshness, share, prerequisites, PDF preview)', ()
     fetchSpy.mockRestore();
   });
 });
+
+test('opening another course clears the filters and closes the preview', async () => {
+  const offering = (code, instructor) => ({
+    id: `${code}-1`, termKey: '2024-3', termLabel: 'Fall 2024', section: '001', instructors: [instructor], fileId: 'a'.repeat(24), contentType: 'application/pdf',
+  });
+  api.course.mockImplementation(async (code) => ({
+    code, display: code.replace(/(\d)/, ' $1'), title: 'A course', school: 'gmu', dept: 'CS', prereqs: 'CS 211',
+    offerings: [offering(code, code === 'CS310' ? 'Masri, W' : 'Russell, K')],
+  }));
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  renderCourse('CS310');
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Professor' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Masri, W' }));
+  expect(await screen.findByText(/Showing 1 of/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+  await screen.findByRole('dialog');
+
+  fireEvent.click(screen.getByRole('link', { name: 'CS 211', hidden: true }));
+  expect(await screen.findByText('Russell, K')).toBeInTheDocument();
+  expect(screen.queryByText('No syllabi match those filters.')).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  vi.unstubAllGlobals();
+});
