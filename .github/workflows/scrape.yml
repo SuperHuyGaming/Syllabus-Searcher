@@ -5,7 +5,8 @@
 # so production gets the space.
 name: Scrape syllabi
 # Manual runs (and "Refresh now" on /admin) name the site, so the admin page can find its own run.
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('Scrape syllabi ({0})', inputs.environment) || 'Scrape syllabi' }}
+# A size report isn't a scrape, so its name must not match what that page looks for: "(production)".
+run-name: ${{ inputs.text_sizes && format('Text sizes, {0}', inputs.environment) || github.event_name == 'workflow_dispatch' && format('Scrape syllabi ({0})', inputs.environment) || 'Scrape syllabi' }}
 
 on:
   schedule:
@@ -59,12 +60,44 @@ on:
       ocr_preview:
         description: Only OCR this many scanned PDFs and log the text, writing nothing (skips the scrape)
         default: ''
+      text_sizes:
+        description: Only print the sizes on the search-text cluster, writing nothing (skips the scrape)
+        type: boolean
+        default: false
       check_links:
         description: Check up to this many link-only syllabi for broken URLs (blank = 100 on Mondays for production, else none)
         default: ''
 
 jobs:
+  # Read-only: prints how big the search-text cluster (TEXT_CLUSTER) and its texts are. A job of its
+  # own, so none of the scrape job's steps run and it gets no other secrets.
+  text-sizes:
+    if: ${{ inputs.text_sizes }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: scraper/requirements.txt
+      - name: Text sizes
+        working-directory: scraper
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_URI_2: ${{ secrets.MONGODB_URI_2 }}
+          MONGODB_URI_3: ${{ secrets.MONGODB_URI_3 }}
+          TEXT_CLUSTER: ${{ vars.TEXT_CLUSTER || '1' }}
+        run: |
+          pip install -q -r requirements.txt
+          python scrape.py --text-sizes
+
   scrape:
+    if: ${{ !inputs.text_sizes }}
     runs-on: ubuntu-24.04  # Playwright 1.52 installs Chromium on 24.04, not 26.04
     strategy:
       fail-fast: false
@@ -88,6 +121,7 @@ jobs:
           cache: pip
           cache-dependency-path: scraper/requirements.txt
       - name: Scrape
+        id: scrape
         if: steps.check.outputs.ready == 'true'
         working-directory: scraper
         env:
@@ -134,3 +168,26 @@ jobs:
           python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || ((github.event_name == 'schedule' && github.event.schedule != '0 9 * * 1') && 'discover,search' || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd,chss,masonkorea,seor,law,hapi,csarchive,ece,ite,ist,schar,discover')) }}" --limit "${{ inputs.limit || '400' }}" ${{ (inputs.catalog == false || (github.event_name == 'schedule' && github.event.schedule != '0 9 * * 1')) && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }} --ocr "${{ inputs.ocr || (github.event.schedule == '0 9 * * 1' && '100' || '0') }}" --check-links "${{ inputs.check_links || (github.event.schedule == '0 9 * * 1' && matrix.environment == 'production' && '100' || '0') }}"
           # --coverage on its own only computes the report and exits, so it runs after the scrape.
           if [ "${{ inputs.coverage }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then python scrape.py --coverage; fi
+      # The site reads a saved copy of the offerings list (api/src/repos/offeringssnapshot.js), so
+      # new syllabi show on professor and topic pages once this has run. Also after a failed scrape:
+      # it may have saved some.
+      - uses: actions/setup-node@v7
+        id: node
+        if: ${{ !cancelled() && contains(fromJSON('["success","failure"]'), steps.scrape.outcome) && !inputs.ocr_preview }}
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Refresh the offerings list
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: api
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_DB: ${{ matrix.environment == 'production' && 'syllabus_searcher' || 'syllabus_searcher_staging' }}
+          TABLE_NAME: ${{ matrix.environment == 'production' && 'syllabus-searcher-catalog' || 'syllabus-searcher-staging-catalog' }}
+          AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          npm ci --omit=dev
+          node scripts/refresh-offerings.js

@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from bson import ObjectId
 
 from . import rules
+from .pool import text_full
 from .text import MAX_CHARS
 
 log = logging.getLogger("scraper")
@@ -28,6 +29,7 @@ MIN_CHARS = 200  # less than this is a scan (or a cover page); a real syllabus h
 MAX_PAGES = 15  # grading, policies and the schedule are near the front
 DPI = 200
 MIN_OCR_CHARS = 500  # OCR text shorter than this isn't worth keeping
+ROOM_CHECK_EVERY = 25  # files between checks that the search-text database has room
 
 
 def available():
@@ -109,6 +111,10 @@ def run(store, fetcher, limit=50, preview=False, read=read_scan):
     log.info("OCR: %d syllabi have under %d characters of text; %d not tried yet", short, MIN_CHARS, untried)
     texts = db["syllabus_text"]
     for doc in candidates(db, limit):
+        no_room = text_full(store) if not preview and counts["tried"] % ROOM_CHECK_EVERY == 0 else ""
+        if no_room:
+            log.warning("OCR: stopped, %s", no_room)
+            break
         file_id = doc["_id"]
         counts["tried"] += 1
         data, _ = file_bytes(store.pool, getattr(store.pool, "stored_files", None), fetcher, file_id)

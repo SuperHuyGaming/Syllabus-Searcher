@@ -35,6 +35,7 @@ import requests
 from . import coverage, doc, listings, rules, schedule, sources
 from .listings import MAX_FILE_BYTES, dept_of
 from .parse import Row, parse_term
+from .pool import text_full
 from .schools import DEFAULT_SCHOOL
 from .text import MAX_CHARS, extract_text
 
@@ -1467,14 +1468,17 @@ def run_search(
 
     seen_urls = set()
     seen_hashes = set()
-    note = ""
+    note = text_full(store)
+    if note:
+        counts["full"] = True
+        log.warning("search: stopped, %s", note)
     for engine in engines:
         if counts["full"] or (limit and counts["saved"] >= limit):
             break
         note = _search_courses(store, session, engine, counts, school=school, limit=limit, delay=delay,
                                sleep=sleep, now=now, seen_urls=seen_urls, seen_hashes=seen_hashes)
         if note:
-            # Every engine picks from the same courses, so the others would find none either.
+            # No course left (every engine picks from the same ones), or no room for more text.
             log.info("search: %s", note)
             break
     rates = hit_rates(store.db, now=now)
@@ -1501,7 +1505,7 @@ def run_search(
 
 def _search_courses(store, session, engine, counts, *, school, limit, delay, sleep, now, seen_urls, seen_hashes):
     """Searches the courses next in line with one engine until its budget, the limit or storage runs out.
-    Returns the reason when no course was left to search, else ""."""
+    Returns the reason when no course was left to search or the search-text database is full, else ""."""
     provider = engine["name"]
     tracker = BudgetTracker(store.db, limit=engine["budget"], today=now.date(), **engine["tracker"])
     out = tracker.out_until()
@@ -1516,6 +1520,7 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
     titles = _course_titles(store.db, school)
     failures_in_a_row = 0
     before = counts["saved"]
+    text_note = ""
 
     for code in targets:
         if limit and counts["saved"] >= limit:
@@ -1589,6 +1594,11 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
                     url = (item.get("link") or "").strip()
                     if url:
                         query_saved_urls.append(url)
+                    if counts["saved"] % listings.ROOM_CHECK_EVERY == 0:
+                        text_note = text_full(store)
+                        if text_note:
+                            counts["full"] = True
+                            break
                 elif outcome == "hint":
                     counts["hints"] += 1
                     query_hints += 1
@@ -1614,4 +1624,4 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
             break
 
     log.info("search: %s saved %d syllabi", provider, counts["saved"] - before)
-    return ""
+    return text_note

@@ -154,6 +154,18 @@ jobs:
           sam build
           sam deploy --no-progressbar --region "$AWS_REGION" --stack-name "$STACK" --parameter-overrides "${params[@]}"
 
+      # Without a saved copy, the first visitor waits ~20 s for the whole table. The site works
+      # either way, so a failure here is a warning and the deploy goes on.
+      - name: Save the offerings list
+        if: steps.check.outputs.ready == 'true'
+        working-directory: api
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          TABLE_NAME: ${{ env.STACK }}-catalog
+        run: |
+          npm ci --omit=dev
+          node scripts/refresh-offerings.js || echo "::warning::Could not save the offerings list; professor pages may load slowly."
+
       - name: Read stack outputs
         if: steps.check.outputs.ready == 'true'
         id: stack

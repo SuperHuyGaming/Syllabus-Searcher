@@ -19,7 +19,9 @@ stored_files (api/src/repos/files.js).
     MONGODB_URI, MONGODB_URI_2, ...  clusters, main first (same database name on each: MONGODB_DB)
     STORAGE_CAP_MB                   stop filling a cluster at this size (default 470 of the 512 MB)
     STORAGE_BUDGET_MB                most this site may use in each place (unset: no limit);
-                                     staging sets it so it keeps only a sample and production gets the space
+                                     staging sets it so it keeps only a sample and production gets the space.
+                                     Such a site also puts no new files on the cluster with the search text
+                                     (TEXT_CLUSTER), unless that is the main one
 """
 
 import io
@@ -91,6 +93,24 @@ def _mb(value):
         return float(value) * MB if value not in (None, "") else None
     except ValueError:
         return None
+
+
+def text_full(store):
+    """Why no more search text ("syllabus_text") should be written, or "" while there is room.
+    Measures the cluster TEXT_CLUSTER points to (store.text_db) against its cap. "" too when it
+    can't be measured."""
+    pool = getattr(store, "pool", None)
+    text_db = getattr(store, "text_db", None)
+    main = getattr(pool, "main", None)
+    clusters = getattr(pool, "clusters", None) or []
+    member = next((m for m in clusters if text_db is not None and getattr(m, "db", None) is text_db), main)
+    if member is None:
+        return ""
+    used = member.cluster_bytes()
+    if used <= member.cap:
+        return ""
+    return (f"the search-text database (cluster {member.name}) is over its limit: "
+            f"{used / MB:.1f} MB used, limit {member.cap / MB:.0f} MB")
 
 
 class Stored(io.BytesIO):
@@ -393,6 +413,7 @@ class Pool:
             for member in members:
                 member.cap = min(cap, R2_MAX_BYTES) if isinstance(member, R2Member) else cap
         self.budget = budget
+        self.text_db = None  # the database with the search text; Store sets it (TEXT_CLUSTER)
         self._usage = {}  # member name -> [total bytes, this site's bytes], kept up to date as files are added
         self._saves = 0
 
@@ -427,7 +448,15 @@ class Pool:
             self._usage[member.name] = [member.cluster_bytes(), member.db_bytes()]
         return self._usage[member.name]
 
+    def text_only(self, member):
+        """True for the cluster a site with a budget (staging) leaves to the search text. Its files
+        there would take the room both sites' text needs. Files already there stay readable."""
+        return (self.budget is not None and self.text_db is not None and member is not self.main
+                and getattr(member, "db", None) is self.text_db)
+
     def has_room(self, member, size):
+        if self.text_only(member):
+            return False
         if isinstance(member, R2Member):
             # Always measure live from stored_files aggregation before every R2 write (AGENTS.md 9.95 GB hard cap).
             used = member.db_bytes()
@@ -609,6 +638,7 @@ class Pool:
         for member in self.members:
             total, mine = self.usage(member)
             budget = f", this site's budget {self.budget / MB:.0f} MB" if self.budget is not None else ""
+            text_only = ", search text only: no new files" if self.text_only(member) else ""
             lines.append(f"{member.label}: {total / MB:.1f} MB used of {member.cap / MB:.0f} MB, "
-                         f"this site {mine / MB:.1f} MB{budget}")
+                         f"this site {mine / MB:.1f} MB{budget}{text_only}")
         return lines

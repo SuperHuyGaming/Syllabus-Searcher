@@ -21,7 +21,7 @@ from . import doc
 from .names import full_name, needs_full_name
 from .search import INSTRUCTOR_RE
 from .pdf import PdfMaker
-from .pool import Pool, pool_uris
+from .pool import Pool, pool_uris, text_full
 from .schools import DEFAULT_SCHOOL, school_code
 from .text import extract_text
 from .topics import is_special_topics_course
@@ -29,6 +29,7 @@ from .topics import is_special_topics_course
 # Listings that never name instructors (every row says "Staff"); the name comes from the syllabus itself.
 NAMELESS_SOURCES = {"gatech-library"}
 NAME_HEAD = 6000  # syllabi name their instructor near the top
+ROOM_CHECK_EVERY = 25  # texts written between checks that the search-text database has room
 
 
 def named_instructors(offering, listed, text):
@@ -232,6 +233,7 @@ class Store:
         # Catalogs and uploads stay on the main cluster; syllabus_text follows TEXT_CLUSTER.
         self.db = self.pool.main.db
         self.text_db = get_text_db(os.environ, main_db=self.db, pool=self.pool)
+        self.pool.text_db = self.text_db
         dynamo = boto3.resource(
             "dynamodb",
             region_name=os.environ.get("AWS_REGION", "us-east-1"),
@@ -562,6 +564,10 @@ class Store:
             stream = self.pool.open(file_id)
             if stream is None:
                 continue
+            full = text_full(self) if count % ROOM_CHECK_EVERY == 0 else ""
+            if full:
+                log.warning("Not making more syllabi searchable: %s", full)
+                break
             text = extract_text(stream.read(), stream.metadata.get("contentType", ""))
             first = offerings[0]
             topic = next((o.get("topic") for o in offerings if o.get("topic")), "")
