@@ -1,7 +1,7 @@
 // Courses come from two places: GMU's catalog in MongoDB (repos/departments.js), which
 // lists every course, and DynamoDB (repos/catalog.js), which has the courses with
 // syllabi, including old ones the catalog no longer lists. These put the two together.
-const { displayCourse, parseTerm } = require('./terms');
+const { compareCodes, displayCourse, parseTerm } = require('./terms');
 
 // One department's list: every catalog course, plus syllabus courses missing from it.
 // The catalog's title wins; hasSyllabi comes from DynamoDB, and latestTermKey/Label
@@ -25,7 +25,7 @@ function mergeCourses(listed, official, latestByCode = null) {
       });
     }
   }
-  return [...byCode.values()].sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }));
+  return [...byCode.values()].sort((a, b) => compareCodes(a.code, b.code));
 }
 
 // One course page. `course` (DynamoDB) has the syllabi, `official` (catalog) the
