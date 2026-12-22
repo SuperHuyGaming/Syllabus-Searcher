@@ -227,6 +227,18 @@ def _stored_filename(source_url, content_type):
     return filename
 
 
+def catalog_table():
+    dynamo = boto3.resource(
+        "dynamodb",
+        region_name=os.environ.get("AWS_REGION", "us-east-1"),
+        endpoint_url=os.environ.get("DYNAMODB_ENDPOINT") or None,
+        # The table is provisioned (it slows down instead of costing money); back off and retry
+        # when it's busy instead of failing the run.
+        config=BotoConfig(retries={"max_attempts": 10, "mode": "adaptive"}),
+    )
+    return dynamo.Table(os.environ.get("TABLE_NAME", "SyllabusSearcher"))
+
+
 class Store:
     def __init__(self):
         self.pool = Pool.from_env()
@@ -234,15 +246,7 @@ class Store:
         self.db = self.pool.main.db
         self.text_db = get_text_db(os.environ, main_db=self.db, pool=self.pool)
         self.pool.text_db = self.text_db
-        dynamo = boto3.resource(
-            "dynamodb",
-            region_name=os.environ.get("AWS_REGION", "us-east-1"),
-            endpoint_url=os.environ.get("DYNAMODB_ENDPOINT") or None,
-            # The table is provisioned (it slows down instead of costing money); back off and retry
-            # when it's busy instead of failing the run.
-            config=BotoConfig(retries={"max_attempts": 10, "mode": "adaptive"}),
-        )
-        self.table = dynamo.Table(os.environ.get("TABLE_NAME", "SyllabusSearcher"))
+        self.table = catalog_table()
         self._curated = None
         self._special_topics = None
 

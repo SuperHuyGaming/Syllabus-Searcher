@@ -5,11 +5,11 @@ from pathlib import Path
 import pytest
 
 import scrape
-from syllabus_scraper import coscc, fullcheck, oldsites
+from syllabus_scraper import coscc, forms, fullcheck, oldsites
 from syllabus_scraper.fullcheck import Candidate, fits_title, is_full_syllabus, verified
 from syllabus_scraper.listings import SINCE
 from syllabus_scraper.parse import Term
-from syllabus_scraper.search import UNKNOWN_TERM, is_syllabus_text
+from syllabus_scraper.search import UNKNOWN_TERM
 from tests.test_wayback import OFFLINE, FakeFetcher
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -51,15 +51,14 @@ class FakeCache:
 # ---------- the two checks ----------
 
 def test_a_bare_approval_form_is_not_a_full_syllabus():
-    assert is_syllabus_text(FORM), "the ordinary check lets the form through, hence this one"
     assert not is_full_syllabus(FORM)
     assert is_full_syllabus(FORM + SYLLABUS)
     assert not is_full_syllabus("")
     # The form's own dates and percentages are not a class schedule or a grade breakdown.
     log = "Approved 05/28/20 9:01 pm, 08/25/20, 09/16/20, 12/01/20, 12/02/20, 12/14/20, 01/27/21. "
     boxes = "100% face-to-face, 50% electronically delivered, 100% electronically delivered. "
-    assert not any(fullcheck.PARTS[part].search(log + boxes) for part in ("schedule", "grading"))
-    assert fullcheck.PARTS["schedule"].search("1/24 Intro 1/31 Cells 2/7 Exam 2/14 Genes 2/21 Lab 2/28 Review")
+    assert not any(forms.PARTS[part].search(log + boxes) for part in ("schedule", "grading"))
+    assert forms.PARTS["schedule"].search("1/24 Intro 1/31 Cells 2/7 Exam 2/14 Genes 2/21 Lab 2/28 Review")
 
 
 def test_fits_title_wants_todays_title_near_the_course_number():

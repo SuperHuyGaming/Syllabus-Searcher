@@ -5,8 +5,8 @@
 # so production gets the space.
 name: Scrape syllabi
 # Manual runs (and "Refresh now" on /admin) name the site, so the admin page can find its own run.
-# A size report isn't a scrape, so its name must not match what that page looks for: "(production)".
-run-name: ${{ inputs.text_sizes && format('Text sizes, {0}', inputs.environment) || github.event_name == 'workflow_dispatch' && format('Scrape syllabi ({0})', inputs.environment) || 'Scrape syllabi' }}
+# A report isn't a scrape, so its name must not match what that page looks for: "(production)".
+run-name: ${{ inputs.text_sizes && format('Text sizes, {0}', inputs.environment) || inputs.form_report && format('Approval forms, {0}', inputs.environment) || github.event_name == 'workflow_dispatch' && format('Scrape syllabi ({0})', inputs.environment) || 'Scrape syllabi' }}
 
 on:
   schedule:
@@ -64,6 +64,10 @@ on:
         description: Only print the sizes on the search-text cluster, writing nothing (skips the scrape)
         type: boolean
         default: false
+      form_report:
+        description: Only list published entries that are just a course approval form, writing nothing (skips the scrape)
+        type: boolean
+        default: false
       check_links:
         description: Check up to this many link-only syllabi for broken URLs (blank = 100 on Mondays for production, else none)
         default: ''
@@ -96,8 +100,40 @@ jobs:
           pip install -q -r requirements.txt
           python scrape.py --text-sizes
 
+  # Read-only: lists published entries that are only a course approval form (syllabus_scraper/formreport.py),
+  # from the saved text. Like text-sizes, a job of its own; it also reads the flagged courses' listings.
+  form-report:
+    if: ${{ inputs.form_report }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: scraper/requirements.txt
+      - name: Form report
+        working-directory: scraper
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_URI_2: ${{ secrets.MONGODB_URI_2 }}
+          MONGODB_URI_3: ${{ secrets.MONGODB_URI_3 }}
+          TEXT_CLUSTER: ${{ vars.TEXT_CLUSTER || '1' }}
+          MONGODB_DB: ${{ inputs.environment == 'production' && 'syllabus_searcher' || 'syllabus_searcher_staging' }}
+          TABLE_NAME: ${{ inputs.environment == 'production' && 'syllabus-searcher-catalog' || 'syllabus-searcher-staging-catalog' }}
+          AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          pip install -q -r requirements.txt
+          python scrape.py --form-report
+
   scrape:
-    if: ${{ !inputs.text_sizes }}
+    if: ${{ !inputs.text_sizes && !inputs.form_report }}
     runs-on: ubuntu-24.04  # Playwright 1.52 installs Chromium on 24.04, not 26.04
     strategy:
       fail-fast: false
