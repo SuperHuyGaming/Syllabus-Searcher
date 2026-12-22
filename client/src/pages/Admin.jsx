@@ -211,7 +211,9 @@ function ReviewQueue({ token }) {
 
   useEffect(() => {
     function onKeyDown(e) {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Approving publishes the upload, so it takes two keys: one stray keypress can't do it.
+      const approveKeys = e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey;
+      if ((e.ctrlKey || e.metaKey || e.altKey) && !approveKeys) return;
       const target = e.target;
       if (target && target.closest?.('input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"]')) {
         return;
@@ -235,13 +237,11 @@ function ReviewQueue({ token }) {
         const prev = Math.max(0, activeIndex - 1);
         setSelectedIndex(prev);
         cardEls.current[uploads[prev]?.id]?.scrollIntoView?.({ block: 'nearest' });
-      } else if (key === 'a') {
+      } else if (approveKeys) {
+        e.preventDefault(); // Enter would also press the focused button
         const current = uploads[activeIndex];
         const act = current && cardActions.current[current.id];
-        if (act?.canApprove) {
-          e.preventDefault();
-          act.approve();
-        }
+        if (act?.canApprove && !e.repeat) act.approve();
       }
       // No single-key reject: one stray keypress could reject an upload for good.
     }
@@ -359,7 +359,7 @@ function ReviewQueue({ token }) {
             {[
               ['J', 'Next pending upload'],
               ['K', 'Previous pending upload'],
-              ['A', 'Approve selected upload'],
+              ['Ctrl+Enter', 'Approve selected upload'],
               ['?', 'Show or hide this help'],
             ].map(([key, desc]) => (
               <Stack key={key} direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>

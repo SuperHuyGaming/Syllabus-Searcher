@@ -17,7 +17,9 @@ export default function ShortText({ text, sentences = 4, after = null, ...typogr
           aria-expanded={open}
           sx={{
             ml: 0.75,
-            py: 0,
+            // Taller to tap on phones; the margin gives the height back so the lines don't move apart.
+            py: { xs: '12px', sm: 0 },
+            my: { xs: '-12px', sm: 0 },
             px: 0.5,
             minWidth: 0,
             minHeight: 0,

@@ -204,10 +204,10 @@ export default function LandingHero() {
                     }),
                   },
                   '& .MuiOutlinedInput-notchedOutline': {
-                    borderColor: 'var(--mui-palette-surface-line)',
+                    borderColor: 'var(--mui-palette-surface-lineStrong)',
                   },
                   '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': {
-                    borderColor: 'var(--mui-palette-surface-lineStrong)',
+                    borderColor: 'text.primary',
                   },
                   '& .MuiOutlinedInput-root.Mui-focused': {
                     boxShadow:
@@ -218,7 +218,6 @@ export default function LandingHero() {
                     borderWidth: 2,
                   },
                   '& .MuiAutocomplete-clearIndicator': { color: 'text.secondary' },
-                  '& input::placeholder': { color: 'text.secondary', opacity: 0.85 },
                 })}
               />
             )}

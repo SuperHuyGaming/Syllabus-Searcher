@@ -495,7 +495,7 @@ export default function Home() {
                 justifyContent: 'space-between',
               }}
             >
-              <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+              <Typography role="status" variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
                 {isPending || error
                   ? 'Course catalog'
                   : missingOnly

@@ -1,7 +1,7 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import Layout from './Layout';
@@ -53,15 +53,22 @@ function installMatchMedia(initialDark = false) {
   };
 }
 
-function renderLayout() {
+function BackButton() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(-1)}>Back</button>;
+}
+
+function renderLayout(entries = ['/']) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <ThemeProvider theme={theme} defaultMode="system">
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={['/']}>
+        <MemoryRouter initialEntries={entries}>
           <Routes>
             <Route element={<Layout />}>
               <Route index element={<div>Home stub</div>} />
+              <Route path="privacy" element={<Link to="/search">Go on</Link>} />
+              <Route path="search" element={<><input aria-label="Search box" autoFocus /><BackButton /></>} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -147,6 +154,33 @@ describe('Header and footer navigation', () => {
     const footerNav = await screen.findByRole('navigation', { name: 'Footer' });
     fireEvent.click(within(footerNav).getByRole('button', { name: 'Report a bug' }));
     expect(await screen.findByRole('dialog', { name: 'Report a bug' })).toBeInTheDocument();
+  });
+});
+
+describe('Opening another page', () => {
+  test('starts at the top with focus in the page, and Back keeps the browser scroll position', async () => {
+    window.scrollTo = vi.fn();
+    renderLayout();
+    const main = screen.getByRole('main');
+    expect(main).not.toHaveFocus();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+
+    const footer = await screen.findByRole('navigation', { name: 'Footer' });
+    const link = within(footer).getByRole('link', { name: 'Privacy' });
+    link.focus();
+    fireEvent.click(link);
+    await waitFor(() => expect(main).toHaveFocus());
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+
+    // A page that puts the cursor in its own search box keeps it there.
+    fireEvent.click(screen.getByRole('link', { name: 'Go on' }));
+    expect(await screen.findByLabelText('Search box')).toHaveFocus();
+    expect(window.scrollTo).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByRole('link', { name: 'Go on' });
+    expect(window.scrollTo).toHaveBeenCalledTimes(2);
   });
 });
 

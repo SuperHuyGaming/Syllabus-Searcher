@@ -8,7 +8,7 @@ import { DEFAULT_SCHOOL } from '../lib/courses';
 import { countLabel } from '../lib/plural';
 import { SITE_NAME, usePageMeta } from '../lib/seo';
 import { useSchool } from '../components/School';
-import { eyebrowAccentSx, eyebrowSx, RADIUS } from '../theme';
+import { eyebrowAccentSx, eyebrowSx, RADIUS, screenReaderOnlySx } from '../theme';
 
 export default function Topics() {
   const { school } = useSchool();
@@ -84,9 +84,13 @@ export default function Topics() {
             }}
           />
 
-          {visible.length === 0 ? (
-            <Typography color="text.secondary">No topics or tools match “{filter.trim()}”.</Typography>
-          ) : (
+          <Box role="status" sx={visible.length > 0 ? screenReaderOnlySx : { color: 'text.secondary' }}>
+            {q &&
+              (visible.length > 0
+                ? countLabel(visible.length, 'topic matches', 'topics match')
+                : `No topics or tools match “${filter.trim()}”.`)}
+          </Box>
+          {visible.length > 0 && (
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }} aria-label="Topics and tools">
               {visible.map(({ tag, count }) => (
                 <Chip

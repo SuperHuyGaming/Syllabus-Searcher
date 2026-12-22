@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
+import pytest
 from bson import ObjectId
 
 from syllabus_scraper import pool as pool_module
@@ -323,3 +325,37 @@ def test_text_on_the_main_cluster_does_not_stop_files_there():
     main.sizes[1] = 130 * MB
     pool._usage.clear()
     assert pool.save(b"x" * MB, "b.pdf", {}) is not None and second.names() == ["b.pdf"]
+
+
+def staging_pool(db_name="syllabus_searcher_staging", budget=120):
+    main, second = FakeMember("1", 100, 10), FakeMember("2", 400, 60)
+    main.db, second.db = SimpleNamespace(name=db_name), SimpleNamespace(name=db_name)
+    index = FakeIndex()
+    pool = Pool([main, second], cap=470 * MB, budget=budget and budget * MB, stored_files=index)
+    pool.text_db = second.db
+    return pool, main, second, index
+
+
+def test_clearing_the_text_cluster_leaves_a_link_to_each_original():
+    pool, main, second, index = staging_pool()
+    kept = main.upload(b"main", "m.pdf", {"sourceUrl": "https://cs.gmu.edu/m.pdf"})
+    gone = second.upload(b"copy", "a.pdf", {"sourceUrl": "https://cs.gmu.edu/a.pdf", "contentType": "application/pdf"})
+    upload = second.upload(b"student", "u.pdf", {"contentType": "application/pdf"})
+
+    assert pool.clear_text_cluster(dry_run=True) == (1, 4, 1)
+    assert pool.open(gone) is not None
+
+    assert pool.clear_text_cluster() == (1, 4, 1)
+    assert pool.open(gone) is None
+    link = index.find_one({"_id": ObjectId(gone)})
+    assert link["link"] == "https://cs.gmu.edu/a.pdf" and link["metadata"]["contentType"] == "application/pdf"
+    # A file with no public original stays, and so does everything on the main cluster.
+    assert pool.open(upload) is not None and pool.open(kept) is not None
+
+
+def test_only_staging_can_clear_the_text_cluster():
+    for pool, _, second, _ in (staging_pool(db_name="syllabus_searcher"), staging_pool(budget=None)):
+        second.upload(b"copy", "a.pdf", {"sourceUrl": "https://cs.gmu.edu/a.pdf"})
+        with pytest.raises(ValueError):
+            pool.clear_text_cluster()
+        assert second.names() == ["a.pdf"]
