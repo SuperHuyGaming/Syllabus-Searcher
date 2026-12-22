@@ -33,6 +33,7 @@ import zipfile
 import requests
 
 from . import coverage, doc, listings, rules, schedule, sources
+from .forms import is_bare_form
 from .listings import MAX_FILE_BYTES, dept_of
 from .parse import Row, parse_term
 from .pool import text_full
@@ -376,10 +377,11 @@ def extract_document_text(data, content_type):
 
 
 def is_syllabus_text(text):
-    """True when extracted text contains at least MIN_SYLLABUS_KEYWORDS syllabus markers."""
+    """True when extracted text contains at least MIN_SYLLABUS_KEYWORDS syllabus markers and isn't a
+    course approval form with no syllabus attached."""
     lower = (text or "").lower()
     matches = sum(1 for kw in SYLLABUS_KEYWORDS if kw in lower)
-    return matches >= MIN_SYLLABUS_KEYWORDS
+    return matches >= MIN_SYLLABUS_KEYWORDS and not is_bare_form(text)
 
 
 def compute_text_hash(text):

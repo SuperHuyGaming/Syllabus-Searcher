@@ -3,8 +3,8 @@
 A file called "AVT685.doc" says which course it is about, not what it holds. Two things go wrong:
 
 - Course proposals are an approval form with a syllabus attached, or with nothing attached. The form
-  alone says "Attach Syllabus", names the course and lists prerequisites, which is enough for
-  search.is_syllabus_text, so is_full_syllabus asks for the parts only a real syllabus has.
+  alone says "Attach Syllabus", names the course and lists prerequisites, which is enough for a
+  keyword count, so is_full_syllabus (forms.py) asks for the parts only a real syllabus has.
 - Old files keep old course numbers, and GMU has reused some, so fits_title compares the text
   around the course number with the course's title in today's catalog.
 
@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 from . import docx
 from .discover import instructor_in_text, section_in_text
+from .forms import MIN_PARTS, is_full_syllabus
 from .listings import Listed
 from .parse import Row, Term, parse_term
 from .search import UNKNOWN_TERM, _should_skip_course
@@ -34,21 +35,6 @@ DRY_READS = 8  # without a database there are no missing courses to aim at, so o
 FAILURES_IN_A_ROW = 5  # then the site is taken to be down, and the rest waits for the next run
 GIVE_UP_AFTER = 3  # runs in which a file didn't answer; then it counts as gone
 TEXT_HEAD = 8000
-
-# Parts of a syllabus that an approval form doesn't have. The form has its own percentages ("100% face-to-face")
-# and dates ("12/21/18 4:27 am"), which don't count.
-PARTS = {
-    "office hours": r"office hours?",
-    "grading": r"grading (?:scale|policy|criteria|system|breakdown)|grade distribution|final grades?\b"
-               r"|(?:\d{1,3}\s?%(?!\s*(?:electronic|face)).{0,200}?){3}|(?:\d{1,3}\s?(?:points|pts)\b.{0,200}?){3}",
-    "readings": r"required (?:text|reading|book|material)|text ?books?\b|\breadings?\s*:|\bisbn",
-    "schedule": r"course outline|(?:class|course|weekly|tentative) (?:schedule|calendar)\b|(?:\bweek\s*(?:\d+|one|two|three)\b.{0,1500}?){3}"
-                r"|(?:\b(?:class|session|lecture)\s*#?\d+\b.{0,1500}?){4}|(?:(?<![/\d])\d{1,2}/\d{1,2}(?![/\d]).{0,300}?){6}",
-    "policies": r"honor (?:code|system)|academic integrity|plagiari|disabilit|attendance"
-                r"|late (?:work|assignment|paper|submission)",
-}
-PARTS = {name: re.compile(pattern, re.I | re.S) for name, pattern in PARTS.items()}
-MIN_PARTS = 3
 
 TITLE_STOP = {"with", "from", "into", "introduction", "intro", "advanced", "topics", "special", "selected",
               "seminar", "course"}
@@ -66,10 +52,6 @@ class Candidate:
     term: Term = None  # when the address names it
     rank: tuple = ()  # the highest is read first
     parts: int = MIN_PARTS  # PARTS it must have
-
-
-def is_full_syllabus(text, parts=MIN_PARTS):
-    return sum(1 for pattern in PARTS.values() if pattern.search(text or "")) >= parts
 
 
 def fits_title(code, title, text):
