@@ -155,7 +155,13 @@ export default function Search() {
         </Box>
       )}
 
-      {!q.trim() && !isFetching && (
+      {q.trim().length === 1 && (
+        <Alert severity="info" sx={{ mb: 2.5 }}>
+          Type at least 2 characters to search.
+        </Alert>
+      )}
+
+      {q.trim().length < 2 && !isFetching && (
         <Grid container spacing={2.5}>
           <Grid size={{ xs: 12, md: 6 }}>
             <Paper variant="outlined" sx={{ p: 2.5, height: '100%' }}>

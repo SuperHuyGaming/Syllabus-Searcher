@@ -79,6 +79,14 @@ export default function Home() {
   const [onlyWithSyllabi, setOnlyWithSyllabi] = useState(false);
   const [filterText, setFilterText] = useState('');
   const [showAll, setShowAll] = useState(false);
+  // The filter was typed for one subject's courses, however the visitor gets to the next one.
+  const subject = `${school?.key} ${params.get('dept')}`;
+  const [seenSubject, setSeenSubject] = useState(subject);
+  if (subject !== seenSubject) {
+    setSeenSubject(subject);
+    setFilterText('');
+    setShowAll(false);
+  }
   const [copiedLink, setCopiedLink] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [searchMode, setSearchMode] = useState('subject');
@@ -154,11 +162,7 @@ export default function Home() {
   }
 
   // The address keeps the school and a department other than the default, so links can be shared.
-  const pick = (d) => {
-    setFilterText('');
-    setShowAll(false);
-    setParams({ school: school.key, dept: d.display });
-  };
+  const pick = (d) => setParams({ school: school.key, dept: d.display });
 
   // The panel and the course list belong to a picked subject: they show once one is picked,
   // and step aside while the visitor is choosing a different school (Rate My Professors style).

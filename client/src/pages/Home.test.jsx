@@ -286,3 +286,25 @@ test('the course count is announced to screen readers when filters change', asyn
   const count = await screen.findByText(/showing 1 course/);
   expect(count).toHaveAttribute('role', 'status');
 });
+
+test('opening another subject clears the course filter', async () => {
+  api.departments.mockResolvedValue({
+    school: 'gmu',
+    departments: [
+      { code: 'CS', display: 'CS', name: 'Computer Science', courses: 1, withSyllabi: 1 },
+      { code: 'SWE', display: 'SWE', name: 'Software Engineering', courses: 1, withSyllabi: 1 },
+    ],
+  });
+  api.courses.mockImplementation(async (dept) =>
+    dept === 'SWE'
+      ? { dept, display: dept, name: 'Software Engineering', courses: [{ code: 'SWE432', display: 'SWE 432', title: 'Web', hasSyllabi: true }] }
+      : { dept, display: dept, name: 'Computer Science', courses: [{ code: 'CS310', display: 'CS 310', title: 'Data Structures', hasSyllabi: true }] }
+  );
+  renderHome('/?school=gmu&dept=CS');
+  fireEvent.change(await screen.findByLabelText(/Filter courses/), { target: { value: '310' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Change subject' }));
+  fireEvent.click(await screen.findByRole('link', { name: /Software Engineering/ }));
+  await screen.findAllByText('SWE 432');
+  expect(screen.getByLabelText(/Filter courses/)).toHaveValue('');
+  expect(screen.queryByText(/match “310”|match "310"/)).not.toBeInTheDocument();
+});
