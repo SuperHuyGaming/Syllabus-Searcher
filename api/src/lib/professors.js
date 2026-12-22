@@ -28,32 +28,35 @@ function groupByProfessor(offerings) {
     }
   }
 
-  const merge = (slug, into) => {
-    into.offerings.push(...byName.get(slug).offerings);
-    byName.delete(slug);
+  // Each professor's name parts, and the professors by surname, worked out once: with thousands of
+  // names, comparing each to every other took seconds.
+  const bySurname = new Map();
+  const people = [...byName.values()].map((professor) => {
+    const [last, first = ''] = professor.name.split(',').map((part) => plain(part.trim()));
+    const person = { professor, last, first: first.replace('.', ''), bare: !professor.name.includes(',') };
+    if (!bySurname.has(last)) bySurname.set(last, []);
+    bySurname.get(last).push(person);
+    return person;
+  });
+  const mergeIntoOnly = (person, matches) => {
+    if (matches.length !== 1) return;
+    matches[0].professor.offerings.push(...person.professor.offerings);
+    byName.delete(person.professor.slug);
+    person.merged = true;
   };
 
   // "Zhu, Z" (a syllabus whose text didn't spell the name out) joins "Zhu, Ziwei"
   // when that's the only full name with the same surname and initial.
-  for (const [slug, professor] of byName) {
-    const [last, first = ''] = professor.name.split(',').map((part) => plain(part.trim()));
-    if (first.replace('.', '').length !== 1) continue;
-    const matches = [...byName.values()].filter((p) => {
-      const [otherLast, otherFirst = ''] = p.name.split(',').map((part) => plain(part.trim()));
-      return otherLast === last && otherFirst.length > 1 && otherFirst.startsWith(first[0]);
-    });
-    if (matches.length === 1) merge(slug, matches[0]);
+  for (const person of people) {
+    if (person.first.length !== 1) continue;
+    mergeIntoOnly(person, bySurname.get(person.last).filter((p) => p.first.length > 1 && p.first.startsWith(person.first)));
   }
 
   // "Abdelmoumin" (from a multi-instructor row) joins "Abdelmoumin, G" when that's
   // the only professor with the surname. With two ("Chen, J" and "Chen, S") it stays apart.
-  for (const [slug, professor] of byName) {
-    if (professor.name.includes(',')) continue;
-    const surname = plain(professor.name);
-    const matches = [...byName.values()].filter((p) => plain(p.name).startsWith(`${surname},`));
-    if (matches.length !== 1) continue;
-    matches[0].offerings.push(...professor.offerings);
-    byName.delete(slug);
+  for (const person of people) {
+    if (!person.bare) continue;
+    mergeIntoOnly(person, bySurname.get(person.last).filter((p) => !p.bare && !p.merged));
   }
 
   return [...byName.values()]
