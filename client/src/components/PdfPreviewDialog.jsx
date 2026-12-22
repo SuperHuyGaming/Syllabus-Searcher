@@ -23,16 +23,19 @@ import { syllabusUrl } from '../api';
 // pdf.js is large, so it is only downloaded when a student opens a preview.
 const PdfViewer = lazy(() => import('./PdfViewer'));
 
-export default function PdfPreviewDialog({ open, onClose, fileId, linked = false, title = 'Syllabus preview' }) {
+// Some files are on another address (/api/syllabi redirects there), which the site's
+// Content-Security-Policy keeps the page from reading: those get a link to open them instead.
+export default function PdfPreviewDialog({ open, onClose, fileId, title = 'Syllabus preview' }) {
   const theme = useTheme();
   const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
   const [result, setResult] = useState(null);
 
   useEffect(() => {
-    if (!open || !fileId || linked) return undefined;
+    if (!open || !fileId) return undefined;
     const controller = new AbortController();
-    fetch(syllabusUrl(fileId), { signal: controller.signal })
+    fetch(syllabusUrl(fileId), { signal: controller.signal, redirect: 'manual' })
       .then((res) => {
+        if (res.type === 'opaqueredirect') return null;
         if (!res.ok) throw new Error(`Could not load syllabus (${res.status})`);
         return res.arrayBuffer();
       })
@@ -46,13 +49,14 @@ export default function PdfPreviewDialog({ open, onClose, fileId, linked = false
         setResult({ fileId, data: null, error: err?.message || 'Could not load this PDF' });
       });
     return () => controller.abort();
-  }, [open, fileId, linked]);
+  }, [open, fileId]);
 
-  const active = open && fileId && !linked;
+  const active = open && fileId;
   const current = active && result?.fileId === fileId ? result : null;
   const loading = Boolean(active && !current);
   const error = current?.error || null;
   const pdfData = current?.data || null;
+  const linked = Boolean(current && !error && !pdfData);
 
   const url = fileId ? syllabusUrl(fileId) : '';
 
@@ -90,7 +94,7 @@ export default function PdfPreviewDialog({ open, onClose, fileId, linked = false
             Could not load this preview: {error}
           </Alert>
         )}
-        {!loading && !error && (linked || pdfData) && (
+        {current && !error && (
           <ErrorBoundary message="Could not show this PDF">
             <Suspense
               fallback={

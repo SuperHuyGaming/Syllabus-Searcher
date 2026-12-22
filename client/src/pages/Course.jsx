@@ -180,10 +180,9 @@ function CoursePage({ code }) {
           setInstructor={setInstructor}
           instructors={instructors}
           visible={visible}
-          onPreview={({ fileId, linked, offering }) =>
+          onPreview={({ fileId, offering }) =>
             setPreview({
               fileId,
-              linked,
               title: [course.display, offering.termLabel, offering.section && `Section ${offering.section}`].filter(Boolean).join(' · '),
             })
           }
@@ -194,7 +193,6 @@ function CoursePage({ code }) {
         open={Boolean(preview)}
         onClose={() => setPreview(null)}
         fileId={preview?.fileId}
-        linked={Boolean(preview?.linked)}
         title={preview?.title}
       />
     </>

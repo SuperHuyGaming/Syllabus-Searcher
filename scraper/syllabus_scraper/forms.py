@@ -42,6 +42,20 @@ FORM_WORDS = [re.compile(pattern, re.I) for pattern in (
 MIN_FORM_WORDS = 2  # a syllabus may mention one: "approved by the Graduate Council"
 
 
+# Where a form names the course it is for. Other codes on it are prerequisites and equivalent courses.
+FORM_COURSE = re.compile(
+    r"\bViewing:\s*(?P<a>[A-Z]{2,5})\s*(?P<b>\d{3})\b"
+    r"|\bSubject Code:\s*(?P<c>[A-Z]{2,5})\b.{0,80}?\bCourse Number:\s*(?P<d>\d{3})\b",
+    re.S,
+)
+
+
+def form_course(text):
+    """The course an approval form says it is for ("CHEM446"), or None when the text has no such line."""
+    match = FORM_COURSE.search(text or "")
+    return "".join(part for part in match.groups() if part) if match else None
+
+
 def is_full_syllabus(text, parts=MIN_PARTS):
     return sum(1 for pattern in PARTS.values() if pattern.search(text or "")) >= parts
 

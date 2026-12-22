@@ -67,6 +67,7 @@ describe('analytics events', () => {
     });
     expect(parseEvent({ ...base, referrer: 'staging.findmysyllabus.bentruong.dev' }, { userAgent: ua, siteHosts: ['bentruong.dev'] }).referrer).toBeNull();
     expect(parseEvent({ ...base, referrer: 'javascript:alert(1)' }, { userAgent: ua }).referrer).toBeNull();
+    expect(parseEvent({ ...base, referrer: `${'a.'.repeat(130)}com` }, { userAgent: ua }).referrer).toBeNull();
     expect(parseEvent(base, { userAgent: 'Googlebot/2.1' })).toBeNull();
     expect(parseEvent(base, { userAgent: '' })).toBeNull();
     expect(isBot('HeadlessChrome/120')).toBe(true);

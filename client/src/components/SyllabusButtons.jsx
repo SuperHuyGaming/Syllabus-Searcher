@@ -17,7 +17,8 @@ export default function SyllabusButtons({ offering, hidePdfOnMobile = false, onP
   const viewId = isPhone && offering.pdfFileId ? offering.pdfFileId : offering.fileId;
   const newTab = isPhone ? {} : { target: '_blank', rel: 'noopener' };
   const previewFileId = offering.pdfFileId || (offering.contentType === 'application/pdf' ? offering.fileId : null);
-  const previewLinked = Boolean(!offering.pdfFileId && offering.linked);
+  // A PDF on another address (`linked`, `noPreview`) can't be read by the page, only opened.
+  const canPreview = previewFileId && !offering.noPreview && !(offering.linked && !offering.pdfFileId);
   return (
     <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
       <Button
@@ -35,11 +36,11 @@ export default function SyllabusButtons({ offering, hidePdfOnMobile = false, onP
       >
         View syllabus
       </Button>
-      {onPreview && previewFileId && !previewLinked && (
+      {onPreview && canPreview && (
         <Button
           variant="outlined"
           startIcon={<VisibilityIcon />}
-          onClick={() => onPreview({ fileId: previewFileId, linked: previewLinked })}
+          onClick={() => onPreview({ fileId: previewFileId })}
           sx={{
             minHeight: { xs: 44, sm: 40 },
             px: { xs: 1.25, sm: 2 },
