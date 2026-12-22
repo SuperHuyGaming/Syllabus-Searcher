@@ -1,6 +1,6 @@
 // Reads every offering from the DynamoDB table and replaces the saved copy the API loads
-// (src/repos/offeringssnapshot.js), so no visitor waits ~20 s for that read. Only reads the
-// table; it writes the copy to MongoDB.
+// (src/repos/offeringssnapshot.js), with the topic tags, so no visitor waits ~20 s for that read.
+// Only reads the table; it writes the copy to MongoDB.
 //
 // Uses TABLE_NAME, AWS_REGION, MONGODB_URI and MONGODB_DB like the API. GitHub runs it after
 // each scrape and each deploy.
