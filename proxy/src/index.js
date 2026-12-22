@@ -61,6 +61,9 @@ export default {
 			out.headers.set('location', `https://${url.hostname}${location.slice(origin.length + 8)}`);
 		}
 
+		// API responses are data and files, not app pages. Some syllabi are HTML and must arrive as they are.
+		if (url.pathname.startsWith('/api/')) return out;
+
 		if (request.method !== 'GET' || res.status !== 200 || !(out.headers.get('content-type') || '').includes('text/html')) return out;
 		const site = `https://${url.hostname}`;
 		const timeoutMs = isCrawler(request.headers.get('user-agent')) ? CRAWLER_TIMEOUT_MS : API_TIMEOUT_MS;
