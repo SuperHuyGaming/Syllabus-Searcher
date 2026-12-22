@@ -19,7 +19,7 @@ from urllib.parse import unquote
 
 from . import docx, rules, sources
 from .parse import Row, Term
-from .text import extract_text
+from .text import extract_text, stored_text
 from .topics import (
     extract_raw_text,
     extract_topic_from_listing,
@@ -151,12 +151,10 @@ def text_doc(row, codes, text, topic=None):
         "section": row.section,
         "instructors": row.instructors,
         "source": row.source,
-        "text": text,
+        "text": stored_text(text, topic),
     }
     if topic:
         doc["topic"] = topic
-        if topic.lower() not in (text or "").lower():
-            doc["text"] = f"{topic}\n{text}".strip() if text else topic
     return doc
 
 
