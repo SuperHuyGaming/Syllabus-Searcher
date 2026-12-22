@@ -1,10 +1,16 @@
 import { useState } from 'react';
 import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { browserDeclines, isOptedOut, setOptOut } from '../lib/analytics';
+import { SITE_NAME, usePageMeta } from '../lib/seo';
 import { eyebrowAccentSx, eyebrowSx } from '../theme';
 
 // What the site measures, and a switch to stop it in this browser.
 export default function Privacy() {
+  usePageMeta({
+    title: `Privacy · ${SITE_NAME}`,
+    description: 'What findmysyllabus counts about how the site is used, and how to turn it off in your browser.',
+    canonical: '/privacy',
+  });
   const [optedOut, setOptedOut] = useState(() => isOptedOut());
   const declines = browserDeclines();
 

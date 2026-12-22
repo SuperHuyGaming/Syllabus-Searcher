@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -108,7 +108,7 @@ describe('Home landing state', () => {
     renderHome('/');
     expect(screen.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeInTheDocument();
     expect(screen.getByLabelText('Your school')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Browse George Mason University' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Browse George Mason University' })).toHaveAttribute('href', '/?school=gmu');
     // The landing is for every school, so it shows no GMU course.
     expect(screen.queryByTestId('landing-course-preview')).not.toBeInTheDocument();
     expect(api.course).not.toHaveBeenCalled();
@@ -118,10 +118,10 @@ describe('Home landing state', () => {
 
   test('picking GMU shows only the search; the At a glance panel waits for a subject', async () => {
     renderHome('/');
-    fireEvent.click(screen.getByRole('button', { name: 'Browse George Mason University' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Browse George Mason University' }));
 
-    expect(localStorage.getItem('school')).toBe('gmu');
     expect(await screen.findByRole('heading', { name: /Find a syllabus at George Mason University/ })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem('school')).toBe('gmu'));
     expect(screen.getByLabelText('Subject, course or professor at GMU')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'I want a different school' })).toBeInTheDocument();
     expect(screen.queryByText(/At a glance/)).not.toBeInTheDocument();

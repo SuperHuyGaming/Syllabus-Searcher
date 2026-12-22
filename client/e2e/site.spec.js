@@ -321,7 +321,7 @@ test('landing page Browse George Mason University link selects GMU', async ({ pa
   await expect(page.getByLabel('Your school')).toBeVisible();
   await expect(page.getByTestId('landing-course-preview')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Browse George Mason University' }).click();
+  await page.getByRole('link', { name: 'Browse George Mason University' }).click();
   await expect(page).toHaveURL(/\/\?school=gmu$/);
   await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
   await expect(page.getByText(/At a glance/)).toHaveCount(0);

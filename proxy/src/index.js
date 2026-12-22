@@ -57,6 +57,9 @@ export default {
 		});
 
 		const out = new Response(res.body, res);
+		// Staging is a copy of the live site, so search engines are asked not to list any of it. Its robots.txt
+		// still lets them in: a page they may not fetch is a page whose noindex they never see.
+		if (url.hostname.startsWith('staging.')) out.headers.set('x-robots-tag', 'noindex');
 		const location = out.headers.get('location');
 		if (location?.startsWith(`https://${origin}`)) {
 			out.headers.set('location', `https://${url.hostname}${location.slice(origin.length + 8)}`);
