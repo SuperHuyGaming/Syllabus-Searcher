@@ -301,6 +301,7 @@ describe('Cloudflare R2 stored files', () => {
 
     const linked = await files.linkedIds([r2Id, linkedId]);
     expect([...linked]).toEqual([linkedId]);
+    expect(await files.storedLinks([r2Id, linkedId, null])).toEqual(new Map([[r2Id, 'r2'], [linkedId, 'external']]));
   });
 
   test('removing an R2 record deletes the R2 object when credentials are configured', async () => {

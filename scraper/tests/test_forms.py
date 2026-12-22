@@ -69,6 +69,25 @@ def test_search_refuses_a_bare_form_and_keeps_one_with_a_syllabus():
     assert search.verify_syllabus(html(FORM + SYLLABUS), url, "BIOL326")
 
 
+# Real forms: each names its course once and other courses in its lists.
+@pytest.mark.parametrize("own, other, form", [
+    ("CHEM446", "CHEM331", "Course Change Request Viewing: CHEM 446 : Bioinorganic Chemistry Corequisite: CHEM 331 and CHEM 336. "),
+    ("GEOL458", "CHEM458", "Subject Code: GEOL - Geology Course Number: 458 Equivalent Courses: CHEM 458. Why: GEOL 458 is not taught. "),
+    ("EVPP684", "EVPP682", "Course Deactivation Proposal Viewing: EVPP 684 : Capstone Recommended Prerequisite(s): EVPP 682 or CONF 682. "),
+])
+def test_search_takes_a_form_only_for_the_course_it_is_about(own, other, form):
+    url = "https://coscc.science.gmu.edu/files/form.pdf"
+    data = html(form + SYLLABUS)
+    assert search.verify_syllabus(data, url, own)
+    assert search.verify_syllabus(data, url, other) is None
+
+
+def test_search_still_takes_a_cross_listed_syllabus_for_both_courses():
+    data = html("CS 465 / ECE 446 Computer Architecture. Prerequisite: CS 367. " + SYLLABUS)
+    for code in ("CS465", "ECE446"):
+        assert search.verify_syllabus(data, "https://cs.gmu.edu/a.html", code), code
+
+
 def test_discover_refuses_a_bare_form_and_keeps_one_with_a_syllabus():
     url = "https://provost.gmu.edu/council/courses/MUSI625.html"
 

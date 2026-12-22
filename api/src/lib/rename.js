@@ -1,7 +1,7 @@
 // Renames a professor on every syllabus that lists them, the same way an admin edit
 // in the Published tab does: the offering is rewritten, a scraped file is marked as
 // curated so the weekly scrape keeps the new name, and search gets the new name too.
-const { parseTerm, deptOf, schoolOf } = require('./terms');
+const { termOf, deptOf, schoolOf } = require('./terms');
 const { parseInstructor } = require('./details');
 
 // With `school`, only that school's syllabi change: the same name at two schools is two people.
@@ -26,7 +26,7 @@ async function renameProfessor({ catalog, search }, from, to, { apply = false, b
         dept: deptOf(old.code),
         code: old.code,
         title: old.title,
-        term: parseTerm(old.termKey),
+        term: termOf(old),
         section: old.section,
         instructors,
       });

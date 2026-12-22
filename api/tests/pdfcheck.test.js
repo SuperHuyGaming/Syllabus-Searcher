@@ -49,6 +49,23 @@ describe('sanitizePdf', () => {
     expect(uri.decodeText()).toBe('https://gmu.edu');
   });
 
+  test('finds what is behind a reference or in a list of actions', async () => {
+    const doc = await PDFDocument.create();
+    const ctx = doc.context;
+    const rect = [0, 0, 50, 50];
+    const file = ctx.obj({ Type: 'Filespec', F: PDFString.of('notes.txt'), EF: { F: ctx.register(ctx.stream('x', { Type: 'EmbeddedFile' })) } });
+    const attachment = ctx.obj({ Type: 'Annot', Subtype: 'FileAttachment', Rect: rect, FS: ctx.register(file) });
+    const next = [{ S: 'Launch', F: PDFString.of('notes.txt') }];
+    const link = ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: rect, A: { S: 'URI', URI: PDFString.of('https://gmu.edu'), Next: next } });
+    doc.addPage().node.set(PDFName.of('Annots'), ctx.register(ctx.obj([ctx.register(attachment), ctx.register(link)])));
+
+    const { buffer, check } = await sanitizePdf(Buffer.from(await doc.save()));
+    expect(check).toEqual({ status: 'stripped', pages: 1, removed: ['embedded file', 'launch action'] });
+    expect((await sanitizePdf(buffer)).check.removed).toEqual([]);
+    const annots = (await PDFDocument.load(buffer)).getPage(0).node.Annots();
+    expect(annots.size()).toBe(1);
+  });
+
   test('rejects encrypted, oversized, empty and unreadable files', async () => {
     await expect(sanitizePdf(await makePdf({ encrypted: true }))).rejects.toThrow(/password-protected/);
     await expect(sanitizePdf(await makePdf({ pages: 3 }), { maxPages: 2 })).rejects.toThrow(/under 2 pages/);

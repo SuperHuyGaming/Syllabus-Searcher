@@ -73,4 +73,16 @@ function parseReviewDetails(input) {
   return { ...parseDetails({ ...input, instructor: instructors[0] }), instructor: instructors.join('; '), instructors };
 }
 
-module.exports = { parseCourse, requireDepartment, deptOf, parseTermInput, parseSection, parseInstructor, parseInstructors, parseDetails, parseUploadDetails, parseReviewDetails };
+// The course named in an address like /api/courses/CS%20310.
+function courseFromPath(raw) {
+  let code = null;
+  try {
+    code = normalizeCourse(decodeURIComponent(raw));
+  } catch {
+    // malformed %-encoding
+  }
+  if (!code) throw new HttpError(400, 'Course code should look like "CS 310"');
+  return code;
+}
+
+module.exports = { parseCourse, courseFromPath, requireDepartment, deptOf, parseTermInput, parseSection, parseInstructor, parseInstructors, parseDetails, parseUploadDetails, parseReviewDetails };

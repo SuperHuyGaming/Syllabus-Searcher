@@ -40,7 +40,7 @@ import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, schoolOf, withoutSchoo
 import { useSchool } from '../components/School';
 import { catalogCourseUrl } from '../lib/links';
 import { countLabel } from '../lib/plural';
-import { SITE_NAME, courseJsonLd, courseMeta, usePageMeta } from '../lib/seo';
+import { SITE_NAME, courseJsonLd, courseMeta, robotsForError, usePageMeta } from '../lib/seo';
 import { RADIUS, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
 const ALL = 'all';
@@ -86,7 +86,11 @@ function CoursePage({ code }) {
   usePageMeta(
     course
       ? { ...courseMeta(course, school), jsonLd: courseJsonLd(course, school) }
-      : { title: `${displayCourse(code)} syllabus – ${school?.name || schoolOf(code).toUpperCase()} | ${SITE_NAME}`, canonical: `/courses/${code}` }
+      : {
+          title: `${displayCourse(code)} syllabus – ${school?.name || schoolOf(code).toUpperCase()} | ${SITE_NAME}`,
+          canonical: `/courses/${code}`,
+          robots: robotsForError(error),
+        }
   );
 
   if (isPending) return <CourseSkeleton />;
@@ -180,10 +184,9 @@ function CoursePage({ code }) {
           setInstructor={setInstructor}
           instructors={instructors}
           visible={visible}
-          onPreview={({ fileId, linked, offering }) =>
+          onPreview={({ fileId, offering }) =>
             setPreview({
               fileId,
-              linked,
               title: [course.display, offering.termLabel, offering.section && `Section ${offering.section}`].filter(Boolean).join(' · '),
             })
           }
@@ -194,7 +197,6 @@ function CoursePage({ code }) {
         open={Boolean(preview)}
         onClose={() => setPreview(null)}
         fileId={preview?.fileId}
-        linked={Boolean(preview?.linked)}
         title={preview?.title}
       />
     </>
