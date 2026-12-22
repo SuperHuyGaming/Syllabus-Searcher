@@ -58,7 +58,8 @@ async function main() {
     }
     const virusScan = await scanBuffer(buffer);
     // saveDetected only touches uploads that are still pending.
-    await uploads.saveDetected(upload.id, { ...upload.detected, virusScan });
+    const latest = await uploads.get(upload.id); // an AI check may have been saved since the list was read
+    await uploads.saveDetected(upload.id, { ...latest?.detected, virusScan });
     if (virusScan.status === 'infected') infected += 1;
     console.log(`- ${label}: ${virusScan.status}${virusScan.signature ? ` (${virusScan.signature})` : ''}`);
   }

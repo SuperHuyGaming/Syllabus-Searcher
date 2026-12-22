@@ -5,7 +5,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { api } from '../api';
 import { coursePath, DEFAULT_SCHOOL } from '../lib/courses';
 import { countLabel } from '../lib/plural';
-import { SITE_NAME, usePageMeta } from '../lib/seo';
+import { SITE_NAME, robotsForError, usePageMeta } from '../lib/seo';
 import { useSchool } from '../components/School';
 import { eyebrowAccentSx, eyebrowSx, MONO } from '../theme';
 
@@ -32,6 +32,7 @@ export default function Topic() {
       schoolKey === DEFAULT_SCHOOL
         ? `/topics/${encodeURIComponent(displayTag)}`
         : `/topics/${encodeURIComponent(displayTag)}?school=${schoolKey}`,
+    robots: robotsForError(error),
   });
 
   return (

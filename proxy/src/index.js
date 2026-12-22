@@ -7,6 +7,7 @@ import {
 	courseFromPath,
 	courseJsonLd,
 	courseMeta,
+	isEntityPath,
 	isKnownPath,
 	isCrawler,
 	pagePath,
@@ -15,6 +16,8 @@ import {
 	professorMeta,
 	serializeJsonLd,
 	staticPageMeta,
+	topicFromPath,
+	topicMeta,
 } from './meta.js';
 import { dispatchScrapes } from './scheduler.js';
 
@@ -23,6 +26,10 @@ const API_TIMEOUT_MS = 1500; // a slow API never holds up the page: it goes out 
 const CRAWLER_TIMEOUT_MS = 8000;
 // Course and professor titles change rarely; Cloudflare keeps each lookup an hour so cold lookups are rare.
 const META_CACHE_SECONDS = 3600;
+const META_CACHE = { cacheTtl: META_CACHE_SECONDS, cacheEverything: true };
+// Topics keep the API's own cache time: while the list is being built it answers "not yet", which must not stay an hour.
+const TOPIC_CACHE = { cacheEverything: true };
+const MISSING = Symbol('missing');
 
 export default {
 	async scheduled(controller, env, ctx) {
@@ -69,10 +76,13 @@ export default {
 		const site = `https://${url.hostname}`;
 		const timeoutMs = isCrawler(request.headers.get('user-agent')) ? CRAWLER_TIMEOUT_MS : API_TIMEOUT_MS;
 
+		if (!isKnownPath(url.pathname)) return notFound(out);
+
 		const code = courseFromPath(url.pathname);
 		if (code) {
 			try {
-				const course = await fetchJson(`https://${origin}/api/courses/${encodeURIComponent(code)}`, timeoutMs);
+				const course = await fetchJson(`https://${origin}/api/courses/${encodeURIComponent(code)}`, timeoutMs, META_CACHE);
+				if (course === MISSING) return notFound(out);
 				const meta = courseMeta(course);
 				if (meta) return withMeta(out, meta, site, courseJsonLd(course, site));
 			} catch (err) {
@@ -86,7 +96,9 @@ export default {
 				const data = await fetchJson(
 					`https://${origin}/api/professors?slug=${encodeURIComponent(prof.slug)}&school=${encodeURIComponent(prof.school)}`,
 					timeoutMs,
+					META_CACHE,
 				);
+				if (data === MISSING) return notFound(out);
 				const meta = professorMeta(data?.professor, data?.school || prof.school);
 				if (meta) return withMeta(out, meta, site, professorJsonLd(data.professor, data.school || prof.school, site));
 			} catch (err) {
@@ -94,7 +106,24 @@ export default {
 			}
 		}
 
-		if (!isKnownPath(url.pathname)) return notFound(out);
+		const topic = topicFromPath(url.pathname, url.searchParams);
+		if (topic) {
+			try {
+				const data = await fetchJson(
+					`https://${origin}/api/topics/${encodeURIComponent(topic.tag)}?school=${encodeURIComponent(topic.school)}`,
+					timeoutMs,
+					TOPIC_CACHE,
+				);
+				if (data === MISSING) return notFound(out);
+				const meta = topicMeta(data, topic.school);
+				if (meta) return withMeta(out, meta, site, null);
+			} catch (err) {
+				console.error('topic meta', err?.message);
+			}
+		}
+
+		// "/courses/not-a-code": no course, professor or topic can have this address.
+		if (isEntityPath(url.pathname) && !code && !prof && !topic) return notFound(out);
 
 		const pageMeta = staticPageMeta(url);
 		if (pageMeta) return withMeta(out, pageMeta, site, null);
@@ -104,14 +133,20 @@ export default {
 	},
 };
 
-async function fetchJson(targetUrl, timeoutMs) {
+// The API's own "no such course": a 404 (or 400, for text that can't be one) with a JSON body.
+// Anything else that goes wrong says nothing about whether the page exists.
+const saysMissing = (res) =>
+	(res.status === 404 || res.status === 400) && (res.headers.get('content-type') || '').includes('application/json');
+
+// The API's answer, MISSING when it says there is no such thing, or null when it failed. Throws on a timeout.
+async function fetchJson(targetUrl, timeoutMs, cf) {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	try {
-		const res = await fetch(targetUrl, {
-			signal: controller.signal,
-			cf: { cacheTtl: META_CACHE_SECONDS, cacheEverything: true },
-		});
+		let res = await fetch(targetUrl, { signal: controller.signal, cf });
+		// The saved answer can be an hour old and the course added since, so ask the API itself.
+		if (saysMissing(res)) res = await fetch(targetUrl, { signal: controller.signal, cache: 'no-store' });
+		if (saysMissing(res)) return MISSING;
 		if (!res.ok) return null;
 		return await res.json();
 	} finally {

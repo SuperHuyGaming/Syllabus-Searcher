@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Alert, Box, Button, CircularProgress, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
@@ -18,6 +18,8 @@ const MAX_BYTES = 4 * 1024 * 1024;
 const isHtml = (file) => file.type === 'text/html' || /\.html?$/i.test(file.name);
 const isPdf = (file) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 const TERMS = recentTerms();
+const emptyForm = (course) => ({ course, term: TERMS[0].label, section: '', instructor: '' });
+const untouched = () => ({ course: false, term: false, section: false, instructor: false });
 
 export default function Upload() {
   const [params, setParams] = useSearchParams();
@@ -38,12 +40,7 @@ export default function Upload() {
   );
   const initialCourse = params.get('course') || '';
   const [seenCourse, setSeenCourse] = useState(initialCourse);
-  const [form, setForm] = useState({
-    course: initialCourse,
-    term: TERMS[0].label,
-    section: '',
-    instructor: '',
-  });
+  const [form, setForm] = useState(() => emptyForm(initialCourse));
   if (initialCourse !== seenCourse) {
     setSeenCourse(initialCourse);
     if (initialCourse) {
@@ -63,7 +60,7 @@ export default function Upload() {
   const [detectNotice, setDetectNotice] = useState(null); // 'prefilled' | 'fallback' | 'rate-limited' | null
   const inputRef = useRef(null);
   const latestPickRef = useRef(0);
-  const touchedRef = useRef({ course: false, term: false, section: false, instructor: false });
+  const touchedRef = useRef(untouched());
 
   const upload = useMutation({ mutationFn: api.upload });
   const detect = useMutation({
@@ -87,9 +84,10 @@ export default function Upload() {
       setFile(null);
       return;
     }
-    if (!isPdf(picked) && !isHtml(picked)) return setFileError('Choose a PDF or HTML file.');
-    if (picked.size > MAX_BYTES) return setFileError('File must be under 4 MB.');
-    setFile(picked);
+    const refused = !isPdf(picked) && !isHtml(picked) ? 'Choose a PDF or HTML file.' : picked.size > MAX_BYTES ? 'File must be under 4 MB.' : '';
+    // A refused file also drops the one picked before it, so that one can't be sent by mistake.
+    setFile(refused ? null : picked);
+    if (refused) return setFileError(refused);
 
     try {
       const detected = await detect.mutateAsync({
@@ -139,15 +137,17 @@ export default function Upload() {
     upload.mutate({ ...form, file, school: school.key });
   }
 
-  if (upload.isSuccess) {
-    return (
-      <Box sx={{ maxWidth: 680, mx: 'auto' }}>
-        <Alert severity="success">
-          Thanks! Your syllabus is waiting for review and will show up once it&apos;s approved.
-        </Alert>
-      </Box>
-    );
+  function startOver() {
+    setFile(null);
+    setFileError('');
+    setDetectNotice(null);
+    setForm(emptyForm(initialCourse));
+    touchedRef.current = untouched();
+    detect.reset();
+    upload.reset();
   }
+
+  if (upload.isSuccess) return <UploadDone onAgain={startOver} />;
 
   return (
     <Box sx={{ maxWidth: 680, mx: 'auto' }}>
@@ -313,5 +313,24 @@ export default function Upload() {
         </Box>
       )}
     </Box>
+  );
+}
+
+function UploadDone({ onAgain }) {
+  // "Upload a syllabus" in the header links to this same page, so opening it again means another upload.
+  const { key } = useLocation();
+  const [firstKey] = useState(key);
+  useEffect(() => {
+    if (key !== firstKey) onAgain();
+  }, [key, firstKey, onAgain]);
+  return (
+    <Stack spacing={2} sx={{ maxWidth: 680, mx: 'auto', alignItems: 'flex-start' }}>
+      <Alert severity="success" sx={{ width: '100%' }}>
+        Thanks! Your syllabus is waiting for review and will show up once it&apos;s approved.
+      </Alert>
+      <Button variant="outlined" onClick={onAgain} sx={{ minHeight: 44 }}>
+        Upload another syllabus
+      </Button>
+    </Stack>
   );
 }

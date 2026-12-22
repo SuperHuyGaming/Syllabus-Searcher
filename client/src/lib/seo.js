@@ -83,6 +83,10 @@ function setJsonLd(serialized) {
   el.textContent = serialized;
 }
 
+// The robots value for a page whose data failed to load: only an address the API says doesn't exist
+// is kept out of search engines. A server or network error says nothing about the page.
+export const robotsForError = (error) => (error?.status === 404 || error?.status === 400 ? 'noindex' : undefined);
+
 /**
  * Updates document <title>, meta description, Open Graph, Twitter Card,
  * canonical <link>, and optional JSON-LD <script> tags.

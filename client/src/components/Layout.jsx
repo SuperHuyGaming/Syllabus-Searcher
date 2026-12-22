@@ -132,7 +132,7 @@ function Page() {
                 component="nav"
                 aria-label="Main"
                 sx={{
-                  // Phones get "Search inside syllabi" under the search box instead of a second header row.
+                  // Phones get these under the home search box instead of a second header row.
                   display: { xs: 'none', md: 'flex' },
                   alignItems: 'center',
                   order: { xs: 3, md: 0 },
@@ -263,6 +263,7 @@ function Page() {
             </Typography>
             <Stack direction="row" component="nav" aria-label="Footer" sx={{ gap: 2.5, flexWrap: 'wrap', flexShrink: 0 }}>
               {[
+                [`/topics${schoolQuery}`, 'Topics'],
                 [`/professors${schoolQuery}`, 'Professors'],
                 ['/privacy', 'Privacy'],
                 ['/copyright', 'Copyright & removal'],
