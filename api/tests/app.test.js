@@ -112,6 +112,7 @@ function fakes() {
       save: jest.fn().mockResolvedValue(FILE_ID),
       read: jest.fn().mockResolvedValue({ buffer: PDF, contentType: 'application/pdf', filename: 'a.pdf' }),
       linkedIds: jest.fn().mockResolvedValue(new Set()),
+      storedLinks: jest.fn().mockResolvedValue(new Map()),
       move: jest.fn().mockResolvedValue({ id: FILE_ID, contentType: 'application/pdf' }),
       remove: jest.fn().mockResolvedValue(),
       ping: jest.fn().mockResolvedValue(),
@@ -478,6 +479,7 @@ describe('catalog routes', () => {
       ],
     });
     deps.files.linkedIds.mockResolvedValue(new Set([FILE_ID]));
+    deps.files.storedLinks.mockResolvedValue(new Map([[FILE_ID, 'external']]));
 
     const pub = parse(await createApp(deps)(event('GET', '/api/courses/HIST100')));
     expect(pub.offerings[0].linked).toBe(true);
@@ -488,6 +490,28 @@ describe('catalog routes', () => {
     );
     expect(adm.offerings[0].linked).toBe(true);
     expect(adm.offerings[1].linked).toBeUndefined();
+  });
+
+  // A page may only read a PDF from our own address (Content-Security-Policy), so one that
+  // /api/syllabi redirects elsewhere can be opened but not previewed.
+  test('marks offerings whose PDF is served from another address', async () => {
+    const deps = fakes();
+    const [WEB, COPY, HERE] = ['b', 'c', 'd'].map((c) => c.repeat(24));
+    deps.catalog.getCourse.mockResolvedValue({
+      code: 'COMM101',
+      title: 'Fundamentals of Communication',
+      offerings: [
+        { id: '1', fileId: FILE_ID, contentType: 'application/pdf' },
+        { id: '2', fileId: WEB, pdfFileId: COPY, contentType: 'text/html' },
+        { id: '3', fileId: WEB, pdfFileId: HERE, contentType: 'text/html' },
+      ],
+    });
+    deps.files.storedLinks.mockResolvedValue(new Map([[FILE_ID, 'r2'], [WEB, 'r2'], [COPY, 'r2']]));
+
+    const { offerings } = parse(await createApp(deps)(event('GET', '/api/courses/COMM101')));
+    expect(deps.files.storedLinks).toHaveBeenCalledWith(expect.arrayContaining([FILE_ID, WEB, COPY, HERE]));
+    expect(offerings.map((o) => o.noPreview)).toEqual([true, true, undefined]);
+    expect(offerings.map((o) => o.linked)).toEqual([undefined, undefined, undefined]);
   });
 });
 

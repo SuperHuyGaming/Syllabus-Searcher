@@ -55,7 +55,7 @@ export default function Search() {
     const trimmed = value.trim();
     setDraft(value);
     setParams({
-      ...(school.key !== DEFAULT_SCHOOL && { school: school.key }),
+      school: school.key, // without it, a shared link sends a first-time visitor to pick a school
       ...(course && { course }),
       ...(trimmed && { q: trimmed }),
     });
@@ -63,7 +63,7 @@ export default function Search() {
 
   const clearCourse = () => {
     setParams({
-      ...(school.key !== DEFAULT_SCHOOL && { school: school.key }),
+      school: school.key,
       ...(q.trim() && { q: q.trim() }),
     });
   };
