@@ -225,7 +225,7 @@ describe('saved copy of the offerings list', () => {
 
   // `table` is what DynamoDB holds; `snapshot` is the saved copy every server shares.
   function setup({ table = [item('CS310')] } = {}) {
-    const state = { table, scans: 0, scrapedAt: undefined };
+    const state = { table, scans: 0, saves: 0, scrapedAt: undefined };
     const client = fakeClient((name, input) => {
       if (name === 'ScanCommand') {
         state.scans += 1;
@@ -236,14 +236,22 @@ describe('saved copy of the offerings list', () => {
       if (name === 'UpdateCommand') return { Attributes: { hasSyllabi: true } };
       return {};
     });
-    const snapshot = createOfferingsSnapshot({ db: fakeMongo() });
+    const store = createOfferingsSnapshot({ db: fakeMongo() });
+    const snapshot = {
+      ...store,
+      async save(copy) {
+        await store.save(copy);
+        state.saves += 1;
+      },
+    };
     // Each call is a new server with nothing in memory.
     return { state, snapshot, server: () => createCatalog({ client, tableName: 'T', snapshot }) };
   }
   const codes = (list) => list.map((o) => o.code).sort();
-  // Lets background work (the gzip runs on another thread) finish.
-  const flush = async () => {
-    for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  // Waits for the background read to save its list (a stuck one fails on the test's time limit).
+  const savedTimes = async (state, times) => {
+    while (state.saves < times) await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
   };
 
   beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-22T12:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] }));
@@ -305,7 +313,7 @@ describe('saved copy of the offerings list', () => {
     state.table = [item('CS310'), item('CS367')];
     const catalog = server();
     expect(codes(await catalog.listOfferings())).toEqual(['CS310']);
-    await flush();
+    await savedTimes(state, 2);
     expect(codes(await catalog.listOfferings())).toEqual(['CS310', 'CS367']);
     expect(codes(await server().listOfferings())).toEqual(['CS310', 'CS367']);
     expect(state.scans).toBe(2);
@@ -318,7 +326,7 @@ describe('saved copy of the offerings list', () => {
     state.table = [item('CS367')];
     const catalog = server();
     await catalog.listOfferings();
-    await flush();
+    await savedTimes(state, 2);
     expect(codes(await server().listOfferings())).toEqual(['CS367']);
   });
 
