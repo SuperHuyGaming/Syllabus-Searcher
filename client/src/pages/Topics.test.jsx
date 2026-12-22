@@ -85,3 +85,15 @@ describe('Topics and Topic pages', () => {
     expect(screen.getByRole('link', { name: /All topics and tools/i })).toHaveAttribute('href', '/topics');
   });
 });
+
+test('the number of matching topics is announced to screen readers', async () => {
+  api.topics.mockResolvedValue({ school: 'gmu', topics: [{ tag: 'Python', count: 12 }, { tag: 'Algorithms', count: 7 }] });
+  renderTopics('/topics');
+  const filter = await screen.findByLabelText('Filter topics and tools');
+  const status = screen.getByRole('status');
+  expect(status).toHaveTextContent('');
+  fireEvent.change(filter, { target: { value: 'py' } });
+  expect(status).toHaveTextContent('1 topic matches');
+  fireEvent.change(filter, { target: { value: 'zzz' } });
+  expect(status).toHaveTextContent('No topics or tools match “zzz”.');
+});

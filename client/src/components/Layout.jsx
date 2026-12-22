@@ -1,5 +1,5 @@
-import { Suspense, useState } from 'react';
-import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { Link as RouterLink, Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   AppBar,
@@ -40,6 +40,23 @@ export default function Layout() {
   );
 }
 
+// Opening another page starts at its top, with focus in the page rather than on a link that is gone
+// or in the footer. Back and Forward keep the scroll position the browser restores.
+function useFreshPage(pathname) {
+  const mainRef = useRef(null);
+  const seen = useRef(pathname);
+  const how = useNavigationType();
+  useEffect(() => {
+    if (seen.current === pathname) return;
+    seen.current = pathname;
+    if (how !== 'POP') window.scrollTo(0, 0);
+    // A page that put the cursor in its own search box keeps it there.
+    const main = mainRef.current;
+    if (main && !main.contains(document.activeElement)) main.focus({ preventScroll: true });
+  }, [pathname, how]);
+  return mainRef;
+}
+
 function Page() {
   // Nothing is shown until it loads, or if it fails; the rest of the page doesn't wait for it.
   const { data: status } = useQuery({ queryKey: ['status'], queryFn: api.status });
@@ -50,6 +67,7 @@ function Page() {
   const { school, chosen } = useSchool();
   const [bugOpen, setBugOpen] = useState(false);
   useAnalytics(pathname);
+  const mainRef = useFreshPage(pathname);
 
   const home = pathname === '/';
   const schoolQuery = chosen && school && school.key !== DEFAULT_SCHOOL ? `?school=${school.key}` : '';
@@ -110,7 +128,8 @@ function Page() {
               aria-label="findmysyllabus home"
               sx={{
                 display: 'flex',
-                alignItems: 'baseline',
+                alignItems: 'center',
+                minHeight: 44,
                 gap: 0.75,
                 color: 'primary.main',
                 textDecoration: 'none',
@@ -210,7 +229,7 @@ function Page() {
 
       {/* At least a screen tall, so the footer starts below the fold and isn't pushed down as the page
           loads. Pages that load separately keep the header and footer while they arrive. */}
-      <Box component="main" id="top" sx={{ flexGrow: 1, minHeight: '100vh' }}>
+      <Box component="main" id="top" ref={mainRef} tabIndex={-1} sx={{ flexGrow: 1, minHeight: '100vh', outline: 'none' }}>
         {home ? (
           <ErrorBoundary resetKey={pathname}>
             <Suspense>

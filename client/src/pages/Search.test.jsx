@@ -99,3 +99,10 @@ describe('Search page special-topics formatting', () => {
     expect(screen.queryByText('Course: CS 310')).not.toBeInTheDocument();
   });
 });
+
+test('search results are announced to screen readers', async () => {
+  api.search.mockResolvedValue({ query: 'cobol', school: 'gmu', results: [] });
+  renderSearch('cobol');
+  const status = screen.getByRole('status'); // there before the answer, so the change is read out
+  await waitFor(() => expect(status).toHaveTextContent('No syllabi mention cobol'));
+});

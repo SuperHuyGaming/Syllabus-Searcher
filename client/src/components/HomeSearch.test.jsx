@@ -294,3 +294,12 @@ describe('HomeSearch phone empty state and mobile input attributes', () => {
     expect(options[9]).toHaveTextContent('Software Engineering');
   });
 });
+
+test('a missing course is announced to screen readers', async () => {
+  renderSearch();
+  const status = screen.getByRole('status');
+  const input = screen.getByRole('combobox');
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: 'CS 123' } });
+  await vi.waitFor(() => expect(status).toHaveTextContent("CS 123 isn't in GMU's catalog"));
+});

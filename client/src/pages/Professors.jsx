@@ -117,7 +117,7 @@ export default function Professors() {
           )}
           sx={{ flexGrow: 1, maxWidth: { sm: 480 } }}
         />
-        <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, flexShrink: 0 }}>
+        <Typography role="status" variant="body2" color="text.secondary" sx={{ fontWeight: 500, flexShrink: 0 }}>
           {isPending
             ? 'Loading professors…'
             : trimmed

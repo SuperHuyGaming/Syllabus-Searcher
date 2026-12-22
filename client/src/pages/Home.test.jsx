@@ -279,3 +279,10 @@ describe('Home landing state', () => {
     expect(screen.getByText('No syllabi yet')).toBeInTheDocument();
   });
 });
+
+test('the course count is announced to screen readers when filters change', async () => {
+  renderHome('/?school=gmu&dept=CS');
+  fireEvent.change(await screen.findByLabelText(/Filter courses/), { target: { value: '310' } });
+  const count = await screen.findByText(/showing 1 course/);
+  expect(count).toHaveAttribute('role', 'status');
+});
