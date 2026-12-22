@@ -60,6 +60,13 @@ describe('professors', () => {
     expect(professors[0].offerings).toHaveLength(3);
   });
 
+  test('an initial written with a dot stays on the site and joins its full name', () => {
+    const alone = groupByProfessor([offering('CS100', '2023-1', ['Zhu, J.'])]);
+    expect(alone.map((p) => [p.name, p.offerings.length])).toEqual([['Zhu, J.', 1]]);
+    const joined = groupByProfessor([offering('CS100', '2023-1', ['Zhu, Z.']), offering('CS584', '2024-3', ['Zhu, Ziwei'])]);
+    expect(joined.map((p) => [p.name, p.offerings.length])).toEqual([['Zhu, Ziwei', 2]]);
+  });
+
   test('keeps an initial apart when two full names could match', () => {
     const names = groupByProfessor([
       offering('CS100', '2023-1', ['Chen, Jim']),
