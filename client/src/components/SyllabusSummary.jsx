@@ -1,5 +1,7 @@
 import { Link as RouterLink, useInRouterContext } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { Box, Chip, Stack, Typography } from '@mui/material';
+import { api } from '../api';
 import { POLICIES, summaryCredit } from '../lib/summary';
 import { DEFAULT_SCHOOL } from '../lib/courses';
 import { useSchool } from './School';
@@ -84,11 +86,29 @@ export default function SyllabusSummary({ record, hideOverview = false, hideBack
   );
 }
 
+const spelling = (text) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+// A topic links to its page only when it has one: the API lists topics that at least 3 courses
+// share. Until that list arrives (or if it can't), topics are plain chips.
+function TopicChips({ items }) {
+  const schoolKey = useSchool()?.school?.key || DEFAULT_SCHOOL;
+  const schoolQuery = schoolKey !== DEFAULT_SCHOOL ? `?school=${encodeURIComponent(schoolKey)}` : '';
+  const { data } = useQuery({ queryKey: ['topics', schoolKey], queryFn: () => api.topics(schoolKey) });
+  const pages = new Map((data?.topics || []).flatMap(({ tag, also = [] }) => [tag, ...also].map((name) => [spelling(name), tag])));
+  return items.map((item, i) => {
+    const tag = pages.get(spelling(item));
+    const link = tag && {
+      component: RouterLink,
+      to: `/topics/${encodeURIComponent(tag)}${schoolQuery}`,
+      clickable: true,
+      sx: { '&:hover': { bgcolor: 'surface.soft', borderColor: 'primary.main' } },
+    };
+    return <Chip key={`${item}-${i}`} size="small" variant="outlined" label={item} {...link} />;
+  });
+}
+
 function Part({ title, items, chips, children }) {
   const inRouter = useInRouterContext();
-  const schoolCtx = useSchool();
-  const schoolKey = schoolCtx?.school?.key;
-  const schoolQuery = schoolKey && schoolKey !== DEFAULT_SCHOOL ? `?school=${encodeURIComponent(schoolKey)}` : '';
   if (!children && !items?.length) return null;
   return (
     <Box>
@@ -99,21 +119,10 @@ function Part({ title, items, chips, children }) {
       {items?.length > 0 &&
         (chips ? (
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.6, mt: 0.25 }}>
-            {items.map((item, i) =>
-              inRouter ? (
-                <Chip
-                  key={`${item}-${i}`}
-                  size="small"
-                  variant="outlined"
-                  label={item}
-                  component={RouterLink}
-                  to={`/topics/${encodeURIComponent(item)}${schoolQuery}`}
-                  clickable
-                  sx={{ '&:hover': { bgcolor: 'surface.soft', borderColor: 'primary.main' } }}
-                />
-              ) : (
-                <Chip key={`${item}-${i}`} size="small" variant="outlined" label={item} />
-              )
+            {inRouter ? (
+              <TopicChips items={items} />
+            ) : (
+              items.map((item, i) => <Chip key={`${item}-${i}`} size="small" variant="outlined" label={item} />)
             )}
           </Stack>
         ) : (

@@ -47,7 +47,7 @@ describe('buildTopicIndex', () => {
   test('hides tags used by fewer than 3 courses and deduplicates per course', () => {
     const { tags, byKey } = buildTopicIndex(offerings, summaries, 'gmu');
     expect(tags).toEqual([
-      { tag: 'Python', count: 3 },
+      { tag: 'Python', count: 3, also: ['python3', 'python 3'] },
       { tag: 'Recursion', count: 3 },
     ]);
     // CS310 had 2 offerings with Java, plus CS211 = only 2 distinct courses -> hidden
@@ -93,7 +93,7 @@ describe('topics routes', () => {
       school: 'gmu',
       topics: [
         { tag: 'Algorithms', count: 3 },
-        { tag: 'Python', count: 3 },
+        { tag: 'Python', count: 3, also: ['python3', 'python 3'] },
       ],
     });
   });
