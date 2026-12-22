@@ -167,7 +167,7 @@ function supabaseStored(database) {
       if (objectIds.length === 0) return [];
       return (await records())
         .find(
-          { _id: { $in: objectIds }, link: { $type: 'string', $ne: '' }, storage: { $ne: 'r2' } },
+          { _id: { $in: objectIds }, link: { $type: 'string', $ne: '' } },
           { projection: { _id: 1, link: 1, storage: 1 } }
         )
         .toArray();
@@ -267,17 +267,24 @@ function createFiles({ db, pool, makeBucket = gridFsBucket, stored, r2 } = {}) {
       };
     },
 
-    // Which of these file ids are stored as link-only records (a Set of hex ids).
-    async linkedIds(ids) {
+    // Which of these files /api/syllabi redirects to another address: a Map of hex id to 'r2' (our own
+    // copy on files.bentruong.dev) or 'external' (a link-only record).
+    async storedLinks(ids) {
       const objectIds = [...new Set((ids || []).filter(Boolean))].map(toObjectId).filter(Boolean);
-      if (objectIds.length === 0 || !inSupabase.findLinked) return new Set();
+      if (objectIds.length === 0 || !inSupabase.findLinked) return new Map();
       try {
         const docs = await inSupabase.findLinked(objectIds);
-        return new Set(docs.filter((d) => d.link && d.storage !== 'r2').map((d) => d._id.toHexString()));
+        return new Map(docs.filter((d) => d.link).map((d) => [d._id.toHexString(), d.storage === 'r2' ? 'r2' : 'external']));
       } catch (err) {
         console.error('stored_files linked lookup failed', err.message);
-        return new Set();
+        return new Map();
       }
+    },
+
+    // Which of these file ids are stored as link-only records (a Set of hex ids).
+    async linkedIds(ids) {
+      const links = await this.storedLinks(ids);
+      return new Set([...links.keys()].filter((id) => links.get(id) === 'external'));
     },
 
     // Approving an upload copies it into the public bucket under the same id.
