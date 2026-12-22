@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const config = require('../config');
 const { json, header, bodyJson, clientIp, HttpError } = require('../lib/http');
 const { normalizeCourse, displayCourse, schoolOf, DEFAULT_SCHOOL } = require('../lib/terms');
+const { courseFromPath } = require('../lib/details');
 const { REASONS } = require('../repos/feedback');
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -54,17 +55,6 @@ function objectBody(event) {
   const body = bodyJson(event);
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Body must be a JSON object');
   return body;
-}
-
-function courseFromPath(raw) {
-  let code = null;
-  try {
-    code = normalizeCourse(decodeURIComponent(raw));
-  } catch {
-    // malformed %-encoding
-  }
-  if (!code) throw new HttpError(400, 'Course code should look like "CS 310"');
-  return code;
 }
 
 // Problem reports on a syllabus and requests for missing ones (repos/feedback.js), plus the admin

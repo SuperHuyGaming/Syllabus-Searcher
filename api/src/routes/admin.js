@@ -1,8 +1,9 @@
 const { json, binary, header, bodyJson, HttpError } = require('../lib/http');
-const { parseTerm, displayCourse, normalizeCourse, deptOf, schoolOf } = require('../lib/terms');
+const { parseTerm, displayCourse, deptOf, schoolOf } = require('../lib/terms');
 const {
   parseReviewDetails,
   parseCourse,
+  courseFromPath,
   requireDepartment,
   parseTermInput,
   parseSection,
@@ -240,8 +241,7 @@ module.exports = ({
       path: /^\/api\/admin\/courses\/([^/]+)$/,
       async handler({ event, params }) {
         await requireAdmin(event);
-        const code = normalizeCourse(decodeURIComponent(params[0]));
-        if (!code) throw new HttpError(400, 'Course code should look like "CS 310"');
+        const code = courseFromPath(params[0]);
         const course = await catalog.getCourse(code);
         if (!course) throw new HttpError(404, `No syllabi found for ${displayCourse(code)}`);
         const linked =
