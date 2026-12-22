@@ -64,7 +64,8 @@ LINK_ONLY_SOURCES = {"chss", "masonkorea", "gatech"}
 FILL_ONLY_SOURCES = {"business", "csarchive"}
 # Every file keeps its searchable text in MongoDB (on the cluster TEXT_CLUSTER points to), which the
 # storage pool's caps don't count. No source starts or goes on once that cluster is past its 470 MB
-# cap (512 MB free tier). Link-only sources stop earlier, once it or the main cluster is past this.
+# cap (512 MB free tier). Link-only sources also stop once the main cluster is past this, which
+# leaves room there for uploads.
 LINK_ONLY_GUARD_MB = 420
 
 log = logging.getLogger("scraper")
@@ -78,11 +79,9 @@ def main_has_room(store):
 
 def no_room(store, link_only=False):
     """Why a source can't save more syllabi, or ""."""
-    if not link_only:
-        return text_full(store)
-    if not main_has_room(store):
+    if link_only and not main_has_room(store):
         return f"the main database is over {LINK_ONLY_GUARD_MB} MB"
-    return text_full(store, LINK_ONLY_GUARD_MB)
+    return text_full(store)
 
 
 def main_cluster_mb(store):
@@ -268,11 +267,17 @@ def main(argv=None):
         return 1 if (args.drop_old_text and not res["dropped"]) else 0
 
     if args.text_sizes:
-        text_db = cluster_db(parse_text_cluster()[0] or 1)
-        if text_db is None:
-            log.error("TEXT_CLUSTER's MONGODB_URI_N is not set")
+        logging.getLogger("pymongo").setLevel(logging.CRITICAL)  # its messages can name the server
+        try:
+            text_db = cluster_db(parse_text_cluster()[0] or 1)
+            if text_db is None:
+                log.error("TEXT_CLUSTER's MONGODB_URI_N is not set")
+                return 1
+            lines = textsize.report(text_db.client)
+        except Exception as err:  # noqa: BLE001 - only its kind: the message can name the server, and the log is public
+            log.error("Couldn't measure the search-text cluster (%s)", type(err).__name__)
             return 1
-        print("\n".join(textsize.report(text_db.client)))
+        print("\n".join(lines))
         return 0
 
     if args.coverage:

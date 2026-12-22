@@ -233,6 +233,7 @@ class Store:
         # Catalogs and uploads stay on the main cluster; syllabus_text follows TEXT_CLUSTER.
         self.db = self.pool.main.db
         self.text_db = get_text_db(os.environ, main_db=self.db, pool=self.pool)
+        self.pool.text_db = self.text_db
         dynamo = boto3.resource(
             "dynamodb",
             region_name=os.environ.get("AWS_REGION", "us-east-1"),

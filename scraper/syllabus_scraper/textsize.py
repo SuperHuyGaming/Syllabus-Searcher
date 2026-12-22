@@ -1,6 +1,7 @@
 """Read-only size report for the cluster that holds the search text (scrape.py --text-sizes): what
 each database and collection takes, how long the saved texts are, and what keeping only the first
-N characters of each would save. Writes nothing."""
+N characters of each would save. Writes nothing, and prints only names and numbers: the workflow's
+logs are public."""
 
 import hashlib
 
@@ -41,7 +42,11 @@ def report(client):
         lines.append(f"{name}: {stats.get('dataSize', 0) / MB:.1f} MB data, {stats.get('indexSize', 0) / MB:.1f} MB indexes")
         collections = db.list_collection_names()
         for collection in sorted(collections):
-            c = db.command("collStats", collection)
+            try:
+                c = db.command("collStats", collection)
+            except Exception as err:  # noqa: BLE001 - views and system collections may not allow it
+                lines.append(f"  {collection}: can't be measured ({type(err).__name__})")
+                continue
             lines.append(f"  {collection}: {c.get('count', 0)} documents, {c.get('size', 0) / MB:.1f} MB data, "
                          f"{c.get('totalIndexSize', 0) / MB:.1f} MB indexes")
         if "syllabus_text" not in collections:

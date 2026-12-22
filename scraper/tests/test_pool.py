@@ -281,3 +281,45 @@ def test_copy_linked_respects_full_storage():
 
     assert pool.copy_linked(file_id, b"<html>x</html>", "a.html", {"contentType": "text/html"}) is False
     assert main.files == {} and ObjectId(file_id) in index.docs
+
+
+def _site(budget_mb, text_on="2"):
+    """A pool with a full first cluster and room on the second, which holds the search text."""
+    main, second = FakeMember("1", 400, 120), FakeMember("2", 300, 30)
+    main.db, second.db = object(), object()
+    pool = Pool([main, second], cap=470 * MB, budget=budget_mb and budget_mb * MB, stored_files=FakeIndex())
+    pool.text_db = {"1": main.db, "2": second.db}[text_on]
+    return pool, main, second
+
+
+def test_a_site_with_a_budget_keeps_new_files_off_the_text_cluster():
+    pool, main, second = _site(budget_mb=120)
+    # The first cluster is at budget and the second is for search text: the usual "full" answer.
+    assert pool.save(b"x" * MB, "a.pdf", {}) is None
+    link = pool.link("https://x.gmu.edu/a.html", "a.html", {})
+    assert pool.copy_linked(link, b"x" * MB, "a.html", {}) is False
+    assert main.files == second.files == {}
+    assert "no new files" in pool.report()[1] and "no new files" not in pool.report()[0]
+
+
+def test_files_already_on_the_text_cluster_can_be_read_and_deleted():
+    pool, _, second = _site(budget_mb=120)
+    file_id = second.upload(b"%PDF-old", "old.pdf", {"sourceUrl": "https://x.gmu.edu/old.pdf"})
+    assert pool.find({"metadata.sourceUrl": "https://x.gmu.edu/old.pdf"})["_id"] == file_id
+    assert pool.open(file_id).read() == b"%PDF-old"
+    assert pool.delete(file_id) is True and second.files == {}
+
+
+def test_a_site_without_a_budget_still_uses_every_cluster():
+    pool, main, second = _site(budget_mb=None)
+    main.sizes[0] = 470 * MB
+    assert pool.save(b"x" * MB, "a.pdf", {}) is not None
+    assert second.names() == ["a.pdf"]
+
+
+def test_text_on_the_main_cluster_does_not_stop_files_there():
+    pool, main, second = _site(budget_mb=130, text_on="1")
+    assert pool.save(b"x" * MB, "a.pdf", {}) is not None and main.names() == ["a.pdf"]
+    main.sizes[1] = 130 * MB
+    pool._usage.clear()
+    assert pool.save(b"x" * MB, "b.pdf", {}) is not None and second.names() == ["b.pdf"]

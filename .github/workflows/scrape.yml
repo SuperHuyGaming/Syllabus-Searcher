@@ -5,7 +5,8 @@
 # so production gets the space.
 name: Scrape syllabi
 # Manual runs (and "Refresh now" on /admin) name the site, so the admin page can find its own run.
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('Scrape syllabi ({0})', inputs.environment) || 'Scrape syllabi' }}
+# A size report isn't a scrape, so its name must not match what that page looks for: "(production)".
+run-name: ${{ inputs.text_sizes && format('Text sizes, {0}', inputs.environment) || github.event_name == 'workflow_dispatch' && format('Scrape syllabi ({0})', inputs.environment) || 'Scrape syllabi' }}
 
 on:
   schedule:
@@ -59,12 +60,44 @@ on:
       ocr_preview:
         description: Only OCR this many scanned PDFs and log the text, writing nothing (skips the scrape)
         default: ''
+      text_sizes:
+        description: Only print the sizes on the search-text cluster, writing nothing (skips the scrape)
+        type: boolean
+        default: false
       check_links:
         description: Check up to this many link-only syllabi for broken URLs (blank = 100 on Mondays for production, else none)
         default: ''
 
 jobs:
+  # Read-only: prints how big the search-text cluster (TEXT_CLUSTER) and its texts are. A job of its
+  # own, so none of the scrape job's steps run and it gets no other secrets.
+  text-sizes:
+    if: ${{ inputs.text_sizes }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: scraper/requirements.txt
+      - name: Text sizes
+        working-directory: scraper
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_URI_2: ${{ secrets.MONGODB_URI_2 }}
+          MONGODB_URI_3: ${{ secrets.MONGODB_URI_3 }}
+          TEXT_CLUSTER: ${{ vars.TEXT_CLUSTER || '1' }}
+        run: |
+          pip install -q -r requirements.txt
+          python scrape.py --text-sizes
+
   scrape:
+    if: ${{ !inputs.text_sizes }}
     runs-on: ubuntu-24.04  # Playwright 1.52 installs Chromium on 24.04, not 26.04
     strategy:
       fail-fast: false

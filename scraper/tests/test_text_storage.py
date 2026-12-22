@@ -5,7 +5,7 @@ import io
 from bson import ObjectId
 
 import scrape
-from syllabus_scraper import listings, ocr, search, textsize
+from syllabus_scraper import listings, ocr, search, store as store_module, textsize
 from syllabus_scraper.pool import MB, text_full
 from syllabus_scraper.store import Store
 from tests import test_ocr, test_search, test_status, test_text_cluster
@@ -55,9 +55,9 @@ def test_text_full_measures_the_cluster_text_cluster_points_to():
                                 "471.0 MB used, limit 470 MB")
     store.pool.text.used_mb = 430
     assert text_full(store) == ""
-    assert "limit 420 MB" in text_full(store, 420)
+    store.pool.text.used_mb = 471
     store.text_db = store.pool.main.db  # TEXT_CLUSTER=1
-    assert text_full(store, 420) == ""
+    assert text_full(store) == ""
     assert text_full(type("S", (), {})()) == ""  # can't be measured
 
 
@@ -122,10 +122,11 @@ def test_search_stops_between_courses_once_the_text_cluster_fills_up(monkeypatch
     assert counts["saved"] == 1 and counts["searched"] == 1 and counts["full"] is True
 
 
-def _run_sources(monkeypatch, text_mb):
-    """The sources that got as far as saving, with the text cluster at text_mb."""
+def _run_sources(monkeypatch, text_mb, main_mb=100):
+    """The sources that got as far as saving, with the clusters at these sizes."""
     fake = test_status.FakeStore()
     fake.pool = Clusters(text_mb)
+    fake.pool.main.used_mb = main_mb
     fake.text_db = fake.pool.text.db
     ran = []
     monkeypatch.setattr(scrape, "Store", lambda: fake)
@@ -145,18 +146,43 @@ def _run_sources(monkeypatch, text_mb):
 
 
 def test_sources_stop_when_the_text_cluster_is_full(monkeypatch, caplog):
-    assert _run_sources(monkeypatch, 411) == ["cs", "math", "chss"]
-    # Link-only sources keep their lower limit (LINK_ONLY_GUARD_MB).
-    assert _run_sources(monkeypatch, 430) == ["cs", "math"]
-    assert "chss: not saving more syllabi, the search-text database (cluster 2) is over its limit" in caplog.text
+    # Every source, link-only ones too, may fill the text cluster to its normal cap.
+    assert _run_sources(monkeypatch, 469) == ["cs", "math", "chss"]
     assert _run_sources(monkeypatch, 471) == []
     assert "math: not saving more syllabi, the search-text database (cluster 2)" in caplog.text
+
+
+def test_link_only_sources_leave_room_for_uploads_on_the_main_cluster(monkeypatch, caplog):
+    assert _run_sources(monkeypatch, 300, main_mb=430) == ["cs", "math"]
+    assert "chss: not saving more syllabi, the main database is over 420 MB" in caplog.text
+
+
+def test_store_tells_the_pool_which_cluster_holds_the_text(monkeypatch):
+    pool = Clusters(300)
+    monkeypatch.setattr(store_module.Pool, "from_env", lambda: pool)
+    monkeypatch.setattr(store_module, "get_text_db", lambda *a, **k: pool.text.db)
+    monkeypatch.setattr(store_module.boto3, "resource", lambda *a, **k: type("D", (), {"Table": lambda self, n: None})())
+    assert Store().pool.text_db is pool.text.db
+
+
+def test_text_size_errors_never_show_the_server(monkeypatch, caplog, capsys):
+    """The workflow's logs are public, and driver errors can name the server."""
+    def broken(cluster):
+        raise RuntimeError("mongodb+srv://user:secret@cluster0.example.net")
+
+    monkeypatch.setattr(scrape, "load_dotenv", lambda: None)
+    monkeypatch.setattr(scrape, "cluster_db", broken)
+    assert scrape.main(["--text-sizes"]) == 1
+    printed = caplog.text + "".join(capsys.readouterr())
+    assert "RuntimeError" in printed and "example.net" not in printed and "secret" not in printed
 
 
 def test_text_size_report_only_reads():
     class Db(dict):
         def command(self, name, *args):
             assert name in ("dbStats", "collStats")
+            if args == ("system.views",):
+                raise RuntimeError("not allowed on cluster0.example.net")
             return {"dataSize": 2 * MB, "indexSize": MB, "count": 3, "size": 2 * MB, "totalIndexSize": MB}
 
         def list_collection_names(self):
@@ -170,8 +196,11 @@ def test_text_size_report_only_reads():
         def list_database_names(self):
             return ["admin", *self]
 
-    lines = textsize.report(Client(site=Db(syllabus_text=ReadOnly())))
+    lines = textsize.report(Client(site=Db({"syllabus_text": ReadOnly(), "system.views": None})))
     assert lines[0] == "site: 2.0 MB data, 1.0 MB indexes"
     assert any("saved texts: 4" in line and "1 exact duplicates" in line for line in lines)
     assert any("cap 12000: 2 longer (50%)" in line for line in lines)
     assert any("cap 15000: 0 longer" in line for line in lines)
+    assert "  system.views: can't be measured (RuntimeError)" in lines
+    # Names and numbers only: no syllabus text, no server.
+    assert not any("aaaa" in line or "short" in line or "example.net" in line for line in lines)
