@@ -11,12 +11,12 @@ import { RADIUS } from '../theme';
 // the most requested missing syllabi, and the subjects with the most syllabi. Real data only.
 export default function PopularSubjects({ school, departments, limit = 9 }) {
   const subjects = popularSubjects(departments.filter((d) => (d.withSyllabi ?? 0) > 0), limit);
-  const { data } = useQuery({
+  const { data, isPending: coursesPending } = useQuery({
     queryKey: ['popular-courses', school.key],
     queryFn: () => api.popularCourses(school.key),
     staleTime: 30 * 60 * 1000,
   });
-  const { data: requestedData } = useQuery({
+  const { data: requestedData, isPending: requestedPending } = useQuery({
     queryKey: ['requested-courses', school.key],
     queryFn: () => api.requestedCourses(school.key),
     staleTime: 5 * 60 * 1000,
@@ -24,6 +24,9 @@ export default function PopularSubjects({ school, departments, limit = 9 }) {
   const courses = data?.courses || [];
   const requested = requestedData?.requests || [];
 
+  // A list shows once the ones above it have loaded (or failed), so nothing is pushed down
+  // under a visitor's finger.
+  if (coursesPending) return null;
   if (subjects.length === 0 && courses.length === 0 && requested.length === 0) return null;
   return (
     <Stack spacing={{ xs: 3, sm: 4 }}>
@@ -50,7 +53,7 @@ export default function PopularSubjects({ school, departments, limit = 9 }) {
           }))}
         />
       )}
-      {subjects.length > 0 && (
+      {!requestedPending && subjects.length > 0 && (
         <StartList
           id="popular-subjects-heading"
           title="Subjects with the most syllabi"

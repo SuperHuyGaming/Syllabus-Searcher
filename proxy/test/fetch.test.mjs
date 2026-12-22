@@ -204,3 +204,20 @@ test('every request goes to our own origin, whatever the path looks like', async
 		assert.equal(new URL(requested[0]).host, 'origin.example', path);
 	}
 });
+
+test('staging tells search engines not to list anything; the live site never does', async () => {
+	const staging = `staging.${SITE}`;
+	const hosts = { ORIGINS: { [SITE]: 'origin.example', [staging]: 'staging-origin.example' } };
+	globalThis.HTMLRewriter = HeadRewriter;
+	const answers = {
+		'/api/syllabi/6ae787f48cf4ac9c6d8c8af4': 'application/pdf',
+		'/robots.txt': 'text/plain',
+		'/no-such-page': 'text/html',
+	};
+	for (const [path, type] of Object.entries(answers)) {
+		globalThis.fetch = async () => new Response('<html><head></head></html>', { headers: { 'content-type': type } });
+		const tag = async (host) => (await worker.fetch(new Request(`https://${host}${path}`), hosts)).headers.get('x-robots-tag');
+		assert.equal(await tag(staging), 'noindex', path);
+		assert.equal(await tag(SITE), null, path);
+	}
+});

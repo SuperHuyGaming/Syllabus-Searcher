@@ -359,6 +359,24 @@ export function staticPageMeta(url) {
 		};
 	}
 
+	if (path === '/topics') {
+		return {
+			title: `Topics and tools – ${schoolName} | ${SITE_NAME}`,
+			description: truncate('Browse courses by the topics, programming languages and tools covered in their syllabi.'),
+			canonical,
+			type: 'website',
+		};
+	}
+
+	if (path === '/privacy') {
+		return {
+			title: `Privacy · ${SITE_NAME}`,
+			description: truncate('What findmysyllabus counts about how the site is used, and how to turn it off in your browser.'),
+			canonical,
+			type: 'website',
+		};
+	}
+
 	if (path === '/copyright') {
 		return {
 			title: `Copyright & removal · ${SITE_NAME}`,
