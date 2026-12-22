@@ -2,8 +2,7 @@ import io
 
 from pypdf import PdfWriter
 
-from syllabus_scraper import names, ocr, store
-from syllabus_scraper.text import MAX_CHARS, STORED_CHARS, extract_text, stored_text
+from syllabus_scraper.text import MAX_CHARS, extract_text
 
 
 def test_html_text_skips_scripts_and_collapses_whitespace():
@@ -36,19 +35,3 @@ def test_web_pages_must_mention_their_course():
     assert mentions_course(syllabus, "text/html; charset=utf-8", ["CS405"])
     assert not mentions_course(redirect, "text/html; charset=utf-8", ["CS405"])
     assert mentions_course(b"%PDF-1.7 scanned", "application/pdf", ["CS405"])
-
-
-def test_stored_text_keeps_the_start_and_the_topic():
-    assert STORED_CHARS >= max(names.WINDOW, store.NAME_HEAD, ocr.MIN_CHARS)
-    assert stored_text("short text") == "short text"
-    assert stored_text("") == "" and stored_text(None, "Robotics") == "Robotics"
-
-    long = "word " * 5_000
-    kept = stored_text(long)
-    assert STORED_CHARS - 5 <= len(kept) <= STORED_CHARS and kept.endswith("word")
-    assert len(stored_text("x" * 20_000)) == STORED_CHARS  # no space to cut at
-
-    # Named near the start: nothing to add. Named only in the part cut off: its own line in front.
-    assert stored_text("Robotics " + long, "robotics").startswith("Robotics word")
-    kept = stored_text(long + "Robotics", "Robotics")
-    assert kept.startswith("Robotics\nword") and len(kept) <= STORED_CHARS

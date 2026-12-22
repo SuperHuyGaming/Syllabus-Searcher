@@ -23,7 +23,7 @@ from .search import INSTRUCTOR_RE
 from .pdf import PdfMaker
 from .pool import Pool, pool_uris, text_full
 from .schools import DEFAULT_SCHOOL, school_code
-from .text import extract_text, stored_text
+from .text import extract_text
 from .topics import is_special_topics_course
 
 # Listings that never name instructors (every row says "Staff"); the name comes from the syllabus itself.
@@ -578,10 +578,12 @@ class Store:
                 "section": first["section"],
                 "instructors": list(dict.fromkeys(n for o in offerings for n in o["instructors"])),
                 "source": first["source"],
-                "text": stored_text(text, topic),
+                "text": text,
             }
             if topic:
                 doc["topic"] = topic
+                if topic.lower() not in (text or "").lower():
+                    doc["text"] = f"{topic}\n{text}".strip() if text else topic
             collection.replace_one({"_id": file_id}, doc, upsert=True)
             count += 1
             if not text:

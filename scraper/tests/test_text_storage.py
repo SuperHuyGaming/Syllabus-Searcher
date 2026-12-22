@@ -1,22 +1,17 @@
-"""Every writer of "syllabus_text" keeps only the start of the text, still reads all of it for
-summaries and hashes, and stops when the cluster TEXT_CLUSTER points to is full."""
+"""Every writer of "syllabus_text" stops when the cluster TEXT_CLUSTER points to is full."""
 
 import io
-from datetime import datetime, timezone
 
 from bson import ObjectId
 
 import scrape
-from syllabus_scraper import listings, ocr, rules, search, textsize
+from syllabus_scraper import listings, ocr, search, textsize
 from syllabus_scraper.pool import MB, text_full
 from syllabus_scraper.store import Store
-from syllabus_scraper.text import STORED_CHARS
-from tests import test_listings, test_ocr, test_search, test_status, test_text_cluster
+from tests import test_ocr, test_search, test_status, test_text_cluster
 
-# The grading section comes after the stored part, so only a reader of the whole text sees it.
-LONG = "CS 310 Fall 2024 syllabus. Office hours: Mon. Attendance is required. " + "filler " * 3_000
-TAIL = "Grading: Homework 20% Quizzes 30% Final Exam 50%."
-LONG_HTML = f"<!doctype html><html><body><p>{LONG}{TAIL}</p></body></html>".encode()
+SYLLABUS = "CS 310 Fall 2024 syllabus. Office hours: Mon. Attendance is required. " * 10
+HTML = f"<!doctype html><html><body><p>{SYLLABUS}</p></body></html>".encode()
 
 
 class Cluster:
@@ -66,30 +61,6 @@ def test_text_full_measures_the_cluster_text_cluster_points_to():
     assert text_full(type("S", (), {})()) == ""  # can't be measured
 
 
-def test_listings_store_the_start_and_summarize_all_of_it(monkeypatch):
-    test_listings.fake_fetch(monkeypatch, data=b"%PDF-1.4 " + LONG.encode() + TAIL.encode())
-    store = test_listings.FakeStore()
-    assert listings.save_one(store, None, test_listings.listed("MATH113", test_listings.SPRING)) == "saved"
-    (doc,), (summary,) = store.texts.values(), store.summaries.values()
-    assert 6_000 < len(doc["text"]) <= STORED_CHARS and TAIL not in doc["text"]
-    assert summary[1]["grading"][0] == {"item": "Homework", "weight": "20%"}
-
-
-def test_search_stores_the_start_and_hashes_and_summarizes_all_of_it():
-    url = "https://cs.gmu.edu/cs310.html"
-    store = test_search.FakeStore()
-    session = test_search.FakeSession(downloads={url: (LONG_HTML, "text/html")})
-    hashes = set()
-    outcome = search._process_result(
-        store, session, {"link": url}, school="gmu", display_code="CS 310", compact_code="CS310", delay=0,
-        sleep=lambda s: None, now=datetime(2026, 12, 22, tzinfo=timezone.utc), seen_urls=set(), seen_hashes=hashes)
-    assert outcome == "copied"
-    (doc,), (summary,) = store.texts.values(), store.summaries.values()
-    assert len(doc["text"]) <= STORED_CHARS and TAIL not in doc["text"]
-    assert {doc["textHash"]} == hashes == {search.compute_text_hash(LONG + TAIL)}
-    assert summary[1]["grading"]
-
-
 def _index_store(files, text_mb):
     store = Store.__new__(Store)
     store.db, store.text_db = test_text_cluster.FakeDb(), test_text_cluster.FakeDb()
@@ -100,13 +71,11 @@ def _index_store(files, text_mb):
     return store
 
 
-def test_index_text_stores_the_start_with_the_topic_and_stops_when_full(caplog):
-    store = _index_store({"f1": LONG_HTML}, 411)
+def test_index_text_stops_when_the_text_cluster_is_full(caplog):
+    store = _index_store({"f1": HTML}, 411)
     assert store.index_text() == 1
-    text = store.text_db["syllabus_text"].docs["f1"]["text"]
-    assert text.startswith("Robotics\nCS 310") and len(text) <= STORED_CHARS
 
-    store = _index_store({"f1": LONG_HTML, "f2": LONG_HTML}, 471)
+    store = _index_store({"f1": HTML, "f2": HTML}, 471)
     assert store.index_text() == 0
     assert store.text_db["syllabus_text"].docs == {}
     assert "Not making more syllabi searchable: the search-text database (cluster 2)" in caplog.text
@@ -118,24 +87,14 @@ def _ocr_store(count):
     return ids, test_ocr.Store(docs, {i: b"%PDF-scan" for i in ids})
 
 
-def test_ocr_stores_the_start_and_summarizes_all_of_it(monkeypatch):
-    summarized = []
-    monkeypatch.setattr(rules, "summarize", lambda text: summarized.append(text))
-    (file_id,), store = _ocr_store(1)
-    ocr.run(store, None, read=lambda data: LONG + TAIL)
-    doc = store.db["syllabus_text"].docs[file_id]
-    assert doc["text"].startswith("Robotics\nCS 310") and len(doc["text"]) <= STORED_CHARS
-    assert doc["ocr"]["chars"] == len(LONG + TAIL) and summarized == [LONG + TAIL]
-
-
 def test_ocr_stops_when_the_text_cluster_is_full_and_tries_again_later(monkeypatch, caplog):
     _, store = _ocr_store(2)
     monkeypatch.setattr(ocr, "text_full", lambda store: "the search-text database (cluster 2) is over its limit")
-    assert ocr.run(store, None, read=lambda data: LONG)["tried"] == 0
+    assert ocr.run(store, None, read=lambda data: SYLLABUS)["tried"] == 0
     assert all("ocr" not in d for d in store.db["syllabus_text"].docs.values())  # still a candidate
     assert "OCR: stopped, the search-text database (cluster 2)" in caplog.text
     # A preview writes nothing, so it still runs.
-    assert ocr.run(store, None, preview=True, read=lambda data: LONG)["tried"] == 2
+    assert ocr.run(store, None, preview=True, read=lambda data: SYLLABUS)["tried"] == 2
 
 
 def _search_store(codes):

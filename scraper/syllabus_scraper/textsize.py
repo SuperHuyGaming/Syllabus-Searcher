@@ -1,6 +1,6 @@
 """Read-only size report for the cluster that holds the search text (scrape.py --text-sizes): what
-each database and collection takes, how long the saved texts are, and what other values of
-text.STORED_CHARS would keep. Writes nothing."""
+each database and collection takes, how long the saved texts are, and what keeping only the first
+N characters of each would save. Writes nothing."""
 
 import hashlib
 
