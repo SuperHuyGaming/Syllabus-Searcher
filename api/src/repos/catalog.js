@@ -38,8 +38,22 @@ const rollupRecord = ({ rollup, provider, model, generatedAt, fileIds }) => ({
 });
 
 const OFFERINGS_TTL_MS = 5 * 60 * 1000;
+// The saved copy is replaced after every scrape; this catches anything that missed.
+const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-function createCatalog({ client, tableName = config.tableName } = {}) {
+// The fields of an offering that listOfferings() returns.
+const LISTED_FIELDS = [
+  'code', 'title', 'topic', 'termKey', 'termLabel', 'section', 'instructors', 'fileId', 'pdfFileId', 'source',
+  'brokenLink', 'brokenLinkStatus', 'brokenLinkCheckedAt',
+];
+const offeringsOf = ({ items }) => items.map(({ offering }) => offering);
+const offeringKey = ({ PK, SK }) => `${PK}|${SK}`;
+const listed = (item) =>
+  Object.fromEntries([...LISTED_FIELDS.filter((f) => item[f] !== undefined).map((f) => [f, item[f]]), ['display', displayCourse(item.code)]]);
+
+// `snapshot` (repos/offeringssnapshot.js) is the saved copy of the offerings list. Without it,
+// listOfferings() always reads the table.
+function createCatalog({ client, tableName = config.tableName, snapshot } = {}) {
   const db =
     client ||
     DynamoDBDocumentClient.from(
@@ -61,13 +75,14 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
   }
   const queryAll = (params) => readAll(QueryCommand, params);
 
-  // listOfferings() scans the whole table (the GMU catalog lives in it too), which uses
-  // far more than the table's 5 read units a second. So the result is kept in memory for
-  // a few minutes per Lambda instance, requests that arrive together share one scan, and
-  // if a refresh is throttled the last good list is served instead of an error. Writes
-  // made through this API clear it; scraper writes show up within OFFERINGS_TTL_MS.
+  // Scanning the whole table (the GMU catalog and the summaries live in it too) takes about 20 s,
+  // as long as a request may run. So listOfferings() keeps the list in memory for a few minutes
+  // per Lambda instance, and an instance without one loads the saved copy (`snapshot`). Requests
+  // that arrive together share one read, and if a refresh is throttled the last good list is served
+  // instead of an error. Writes made through this API clear the memory copy.
   let offeringsCache = null; // { at, items }
   let offeringsScan = null;
+  let offeringsRefresh = null; // background read of the table, while the saved copy is served
   let offeringsGeneration = 0; // bumped by writes, so a scan that started before one isn't cached
   let summariesCache = null; // { at, items }
   let summariesScan = null;
@@ -82,14 +97,64 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
     summariesCache = null;
     summariesScan = null;
   };
+  // The list as [{ key, offering }], read from the table and saved for the other instances.
   async function scanOfferings() {
+    const at = new Date();
     const items = await readAll(ScanCommand, {
       FilterExpression: 'begins_with(SK, :term)',
       ExpressionAttributeValues: { ':term': 'TERM#' },
-      ProjectionExpression: 'code, title, topic, termKey, termLabel, #section, instructors, fileId, pdfFileId, #source, brokenLink, brokenLinkStatus, brokenLinkCheckedAt',
-      ExpressionAttributeNames: { '#section': 'section', '#source': 'source' },
+      ProjectionExpression: `PK, SK, ${LISTED_FIELDS.map((f) => `#${f}`).join(', ')}`,
+      ExpressionAttributeNames: Object.fromEntries(LISTED_FIELDS.map((f) => [`#${f}`, f])),
     });
-    return items.map((item) => ({ ...item, display: displayCourse(item.code) }));
+    return { at, items: items.map((item) => ({ key: offeringKey(item), offering: listed(item) })) };
+  }
+
+  const logged = (what) => (err) => {
+    console.error(what, err);
+    return null;
+  };
+
+  async function getStatus() {
+    const { Item } = await db.send(new GetCommand({ TableName: tableName, Key: { PK: 'STATUS', SK: 'UPDATED' } }));
+    return { scrapedAt: Item?.scrapedAt, uploadedAt: Item?.uploadedAt };
+  }
+
+  // The saved copy, or null to read the table instead. One from before the last scrape is still
+  // served, while a new list is read in the background.
+  async function savedOfferings() {
+    if (!snapshot) return null;
+    const saved = await snapshot.load().catch(logged('offerings copy: load'));
+    if (!saved) return null;
+    const { scrapedAt } = await getStatus().catch(() => ({}));
+    const outdated = Date.now() - saved.at > SNAPSHOT_MAX_AGE_MS || Date.parse(scrapedAt) > saved.at;
+    if (outdated && !offeringsRefresh) {
+      const generation = offeringsGeneration;
+      offeringsRefresh = scanOfferings()
+        .then(async (copy) => {
+          await snapshot.save(copy);
+          if (generation === offeringsGeneration) offeringsCache = { at: Date.now(), items: offeringsOf(copy) };
+        })
+        .catch(logged('offerings copy: refresh'))
+        .finally(() => {
+          offeringsRefresh = null;
+        });
+    }
+    return offeringsOf(saved);
+  }
+
+  async function readOfferings() {
+    const saved = await savedOfferings();
+    if (saved) return saved;
+    const copy = await scanOfferings();
+    if (snapshot) await snapshot.save(copy).catch(logged('offerings copy: save'));
+    return offeringsOf(copy);
+  }
+
+  // Call after a write to the table. The edit is already saved there, so a failure here only
+  // means the list shows it later, at the next refresh.
+  async function offeringChanged(item, { deleted = false } = {}) {
+    if (snapshot) await snapshot.record(offeringKey(item), deleted ? null : listed(item)).catch(logged('offerings copy: record'));
+    clearOfferings();
   }
 
   // Marks a course as having syllabi and sets its title, on both the list entry and the course record.
@@ -228,7 +293,7 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
       if (!offeringsScan) {
         const stale = offeringsCache;
         const generation = offeringsGeneration;
-        const scan = scanOfferings()
+        const scan = readOfferings()
           .then((items) => {
             if (generation === offeringsGeneration) offeringsCache = { at: Date.now(), items };
             return items;
@@ -245,6 +310,13 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
       return offeringsScan;
     },
 
+    // Reads the table and replaces the saved copy. Run after a scrape (scripts/refresh-offerings.js).
+    async refreshOfferings() {
+      const copy = await scanOfferings();
+      await snapshot.save(copy);
+      return copy.items.length;
+    },
+
     async getCourseMeta(code) {
       const { Item } = await db.send(
         new GetCommand({ TableName: tableName, Key: { PK: `COURSE#${code}`, SK: 'META' } })
@@ -259,27 +331,24 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
       clearOfferings();
       const now = new Date().toISOString();
       const firstSyllabus = await touchCourse({ dept, code, title, keepTitle: true });
-      await db.send(
-        new PutCommand({
-          TableName: tableName,
-          Item: {
-            PK: `COURSE#${code}`,
-            SK: `TERM#${term.key}#SEC#${section}#${fileId}`,
-            code,
-            title,
-            ...(topic && { topic }),
-            termKey: term.key,
-            termLabel: term.label,
-            section,
-            instructors,
-            fileId,
-            contentType,
-            source,
-            sourceUrl,
-            createdAt: now,
-          },
-        })
-      );
+      const item = {
+        PK: `COURSE#${code}`,
+        SK: `TERM#${term.key}#SEC#${section}#${fileId}`,
+        code,
+        title,
+        ...(topic && { topic }),
+        termKey: term.key,
+        termLabel: term.label,
+        section,
+        instructors,
+        fileId,
+        contentType,
+        source,
+        sourceUrl,
+        createdAt: now,
+      };
+      await db.send(new PutCommand({ TableName: tableName, Item: item }));
+      await offeringChanged(item);
       return { firstSyllabus };
     },
 
@@ -338,6 +407,7 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
         await this.putCourse({ dept, code, title });
       }
       await db.send(new PutCommand({ TableName: tableName, Item: updated }));
+      await offeringChanged(updated);
       if (updated.SK !== old.SK || updated.PK !== old.PK) await this.deleteOffering(old);
       return updated;
     },
@@ -346,6 +416,7 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
     async deleteOffering(offering) {
       clearOfferings();
       await db.send(new DeleteCommand({ TableName: tableName, Key: { PK: offering.PK, SK: offering.SK } }));
+      await offeringChanged(offering, { deleted: true });
       const { Items: left = [] } = await db.send(
         new QueryCommand({
           TableName: tableName,
@@ -477,10 +548,7 @@ function createCatalog({ client, tableName = config.tableName } = {}) {
     },
 
     // When the data last changed, as { scrapedAt, uploadedAt } (either may be missing).
-    async getStatus() {
-      const { Item } = await db.send(new GetCommand({ TableName: tableName, Key: { PK: 'STATUS', SK: 'UPDATED' } }));
-      return { scrapedAt: Item?.scrapedAt, uploadedAt: Item?.uploadedAt };
-    },
+    getStatus,
 
     // Records that an upload was just approved. The scraper sets scrapedAt on the same item.
     async markUploaded() {
