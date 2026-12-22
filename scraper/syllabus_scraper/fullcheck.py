@@ -1,0 +1,186 @@
+"""Reads files found by name and keeps only full syllabi of today's courses (oldsites.py, coscc.py).
+
+A file called "AVT685.doc" says which course it is about, not what it holds. Two things go wrong:
+
+- Course proposals are an approval form with a syllabus attached, or with nothing attached. The form
+  alone says "Attach Syllabus", names the course and lists prerequisites, which is enough for
+  search.is_syllabus_text, so is_full_syllabus asks for the parts only a real syllabus has.
+- Old files keep old course numbers, and GMU has reused some, so fits_title compares the text
+  around the course number with the course's title in today's catalog.
+
+verified() reads each missing course's files, best first, until one passes. Every verdict is kept in
+MongoDB ("listing_pages"), so a file is read once.
+"""
+
+import logging
+import math
+import re
+from dataclasses import dataclass
+
+from . import docx
+from .discover import instructor_in_text, section_in_text
+from .listings import Listed
+from .parse import Row, Term, parse_term
+from .search import UNKNOWN_TERM, _should_skip_course
+from .store import detect_content_type
+from .text import extract_text
+from .wayback import OLDEST
+
+log = logging.getLogger("scraper")
+
+READS_PER_RUN = 150
+TRIES_PER_COURSE = 4  # files read for one course in one run
+DRY_READS = 8  # without a database there are no missing courses to aim at, so only a few are read
+FAILURES_IN_A_ROW = 5  # then the site is taken to be down, and the rest waits for the next run
+GIVE_UP_AFTER = 3  # runs in which a file didn't answer; then it counts as gone
+TEXT_HEAD = 8000
+
+# Parts of a syllabus that an approval form doesn't have. The form has its own percentages ("100% face-to-face")
+# and dates ("12/21/18 4:27 am"), which don't count.
+PARTS = {
+    "office hours": r"office hours?",
+    "grading": r"grading (?:scale|policy|criteria|system|breakdown)|grade distribution|final grades?\b"
+               r"|(?:\d{1,3}\s?%(?!\s*(?:electronic|face)).{0,200}?){3}|(?:\d{1,3}\s?(?:points|pts)\b.{0,200}?){3}",
+    "readings": r"required (?:text|reading|book|material)|text ?books?\b|\breadings?\s*:|\bisbn",
+    "schedule": r"course outline|(?:class|course|weekly|tentative) (?:schedule|calendar)\b|(?:\bweek\s*(?:\d+|one|two|three)\b.{0,1500}?){3}"
+                r"|(?:\b(?:class|session|lecture)\s*#?\d+\b.{0,1500}?){4}|(?:(?<![/\d])\d{1,2}/\d{1,2}(?![/\d]).{0,300}?){6}",
+    "policies": r"honor (?:code|system)|academic integrity|plagiari|disabilit|attendance"
+                r"|late (?:work|assignment|paper|submission)",
+}
+PARTS = {name: re.compile(pattern, re.I | re.S) for name, pattern in PARTS.items()}
+MIN_PARTS = 3
+
+TITLE_STOP = {"with", "from", "into", "introduction", "intro", "advanced", "topics", "special", "selected",
+              "seminar", "course"}
+NEAR = 250  # characters around the course number where its title should be
+# "Instructor: Adjunct Professor" on a proposal is a job, not a person.
+NOT_A_PERSON = re.compile(r"\b(?:professor|adjunct|faculty|instructor|lecturer|varies|various|multiple)\b", re.I)
+
+
+@dataclass
+class Candidate:
+    code: str  # "PUBP860"
+    url: str  # the file's own address; its verdict is kept under it
+    href: str  # where to download it (the archive's copy for dead sites)
+    timestamp: str = None
+    term: Term = None  # when the address names it
+    rank: tuple = ()  # the highest is read first
+
+
+def is_full_syllabus(text):
+    return sum(1 for pattern in PARTS.values() if pattern.search(text or "")) >= MIN_PARTS
+
+
+def fits_title(code, title, text):
+    """True when the text names the course's number with most of the words of its current title nearby.
+    "Special Topics in ..." titles change every term, so there the number is enough."""
+    text = (text or "")[:TEXT_HEAD].lower()
+    number = re.search(r"\d+", code).group()
+    spots = [m.start() for m in re.finditer(rf"(?<!\d){number}(?!\d)", text)]
+    if not spots:
+        return False
+    if not title or re.search(r"\btopics\b", title, re.I):
+        return True
+    words = {w[:5] for w in re.findall(r"[a-z]{4,}", title.lower()) if w not in TITLE_STOP}
+    need = math.ceil(len(words) * 0.6)
+    # The title often stands alone at the top, with the number further down.
+    for near in [text[:400], *(text[max(0, at - NEAR): at + NEAR] for at in spots)]:
+        if sum(1 for w in words if re.search(rf"\b{re.escape(w)}", near)) >= need:
+            return True
+    return False
+
+
+def display(code):
+    return re.sub(r"^([A-Z]+)", r"\1 ", code)
+
+
+def wanted_codes(cache):
+    """Codes ("ME151") of the missing courses that could have a syllabus (no theses, internships, ...).
+    None without a database: any course will do then."""
+    if cache is None or not hasattr(cache, "missing_courses"):
+        return None
+    return {code.replace(" ", "") for code in cache.missing_courses()
+            if not _should_skip_course(code, cache.course_title(code.replace(" ", "")) or "")}
+
+
+def instructors_in(text):
+    names = [name for name in instructor_in_text(text) if not NOT_A_PERSON.search(name)]
+    return names or ["Staff"]
+
+
+def check(fetcher, candidate, title):
+    """(answered, Row or None) for one file. The download is kept in fetcher.memo for saving it."""
+    res = fetcher.get(candidate.href, retries=2)
+    if res is None or not res.content:
+        return False, None
+    data = docx.to_html(res.content) if docx.is_docx(res.content) else res.content
+    header = (getattr(res, "headers", None) or {}).get("Content-Type")
+    content_type = detect_content_type(data, candidate.url, header_content_type=header)
+    text = extract_text(data, content_type) if content_type else ""
+    if not is_full_syllabus(text) or not fits_title(candidate.code, title, text):
+        return True, None
+    if hasattr(fetcher, "remember"):
+        fetcher.remember(candidate.href, res)
+    term = candidate.term or parse_term(text[:TEXT_HEAD]) or UNKNOWN_TERM
+    return True, Row(codes=[candidate.code], section=section_in_text(text), title="",
+                     instructors=instructors_in(text), href=candidate.href, term=term)
+
+
+def _to_doc(row):
+    if row is None:
+        return {"syllabus": False}
+    known = row.term is not UNKNOWN_TERM
+    return {"syllabus": True, "codes": row.codes, "section": row.section, "instructors": row.instructors,
+            "href": row.href, "season": row.term.season if known else None, "year": row.term.year if known else None}
+
+
+def _from_doc(doc):
+    if not doc.get("syllabus"):
+        return None
+    term = Term(doc["season"], doc["year"]) if doc.get("season") else UNKNOWN_TERM
+    return Row(codes=doc["codes"], section=doc["section"], title="", instructors=doc["instructors"],
+               href=doc["href"], term=term)
+
+
+def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN):
+    """Listed rows, at most one per course: the best-ranked file of each that passes both checks.
+    Courses with the best files come first, so a run's budget goes to real syllabi before proposals."""
+    by_course = {}
+    for candidate in candidates:
+        by_course.setdefault(candidate.code, []).append(candidate)
+    budget = reads_per_run if cache is not None else min(reads_per_run, DRY_READS)
+    read = found = failures = 0
+    waiting = set()
+    for code, files in sorted(by_course.items(), key=lambda kv: max(c.rank for c in kv[1]), reverse=True):
+        title = cache.course_title(code) if cache is not None and hasattr(cache, "course_title") else ""
+        tries = 0
+        for candidate in sorted(files, key=lambda c: c.rank, reverse=True):
+            key = f"{name}:file:{candidate.url}#{code}"
+            doc = cache.listing_page(key) if cache is not None else None
+            unanswered = (doc or {}).get("unanswered", 0)
+            if doc is None or 0 < unanswered < GIVE_UP_AFTER:
+                if read >= budget or tries >= TRIES_PER_COURSE or failures >= FAILURES_IN_A_ROW:
+                    waiting.add(code)
+                    break
+                read += 1
+                tries += 1
+                answered, row = check(fetcher, candidate, title)
+                failures = 0 if answered else failures + 1
+                if not answered:
+                    if cache is not None:
+                        cache.save_listing_page(key, {"unanswered": unanswered + 1})
+                    continue
+                if cache is not None:
+                    cache.save_listing_page(key, _to_doc(row))
+            else:
+                row = _from_doc(doc)
+            if row is None or (row.term is not UNKNOWN_TERM and row.term.key < OLDEST.key):
+                continue
+            row.source = f"gmu-{name}"
+            found += 1
+            yield Listed(row, candidate.timestamp)
+            break
+    if failures >= FAILURES_IN_A_ROW:
+        log.warning("%s: %d files in a row didn't answer; the rest waits for the next run", name, failures)
+    log.info("%s: %d courses have files, %d files read this run, %d full syllabi, %d courses wait for the next run",
+             name, len(by_course), read, found, len(waiting))
