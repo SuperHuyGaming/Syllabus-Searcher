@@ -21,7 +21,7 @@ from bson import ObjectId
 
 from . import rules
 from .pool import text_full
-from .text import MAX_CHARS
+from .text import MAX_CHARS, stored_text
 
 log = logging.getLogger("scraper")
 
@@ -111,9 +111,9 @@ def run(store, fetcher, limit=50, preview=False, read=read_scan):
     log.info("OCR: %d syllabi have under %d characters of text; %d not tried yet", short, MIN_CHARS, untried)
     texts = db["syllabus_text"]
     for doc in candidates(db, limit):
-        no_room = text_full(store) if not preview and counts["tried"] % ROOM_CHECK_EVERY == 0 else ""
-        if no_room:
-            log.warning("OCR: stopped, %s", no_room)
+        full = text_full(store) if not preview and counts["tried"] % ROOM_CHECK_EVERY == 0 else ""
+        if full:
+            log.warning("OCR: stopped, %s", full)
             break
         file_id = doc["_id"]
         counts["tried"] += 1
@@ -143,9 +143,8 @@ def run(store, fetcher, limit=50, preview=False, read=read_scan):
         log.info("OCR: %s %s: %d characters: %s", file_id, label, len(text), text[:160])
         if preview:
             continue
-        topic = doc.get("topic")
-        full = f"{topic}\n{text}" if topic and topic.lower() not in text.lower() else text
-        texts.update_one({"_id": file_id}, {"$set": {"text": full, "ocr": {"at": _now(), "chars": len(text)}}})
+        kept = stored_text(text, doc.get("topic"))
+        texts.update_one({"_id": file_id}, {"$set": {"text": kept, "ocr": {"at": _now(), "chars": len(text)}}})
         summary = rules.summarize(text)
         if summary and not store.has_summary(file_id):
             store.save_summary(file_id, summary, rules.PROVIDER)
