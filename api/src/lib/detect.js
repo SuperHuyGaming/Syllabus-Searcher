@@ -16,6 +16,11 @@ const SECTION_SUFFIX_RE = /(?:^|[^A-Za-z0-9])[A-Za-z]{2,5}\s*-?\s*\d{3,4}[A-Za-z
 const INSTRUCTOR_LABEL_RE = /(?:^|\n)\s*(?:Instructor|Professor|Lecturer|Faculty|Taught\s+by)\s*:\s*([^\n;()[\]]{2,80})/i;
 const DR_NAME_RE = /\bDr\.?\s+([A-Z][a-zA-Z'-]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-zA-Z'-]+){1,2})\b/;
 
+// A syllabus names its own course near the top. Each code found is looked up, so a long list of
+// courses (a catalog page, say) is cut short.
+const MAX_TEXT = 50000;
+const MAX_CANDIDATES = 25;
+
 const CONFIDENCE_RANK = { high: 3, medium: 2, low: 1 };
 
 const PREREQ_CONTEXT_RE = /\b(?:prereq(?:uisite)?s?|coreq(?:uisite)?s?|recommended)\b|required\s*:/i;
@@ -61,7 +66,7 @@ function extractCourseCandidates(text, filename, school) {
   add(filename);
   add(String(text || '').slice(0, 4000));
   add(String(text || '').slice(4000));
-  return candidates;
+  return candidates.slice(0, MAX_CANDIDATES);
 }
 
 function rankCourseCandidates(validCandidates, { text = '', filename = '', school = DEFAULT_SCHOOL }) {
@@ -145,13 +150,14 @@ async function isInCatalog(code, { departments, catalog }) {
 }
 
 async function detectSyllabusFields({
-  text = '',
+  text: fullText = '',
   filename = '',
   school = DEFAULT_SCHOOL,
   preferredCourse = '',
   departments,
   catalog,
 } = {}) {
+  const text = String(fullText || '').slice(0, MAX_TEXT);
   const normalizedPreferred = normalizeCourse(preferredCourse, school);
   const preferredValid = normalizedPreferred
     ? await isInCatalog(normalizedPreferred, { departments, catalog })

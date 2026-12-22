@@ -148,6 +148,18 @@ describe('htmlText', () => {
     expect(htmlText(html).replace(/\s+/g, ' ').trim()).toBe('CS 483 & more! Next');
   });
 
+  test('keeps the text around scripts, styles and comments, closed or not', () => {
+    const clean = (html) => htmlText(html).replace(/\s+/g, ' ').trim();
+    expect(clean('A<script>x < 1</script >B<!-- <b>no</b> -->C<STYLE>p{}</STYLE>D')).toBe('A B C D');
+    expect(clean('A<script>B<!-- C')).toBe('A B<!-- C');
+  });
+
+  test.each(['<script>', '<!--', '<br', '<'])('reads a page of repeated %s quickly', (part) => {
+    const started = Date.now();
+    htmlText(`<!doctype html>${part.repeat(40000)}`);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   test('fileText skips application/msword without invoking PDF parser', async () => {
     await expect(fileText(Buffer.from('\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', 'latin1'), 'application/msword')).resolves.toBe('');
   });

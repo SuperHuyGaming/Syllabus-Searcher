@@ -15,9 +15,13 @@ const { DEFAULT_SCHOOL } = require('../lib/terms');
 // (some professors post their syllabus as a web page). Anything else is refused.
 function fileKind(buffer) {
   if (buffer.subarray(0, 5).toString('latin1') === '%PDF-') return { type: 'application/pdf', ext: 'pdf' };
-  const start = buffer.subarray(0, 1024).toString('utf8').trimStart().toLowerCase();
-  const html = /^(<!--[\s\S]*?-->\s*)*<(!doctype html|html)[\s>]/.test(start);
-  return html ? { type: 'text/html; charset=utf-8', ext: 'html' } : null;
+  let start = buffer.subarray(0, 1024).toString('utf8').trimStart().toLowerCase();
+  while (start.startsWith('<!--')) {
+    const end = start.indexOf('-->', 4);
+    if (end < 0) return null;
+    start = start.slice(end + 3).trimStart();
+  }
+  return /^<(!doctype html|html)[\s>]/.test(start) ? { type: 'text/html; charset=utf-8', ext: 'html' } : null;
 }
 
 async function prepareUploadFile({ event, catalog, virusScan, ratePrefix = '', rateLimit = config.uploadsPerHour }) {

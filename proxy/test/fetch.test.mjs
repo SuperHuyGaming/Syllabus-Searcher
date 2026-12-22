@@ -196,3 +196,11 @@ test('CloudFront sends every page address to the app, dots or not, and leaves re
 	assert.ok(files.length > 5);
 	for (const path of [...files, '/index.html', '/assets/index-abc123.js', '/assets/gone.js', '/favicon.ico']) assert.equal(served(path), path, path);
 });
+
+test('every request goes to our own origin, whatever the path looks like', async () => {
+	const headers = { 'content-type': 'application/json' };
+	for (const path of ['//other.example/x', '/\\other.example/x', '///other.example/x', '//other.example:8080/x?a=1']) {
+		const { requested } = await visit(path, '{}', { status: 200, headers });
+		assert.equal(new URL(requested[0]).host, 'origin.example', path);
+	}
+});

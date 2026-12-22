@@ -50,7 +50,8 @@ export default {
 			headers.set('x-proxy-secret', env.PROXY_SECRET);
 		}
 
-		const upstream = new URL(url.pathname + url.search, `https://${origin}`);
+		// One string, not new URL(path, base): there, a path starting with "//" replaces the host.
+		const upstream = new URL(`https://${origin}${url.pathname}${url.search}`);
 		const hasBody = !['GET', 'HEAD'].includes(request.method);
 		// CloudFront is the cache (each deploy clears it), so Cloudflare must not keep its own copy:
 		// a second cache here kept serving files like fonts.css long after a deploy changed them.
