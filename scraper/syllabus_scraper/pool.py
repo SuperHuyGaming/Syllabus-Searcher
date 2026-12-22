@@ -93,6 +93,25 @@ def _mb(value):
         return None
 
 
+def text_full(store, limit_mb=None):
+    """Why no more search text ("syllabus_text") should be written, or "" while there is room.
+    Measures the cluster TEXT_CLUSTER points to (store.text_db) against its cap, or against
+    limit_mb when that is lower. "" too when it can't be measured."""
+    pool = getattr(store, "pool", None)
+    text_db = getattr(store, "text_db", None)
+    main = getattr(pool, "main", None)
+    clusters = getattr(pool, "clusters", None) or []
+    member = next((m for m in clusters if text_db is not None and getattr(m, "db", None) is text_db), main)
+    if member is None:
+        return ""
+    cap = member.cap if limit_mb is None else min(member.cap, limit_mb * MB)
+    used = member.cluster_bytes()
+    if used <= cap:
+        return ""
+    return (f"the search-text database (cluster {member.name}) is over its limit: "
+            f"{used / MB:.1f} MB used, limit {cap / MB:.0f} MB")
+
+
 class Stored(io.BytesIO):
     """A downloaded file with its metadata, read like a GridFS stream."""
 

@@ -27,8 +27,9 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import business, cehd, chss, cos, coverage, csarchive, discover, gatech, hapi, law, linkcheck, listings, math, ocr, search, seor, sources, wayback
+from syllabus_scraper import business, cehd, chss, cos, coverage, csarchive, discover, gatech, hapi, law, linkcheck, listings, math, ocr, search, seor, sources, textsize, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
+from syllabus_scraper.pool import text_full
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
 from syllabus_scraper.store import Store, cluster_db, detect_content_type, move_text, parse_text_cluster
@@ -61,9 +62,9 @@ CACHED_SOURCES = {"business", "cehd", "chss", "masonkorea", "seor", "law", "hapi
 LINK_ONLY_SOURCES = {"chss", "masonkorea", "gatech"}
 # Sources of generic master syllabi: only saved when a course has no syllabus yet, never replacing existing ones.
 FILL_ONLY_SOURCES = {"business", "csarchive"}
-# Link-only files still keep their searchable text (up to 60 KB each) in the main MongoDB database,
-# which the storage pool's caps don't count. A link-only source doesn't start when the main
-# cluster is past this, leaving room under the 470 MB cap (512 MB free tier).
+# Every file keeps its searchable text in MongoDB (on the cluster TEXT_CLUSTER points to), which the
+# storage pool's caps don't count. No source starts or goes on once that cluster is past its 470 MB
+# cap (512 MB free tier). Link-only sources stop earlier, once it or the main cluster is past this.
 LINK_ONLY_GUARD_MB = 420
 
 log = logging.getLogger("scraper")
@@ -73,6 +74,15 @@ def main_has_room(store):
     """False once the main cluster is past LINK_ONLY_GUARD_MB."""
     used_mb = main_cluster_mb(store)
     return used_mb is None or used_mb <= LINK_ONLY_GUARD_MB
+
+
+def no_room(store, link_only=False):
+    """Why a source can't save more syllabi, or ""."""
+    if not link_only:
+        return text_full(store)
+    if not main_has_room(store):
+        return f"the main database is over {LINK_ONLY_GUARD_MB} MB"
+    return text_full(store, LINK_ONLY_GUARD_MB)
 
 
 def main_cluster_mb(store):
@@ -221,6 +231,8 @@ def main(argv=None):
                         help="Only OCR up to N scanned PDFs and log the text; writes nothing")
     parser.add_argument("--check-links", type=int, default=0, metavar="N",
                         help="Check up to N link-only syllabi for broken URLs")
+    parser.add_argument("--text-sizes", action="store_true",
+                        help="Only print the sizes on the search-text cluster (TEXT_CLUSTER); writes nothing")
     parser.add_argument("--reindex", action="store_true", help="Re-extract text for every file, not just new ones")
     args = parser.parse_args(argv)
 
@@ -254,6 +266,14 @@ def main(argv=None):
             current_text_cluster=current_cluster,
         )
         return 1 if (args.drop_old_text and not res["dropped"]) else 0
+
+    if args.text_sizes:
+        text_db = cluster_db(parse_text_cluster()[0] or 1)
+        if text_db is None:
+            log.error("TEXT_CLUSTER's MONGODB_URI_N is not set")
+            return 1
+        print("\n".join(textsize.report(text_db.client)))
+        return 0
 
     if args.coverage:
         cov_store = Store()
@@ -318,14 +338,20 @@ def main(argv=None):
         for name in wanted_sources:
             if name not in LISTING_SOURCES:
                 continue
+
+            def room_left(name=name, link_only=name in LINK_ONLY_SOURCES):
+                full = no_room(store, link_only)
+                if full:
+                    log.warning("%s: not saving more syllabi, %s", name, full)
+                return not full
+
             kwargs = {"cache": store} if name in CACHED_SOURCES else {}
             if name == "chss" and args.host:
                 kwargs["hosts"] = args.host
             if name in ("chss", "masonkorea") and args.term:
                 kwargs["term"] = args.term
             # Before the crawl, so a full database doesn't cost a long walk of the listing.
-            if name in LINK_ONLY_SOURCES and not args.dry_run and not main_has_room(store):
-                log.warning("%s: the main database is over %d MB; not saving more text", name, LINK_ONLY_GUARD_MB)
+            if not args.dry_run and not room_left():
                 continue
             items = list(LISTING_SOURCES[name](fetcher, listings.SINCE, **kwargs))
             chosen = listings.choose(items)
@@ -343,7 +369,7 @@ def main(argv=None):
                 items,
                 limit=args.limit,
                 link_only=name in LINK_ONLY_SOURCES,
-                room_left=(lambda: main_has_room(store)) if name in LINK_ONLY_SOURCES else None,
+                room_left=room_left,
                 fill_only=name in FILL_ONLY_SOURCES,
             )
             log.info("%s: %d new files, %d already saved, %d skipped%s", name, result["saved"], result["exists"],
@@ -393,7 +419,10 @@ def main(argv=None):
         for line in store.pool.report():
             log.info(line)
     if not args.index_only:
-        if "cs" in wanted_sources:
+        full = no_room(store) if store and "cs" in wanted_sources else ""
+        if full:
+            log.warning("cs: not saving more syllabi, %s", full)
+        elif "cs" in wanted_sources:
             run()
             log.info("Done: %d rows, %d new files, %d skipped", counts["rows"], counts["saved"], counts["skipped"])
         run_listings()

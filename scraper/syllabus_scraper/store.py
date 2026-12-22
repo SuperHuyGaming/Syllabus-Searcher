@@ -21,14 +21,15 @@ from . import doc
 from .names import full_name, needs_full_name
 from .search import INSTRUCTOR_RE
 from .pdf import PdfMaker
-from .pool import Pool, pool_uris
+from .pool import Pool, pool_uris, text_full
 from .schools import DEFAULT_SCHOOL, school_code
-from .text import extract_text
+from .text import extract_text, stored_text
 from .topics import is_special_topics_course
 
 # Listings that never name instructors (every row says "Staff"); the name comes from the syllabus itself.
 NAMELESS_SOURCES = {"gatech-library"}
 NAME_HEAD = 6000  # syllabi name their instructor near the top
+ROOM_CHECK_EVERY = 25  # texts written between checks that the search-text database has room
 
 
 def named_instructors(offering, listed, text):
@@ -562,6 +563,10 @@ class Store:
             stream = self.pool.open(file_id)
             if stream is None:
                 continue
+            full = text_full(self) if count % ROOM_CHECK_EVERY == 0 else ""
+            if full:
+                log.warning("Not making more syllabi searchable: %s", full)
+                break
             text = extract_text(stream.read(), stream.metadata.get("contentType", ""))
             first = offerings[0]
             topic = next((o.get("topic") for o in offerings if o.get("topic")), "")
@@ -573,12 +578,10 @@ class Store:
                 "section": first["section"],
                 "instructors": list(dict.fromkeys(n for o in offerings for n in o["instructors"])),
                 "source": first["source"],
-                "text": text,
+                "text": stored_text(text, topic),
             }
             if topic:
                 doc["topic"] = topic
-                if topic.lower() not in (text or "").lower():
-                    doc["text"] = f"{topic}\n{text}".strip() if text else topic
             collection.replace_one({"_id": file_id}, doc, upsert=True)
             count += 1
             if not text:

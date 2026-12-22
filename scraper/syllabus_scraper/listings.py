@@ -19,7 +19,7 @@ from urllib.parse import unquote
 
 from . import docx, rules, sources
 from .parse import Row, Term
-from .text import extract_text
+from .text import extract_text, stored_text
 from .topics import (
     extract_raw_text,
     extract_topic_from_listing,
@@ -151,12 +151,10 @@ def text_doc(row, codes, text, topic=None):
         "section": row.section,
         "instructors": row.instructors,
         "source": row.source,
-        "text": text,
+        "text": stored_text(text, topic),
     }
     if topic:
         doc["topic"] = topic
-        if topic.lower() not in (text or "").lower():
-            doc["text"] = f"{topic}\n{text}".strip() if text else topic
     return doc
 
 
@@ -258,7 +256,7 @@ def save_all(store, fetcher, items, limit=0, keep_all=KEEP_ALL, link_only=False,
     """Downloads every chosen file not saved yet. Returns counts by result.
 
     room_left, when given, is asked every ROOM_CHECK_EVERY saves; False stops the run as if storage
-    were full (link-only text goes to the main database, which the pool's caps don't count).
+    were full (search text goes to MongoDB, which the pool's caps don't count). It logs why.
     fill_only skips any course that already has an offering (any source or term) and never
     removes existing offerings."""
     if special_topics is None:
@@ -282,7 +280,6 @@ def save_all(store, fetcher, items, limit=0, keep_all=KEEP_ALL, link_only=False,
             break
         counts[result] += 1
         if room_left and result == "saved" and counts["saved"] % ROOM_CHECK_EVERY == 0 and not room_left():
-            log.warning("The main database is nearly full; stopping here.")
             counts["full"] = True
             break
         if limit and counts["saved"] >= limit:
