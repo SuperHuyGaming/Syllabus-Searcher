@@ -39,6 +39,11 @@ on:
       remove_url:
         description: 'Delete bad records: "COURSE URL_PREFIX" pairs separated by ; (e.g. HIST102 https://cehd.gmu.edu/courses/)'
         default: ''
+      clear_text_cluster:
+        description: "Staging only: delete its file copies on the search-text cluster, leaving links to the originals (skips the scrape)"
+        type: choice
+        options: ['', count, delete]
+        default: ''
       drop_old_text:
         description: With move_text, drop cluster 1's syllabus_text after verifying all docs on target cluster and TEXT_CLUSTER matches
         type: boolean
@@ -194,6 +199,7 @@ jobs:
         run: |
           pip install -r requirements.txt
           if [ -n "${{ inputs.remove_url }}" ]; then IFS=';' read -ra pairs <<< "${{ inputs.remove_url }}"; for p in "${pairs[@]}"; do python scrape.py --remove-url $p || exit 1; done; exit 0; fi
+          if [ -n "${{ inputs.clear_text_cluster }}" ]; then python scrape.py --clear-text-cluster ${{ inputs.clear_text_cluster != 'delete' && '--dry-run' || '' }}; exit; fi
           if [ -n "${{ inputs.move_text }}" ]; then python scrape.py --move-text "${{ inputs.move_text }}" ${{ inputs.drop_old_text && '--drop-old-text' || '' }}; exit 0; fi
           # OCR of scanned PDFs (syllabus_scraper/ocr.py) and .doc text extraction (syllabus_scraper/doc.py).
           sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr catdoc > /dev/null

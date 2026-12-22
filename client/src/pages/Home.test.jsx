@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -108,7 +108,7 @@ describe('Home landing state', () => {
     renderHome('/');
     expect(screen.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeInTheDocument();
     expect(screen.getByLabelText('Your school')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Browse George Mason University' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Browse George Mason University' })).toHaveAttribute('href', '/?school=gmu');
     // The landing is for every school, so it shows no GMU course.
     expect(screen.queryByTestId('landing-course-preview')).not.toBeInTheDocument();
     expect(api.course).not.toHaveBeenCalled();
@@ -118,10 +118,10 @@ describe('Home landing state', () => {
 
   test('picking GMU shows only the search; the At a glance panel waits for a subject', async () => {
     renderHome('/');
-    fireEvent.click(screen.getByRole('button', { name: 'Browse George Mason University' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Browse George Mason University' }));
 
-    expect(localStorage.getItem('school')).toBe('gmu');
     expect(await screen.findByRole('heading', { name: /Find a syllabus at George Mason University/ })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem('school')).toBe('gmu'));
     expect(screen.getByLabelText('Subject, course or professor at GMU')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'I want a different school' })).toBeInTheDocument();
     expect(screen.queryByText(/At a glance/)).not.toBeInTheDocument();
@@ -278,4 +278,33 @@ describe('Home landing state', () => {
     expect(await screen.findByText('Latest: Fall 2026')).toBeInTheDocument();
     expect(screen.getByText('No syllabi yet')).toBeInTheDocument();
   });
+});
+
+test('the course count is announced to screen readers when filters change', async () => {
+  renderHome('/?school=gmu&dept=CS');
+  fireEvent.change(await screen.findByLabelText(/Filter courses/), { target: { value: '310' } });
+  const count = await screen.findByText(/showing 1 course/);
+  expect(count).toHaveAttribute('role', 'status');
+});
+
+test('opening another subject clears the course filter', async () => {
+  api.departments.mockResolvedValue({
+    school: 'gmu',
+    departments: [
+      { code: 'CS', display: 'CS', name: 'Computer Science', courses: 1, withSyllabi: 1 },
+      { code: 'SWE', display: 'SWE', name: 'Software Engineering', courses: 1, withSyllabi: 1 },
+    ],
+  });
+  api.courses.mockImplementation(async (dept) =>
+    dept === 'SWE'
+      ? { dept, display: dept, name: 'Software Engineering', courses: [{ code: 'SWE432', display: 'SWE 432', title: 'Web', hasSyllabi: true }] }
+      : { dept, display: dept, name: 'Computer Science', courses: [{ code: 'CS310', display: 'CS 310', title: 'Data Structures', hasSyllabi: true }] }
+  );
+  renderHome('/?school=gmu&dept=CS');
+  fireEvent.change(await screen.findByLabelText(/Filter courses/), { target: { value: '310' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Change subject' }));
+  fireEvent.click(await screen.findByRole('link', { name: /Software Engineering/ }));
+  await screen.findAllByText('SWE 432');
+  expect(screen.getByLabelText(/Filter courses/)).toHaveValue('');
+  expect(screen.queryByText(/match “310”|match "310"/)).not.toBeInTheDocument();
 });

@@ -1,5 +1,5 @@
 const { json, binary, header, bodyJson, HttpError } = require('../lib/http');
-const { parseTerm, displayCourse, deptOf, schoolOf } = require('../lib/terms');
+const { termOf, displayCourse, deptOf, schoolOf } = require('../lib/terms');
 const {
   parseReviewDetails,
   parseCourse,
@@ -162,8 +162,10 @@ module.exports = ({
         const file = await files.read('pending', upload.file_id);
         if (!file || !file.buffer) throw new HttpError(404, 'The uploaded file is missing');
         const ai = await aiReview({ catalog, departments, buffer: file.buffer, contentType: file.contentType, details, readText, checkUpload });
-        const saved = await uploads.saveDetected(upload.id, { ...upload.detected, ai });
-        return json(200, saved || { ...upload, detected: { ...upload.detected, ai } }, NO_STORE);
+        // The AI takes seconds, and the virus scan may have saved its result meanwhile.
+        const detected = { ...(await uploads.get(upload.id))?.detected, ai };
+        const saved = await uploads.saveDetected(upload.id, detected);
+        return json(200, saved || { ...upload, detected }, NO_STORE);
       },
     },
     {
@@ -267,7 +269,7 @@ module.exports = ({
           dept: code === old.code ? deptOf(old.code) : await requireDepartment(departments, code),
           code,
           title: await courseTitle(code, code === old.code ? body.title || old.title : body.title),
-          term: body.term === undefined ? parseTerm(old.termKey) : parseTermInput(body.term),
+          term: body.term === undefined || body.term === old.termKey ? termOf(old) : parseTermInput(body.term),
           section: body.section === undefined ? old.section : parseSection(body.section),
           instructors: body.instructors === undefined ? old.instructors : parseInstructors(body.instructors),
         };
@@ -367,7 +369,10 @@ module.exports = ({
         const body = bodyJson(event);
         const old = await offering(body.code, body.id);
         // Compute known codes before deleting so refreshSearch still has them if it deletes the search doc.
-        const codes = await fileCodes(old.fileId, [old.code]);
+        let codes = await fileCodes(old.fileId);
+        // Search may not have this file yet, or be down. The offerings list still names every course that uses it.
+        if (codes.length === 0) codes = (await catalog.listOfferings()).filter((o) => o.fileId === old.fileId).map((o) => o.code);
+        codes = [...new Set([old.code, ...codes])];
         await catalog.markCurated(old.sourceUrl, { action: 'deleted', by: reviewer });
         await catalog.deleteOffering(old);
         const remaining = await catalog.offeringsForFile(old.fileId, codes);

@@ -1,7 +1,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import Upload from './Upload';
 import { SchoolProvider } from '../components/School';
@@ -204,5 +204,59 @@ describe('Upload page drop-first detection', () => {
       expect(screen.getByLabelText(/Section/i)).toHaveValue('');
     });
     expect(screen.queryByText('We filled these in from your file — check them')).not.toBeInTheDocument();
+  });
+});
+
+describe('Upload page file and form resets', () => {
+  const pick = (file) => fireEvent.change(screen.getByTestId('syllabus-file-input'), { target: { files: [file] } });
+  const good = new File(['%PDF-1.4'], 'cs211.pdf', { type: 'application/pdf' });
+  const big = new File(['%PDF-1.4'], 'big.pdf', { type: 'application/pdf' });
+  Object.defineProperty(big, 'size', { value: 5 * 1024 * 1024 });
+
+  test.each([
+    ['Choose a PDF or HTML file.', new File(['x'], 'notes.txt', { type: 'text/plain' })],
+    ['File must be under 4 MB.', big],
+  ])('a refused file replaces the one picked before it: %s', async (message, bad) => {
+    api.detectUpload.mockResolvedValue({});
+    renderUpload('/upload?course=CS211');
+    pick(good);
+    expect(await screen.findByText('cs211.pdf')).toBeInTheDocument();
+    pick(bad);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText('cs211.pdf')).not.toBeInTheDocument();
+
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit for review' }).closest('form'));
+    expect(api.upload).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['the button', () => screen.getByRole('button', { name: 'Upload another syllabus' })],
+    ['the header link', () => screen.getByRole('link', { name: 'Upload a syllabus' })],
+  ])('after an upload, %s opens an empty form', async (_, control) => {
+    api.detectUpload.mockResolvedValue({});
+    api.upload.mockResolvedValue({ id: 'x', status: 'pending' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/upload']}>
+          <SchoolProvider>
+            <Link to="/upload">Upload a syllabus</Link>
+            <Routes>
+              <Route path="/upload" element={<Upload />} />
+            </Routes>
+          </SchoolProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    pick(good);
+    await screen.findByText('cs211.pdf');
+    fireEvent.change(screen.getByLabelText(/Section/), { target: { value: '002' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit for review' }).closest('form'));
+    await screen.findByText(/waiting for review/);
+
+    fireEvent.click(control());
+    expect(await screen.findByText('Drop your syllabus here, or choose a file')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Section/)).toHaveValue('');
+    expect(screen.queryByText(/waiting for review/)).not.toBeInTheDocument();
   });
 });

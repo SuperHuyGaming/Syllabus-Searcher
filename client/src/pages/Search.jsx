@@ -55,7 +55,7 @@ export default function Search() {
     const trimmed = value.trim();
     setDraft(value);
     setParams({
-      ...(school.key !== DEFAULT_SCHOOL && { school: school.key }),
+      school: school.key, // without it, a shared link sends a first-time visitor to pick a school
       ...(course && { course }),
       ...(trimmed && { q: trimmed }),
     });
@@ -63,7 +63,7 @@ export default function Search() {
 
   const clearCourse = () => {
     setParams({
-      ...(school.key !== DEFAULT_SCHOOL && { school: school.key }),
+      school: school.key,
       ...(q.trim() && { q: q.trim() }),
     });
   };
@@ -88,7 +88,11 @@ export default function Search() {
               onDelete={clearCourse}
               color="primary"
               variant="outlined"
-              size="small"
+              sx={{
+                height: { xs: 44, sm: 32 },
+                // The whole end of the chip removes the filter, not just the 22 px icon.
+                '& .MuiChip-deleteIcon': { boxSizing: 'content-box', m: 0, p: { xs: '11px', sm: '5px' } },
+              }}
             />
           </Box>
         )}
@@ -151,7 +155,13 @@ export default function Search() {
         </Box>
       )}
 
-      {!q.trim() && !isFetching && (
+      {q.trim().length === 1 && (
+        <Alert severity="info" sx={{ mb: 2.5 }}>
+          Type at least 2 characters to search.
+        </Alert>
+      )}
+
+      {q.trim().length < 2 && !isFetching && (
         <Grid container spacing={2.5}>
           <Grid size={{ xs: 12, md: 6 }}>
             <Paper variant="outlined" sx={{ p: 2.5, height: '100%' }}>
@@ -196,15 +206,20 @@ export default function Search() {
         </Grid>
       )}
 
-      {data && !isFetching && (
-        <>
+      {/* Always on the page, so screen readers hear the count when it arrives. */}
+      <Box role="status">
+        {data && !isFetching && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {syllabiMentionPrefix(data.results.length, data.results.length === 20)}
             <Box component="strong" sx={{ color: 'text.primary' }}>
               {data.query}
             </Box>
           </Typography>
+        )}
+      </Box>
 
+      {data && !isFetching && (
+        <>
           <Box
             sx={{
               display: 'grid',
@@ -278,6 +293,7 @@ export default function Search() {
                       href={syllabusUrl(r.fileId)}
                       target="_blank"
                       rel="noopener"
+                      sx={{ minHeight: { xs: 44, sm: 34 } }}
                     >
                       View syllabus
                     </Button>

@@ -103,6 +103,14 @@ test('builds metadata for school, department, and directory pages', () => {
   assert.equal(profs.title, 'Professors – University of North Carolina at Chapel Hill | findmysyllabus');
   assert.equal(profs.canonical, '/professors?school=unc');
 
+  const topics = staticPageMeta(new URL('https://findmysyllabus.bentruong.dev/topics?school=unc'));
+  assert.equal(topics.title, 'Topics and tools – University of North Carolina at Chapel Hill | findmysyllabus');
+  assert.equal(topics.canonical, '/topics?school=unc');
+
+  const privacy = staticPageMeta(new URL('https://findmysyllabus.bentruong.dev/privacy'));
+  assert.equal(privacy.title, 'Privacy · findmysyllabus');
+  assert.equal(privacy.canonical, '/privacy');
+
   assert.equal(staticPageMeta(new URL('https://findmysyllabus.bentruong.dev/')), null);
 });
 

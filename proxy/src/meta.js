@@ -64,7 +64,8 @@ export function courseFromPath(pathname) {
 	} catch {
 		return null;
 	}
-	return /^(?:[a-z]{2,12}:)?[A-Za-z]{2,5}\s*-?\s*\d{3,4}[A-Za-z]?$/.test(code) ? code : null;
+	// Same rule as the API's normalizeCourse (api/src/lib/terms.js).
+	return /^\s*(?:[A-Za-z]{2,12}\s*:\s*)?[A-Za-z]{2,5}\s*-?\s*\d{3,4}[A-Za-z]?\s*$/.test(code) ? code : null;
 }
 
 // "/professors/zhu-ziwei" (+ ?school=unc) -> { slug, school }, else null.
@@ -77,10 +78,24 @@ export function professorFromPath(pathname, searchParams) {
 	} catch {
 		return null;
 	}
-	if (!/^[a-z0-9-]{1,100}$/i.test(slug)) return null;
-	const rawSchool = searchParams?.get('school')?.toLowerCase() || DEFAULT_SCHOOL;
-	const school = /^[a-z]{2,12}$/.test(rawSchool) ? rawSchool : DEFAULT_SCHOOL;
-	return { slug, school };
+	if (!/^[a-z0-9-]{1,300}$/i.test(slug)) return null;
+	return { slug, school: schoolParam(searchParams) };
+}
+
+function schoolParam(searchParams) {
+	const school = searchParams?.get('school')?.toLowerCase() || DEFAULT_SCHOOL;
+	return /^[a-z]{2,12}$/.test(school) ? school : DEFAULT_SCHOOL;
+}
+
+// "/topics/Node.js" (+ ?school=unc) -> { tag, school }, else null.
+export function topicFromPath(pathname, searchParams) {
+	const match = /^\/topics\/([^/]+)\/?$/.exec(pathname);
+	if (!match) return null;
+	try {
+		return { tag: decodeURIComponent(match[1]), school: schoolParam(searchParams) };
+	} catch {
+		return null;
+	}
 }
 
 // Query parameters that pick different content (a school's or department's page); everything else
@@ -95,6 +110,11 @@ const KNOWN_PATHS = /^\/(?:|courses\/[^/]+|professors|professors\/[^/]+|topics|t
 
 export function isKnownPath(pathname) {
 	return KNOWN_PATHS.test(pathname);
+}
+
+// One course's, professor's or topic's page, which only exists when the API knows it.
+export function isEntityPath(pathname) {
+	return /^\/(?:courses|professors|topics)\/[^/]+\/?$/.test(pathname);
 }
 
 export function pagePath(url) {
@@ -269,6 +289,20 @@ export function professorJsonLd(professor, school = DEFAULT_SCHOOL, site = '') {
 	};
 }
 
+// Same title and description as client/src/pages/Topic.jsx. Null while the topic list is being built.
+export function topicMeta(topic, school = DEFAULT_SCHOOL) {
+	if (!topic?.tag || topic.building) return null;
+	const schoolKey = SCHOOL_NAMES[school] ? school : DEFAULT_SCHOOL;
+	const schoolName = SCHOOL_NAMES[schoolKey];
+	const path = `/topics/${encodeURIComponent(topic.tag)}`;
+	return {
+		title: `${topic.tag} – ${schoolName} | ${SITE_NAME}`,
+		description: truncate(`Courses covering ${topic.tag} at ${schoolName}.`),
+		canonical: schoolKey === DEFAULT_SCHOOL ? path : `${path}?school=${schoolKey}`,
+		type: 'website',
+	};
+}
+
 export function staticPageMeta(url) {
 	const path = url.pathname.replace(/\/+$/, '') || '/';
 	const rawSchool = url.searchParams.get('school')?.toLowerCase();
@@ -320,6 +354,24 @@ export function staticPageMeta(url) {
 		return {
 			title: `Upload a syllabus – ${schoolName} | ${SITE_NAME}`,
 			description: truncate(`Share a past ${schoolName} syllabus to help students see course topics, grading, and expectations before registering.`),
+			canonical,
+			type: 'website',
+		};
+	}
+
+	if (path === '/topics') {
+		return {
+			title: `Topics and tools – ${schoolName} | ${SITE_NAME}`,
+			description: truncate('Browse courses by the topics, programming languages and tools covered in their syllabi.'),
+			canonical,
+			type: 'website',
+		};
+	}
+
+	if (path === '/privacy') {
+		return {
+			title: `Privacy · ${SITE_NAME}`,
+			description: truncate('What findmysyllabus counts about how the site is used, and how to turn it off in your browser.'),
 			canonical,
 			type: 'website',
 		};

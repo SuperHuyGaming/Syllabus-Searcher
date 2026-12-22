@@ -36,7 +36,7 @@ vi.mock('../api', () => ({
   syllabusUrl: (id) => `/api/syllabi/${id}`,
 }));
 
-function makeUpload(id, course, { fileStatus = 'clean', aiVerdict = 'legit', aiUnavailable = false } = {}) {
+function makeUpload(id, course, { fileStatus = 'clean', scan = 'clean', aiVerdict = 'legit', aiUnavailable = false } = {}) {
   return {
     id,
     course_code: course,
@@ -47,7 +47,7 @@ function makeUpload(id, course, { fileStatus = 'clean', aiVerdict = 'legit', aiU
     created_at: '2026-11-01T18:00:00Z',
     detected: {
       fileCheck: { status: fileStatus, pages: 2 },
-      virusScan: { status: 'clean' },
+      virusScan: { status: scan },
       ai: aiUnavailable ? { unavailable: 'Quota exceeded' } : { verdict: aiVerdict, reasons: ['Looks like a syllabus'] },
     },
   };
@@ -78,9 +78,10 @@ describe('Admin speed: keyboard shortcuts and bulk approve', () => {
     expect(passedAllChecks(makeUpload('2', 'CS310', { fileStatus: 'stripped' }))).toBe(false);
     expect(passedAllChecks(makeUpload('3', 'CS310', { aiVerdict: 'review' }))).toBe(false);
     expect(passedAllChecks(makeUpload('4', 'CS310', { aiUnavailable: true }))).toBe(false);
+    for (const scan of ['not-scanned', 'error', 'infected']) expect(passedAllChecks(makeUpload('5', 'CS310', { scan }))).toBe(false);
   });
 
-  test('J/K/A/? shortcuts navigate and approve, R never rejects, typing in inputs is ignored', async () => {
+  test('J/K/? navigate and Ctrl+Enter approves, no single key approves or rejects, typing in inputs is ignored', async () => {
     api.pendingUploads.mockResolvedValue({
       uploads: [
         makeUpload('u1', 'CS310'),
@@ -114,8 +115,15 @@ describe('Admin speed: keyboard shortcuts and bulk approve', () => {
     fireEvent.keyDown(window, { key: '?' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument());
 
-    // A approves selected card (u1)
+    // A alone does nothing: approving publishes the upload, so it takes two keys
     fireEvent.keyDown(window, { key: 'a' });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.keyDown(sectionInputs[0], { key: 'Enter', ctrlKey: true });
+    await Promise.resolve();
+    expect(api.approve).not.toHaveBeenCalled();
+
+    // Ctrl+Enter approves selected card (u1), even with another button focused
+    expect(fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true })).toBe(false);
     await waitFor(() => expect(api.approve).toHaveBeenCalledWith('u1', expect.objectContaining({ course: 'CS 310' }), 't'));
 
     // R does nothing: rejecting needs the button, never a single key

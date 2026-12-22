@@ -9,7 +9,7 @@ import SyllabusButtons from '../components/SyllabusButtons';
 import { groupByTerm } from '../lib/terms';
 import { rateMyProfessorsUrl } from '../lib/links';
 import { countLabel } from '../lib/plural';
-import { SITE_NAME, professorJsonLd, professorMeta, usePageMeta } from '../lib/seo';
+import { SITE_NAME, professorJsonLd, professorMeta, robotsForError, usePageMeta } from '../lib/seo';
 import { useSchool } from '../components/School';
 import { MONO, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
@@ -28,7 +28,7 @@ export default function Professor() {
     ready
       ? professor
         ? { ...professorMeta(professor, school), jsonLd: professorJsonLd(professor, school) }
-        : { title: `Professor – ${school.name} | ${SITE_NAME}` }
+        : { title: `Professor – ${school.name} | ${SITE_NAME}`, robots: robotsForError(error) }
       : {}
   );
 

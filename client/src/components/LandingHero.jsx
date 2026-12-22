@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import {
   Autocomplete,
   Box,
@@ -204,10 +204,10 @@ export default function LandingHero() {
                     }),
                   },
                   '& .MuiOutlinedInput-notchedOutline': {
-                    borderColor: 'var(--mui-palette-surface-line)',
+                    borderColor: 'var(--mui-palette-surface-lineStrong)',
                   },
                   '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': {
-                    borderColor: 'var(--mui-palette-surface-lineStrong)',
+                    borderColor: 'text.primary',
                   },
                   '& .MuiOutlinedInput-root.Mui-focused': {
                     boxShadow:
@@ -218,7 +218,6 @@ export default function LandingHero() {
                     borderWidth: 2,
                   },
                   '& .MuiAutocomplete-clearIndicator': { color: 'text.secondary' },
-                  '& input::placeholder': { color: 'text.secondary', opacity: 0.85 },
                 })}
               />
             )}
@@ -227,9 +226,9 @@ export default function LandingHero() {
         </Box>
 
         <Link
-          component="button"
-          type="button"
-          onClick={() => selectSchool(DEFAULT_SCHOOL)}
+          component={RouterLink}
+          to={schoolHome(DEFAULT_SCHOOL)}
+          onClick={phoneFocus.deactivate}
           sx={{
             mt: 2,
             color: 'primary.main',
@@ -238,6 +237,8 @@ export default function LandingHero() {
             px: 1.5,
             py: 1,
             minHeight: 44,
+            display: 'inline-flex',
+            alignItems: 'center',
             borderRadius: `${RADIUS.sm}px`,
             textUnderlineOffset: '4px',
           }}

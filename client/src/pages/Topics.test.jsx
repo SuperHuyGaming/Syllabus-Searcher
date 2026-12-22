@@ -83,5 +83,32 @@ describe('Topics and Topic pages', () => {
     expect(screen.getByRole('heading', { name: 'Python' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /CS 112/i })).toHaveAttribute('href', '/courses/CS112');
     expect(screen.getByRole('link', { name: /All topics and tools/i })).toHaveAttribute('href', '/topics');
+    expect(document.head.querySelector('meta[name="robots"]')).toBeNull();
   });
+
+  test('only a topic the API says is missing is kept out of search engines', async () => {
+    const robots = () => document.head.querySelector('meta[name="robots"]')?.content;
+    api.topic.mockRejectedValue(Object.assign(new Error('Something went wrong'), { status: 500 }));
+    renderTopics('/topics/Python');
+    await screen.findByText('Something went wrong');
+    expect(robots()).toBeUndefined();
+    cleanup();
+
+    api.topic.mockRejectedValue(Object.assign(new Error('No courses found for this topic'), { status: 404 }));
+    renderTopics('/topics/Rust');
+    await screen.findByText(/No courses with at least 3 matches/);
+    expect(robots()).toBe('noindex');
+  });
+});
+
+test('the number of matching topics is announced to screen readers', async () => {
+  api.topics.mockResolvedValue({ school: 'gmu', topics: [{ tag: 'Python', count: 12 }, { tag: 'Algorithms', count: 7 }] });
+  renderTopics('/topics');
+  const filter = await screen.findByLabelText('Filter topics and tools');
+  const status = screen.getByRole('status');
+  expect(status).toHaveTextContent('');
+  fireEvent.change(filter, { target: { value: 'py' } });
+  expect(status).toHaveTextContent('1 topic matches');
+  fireEvent.change(filter, { target: { value: 'zzz' } });
+  expect(status).toHaveTextContent('No topics or tools match “zzz”.');
 });

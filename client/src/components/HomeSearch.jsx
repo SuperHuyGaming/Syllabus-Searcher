@@ -15,7 +15,7 @@ import { countLabel } from '../lib/plural';
 import { professorPath } from '../lib/professors';
 import { matchSchools, popularSubjects, subjectSuggestions } from '../lib/suggest';
 import { schoolHome, useSchool } from './School';
-import { RADIUS, pillSearchButtonSx, pillSearchSx } from '../theme';
+import { RADIUS, pillSearchButtonSx, pillSearchSx, screenReaderOnlySx } from '../theme';
 
 // The text once the user stops typing for a moment, so search doesn't run on every key.
 function useDebounced(value, ms = 250) {
@@ -383,6 +383,7 @@ export default function HomeSearch({
     isFetching,
     isPlaceholderData,
     isError,
+    error: searchError,
   } = useQuery({
     queryKey: ['find-courses', school?.key, q],
     queryFn: () => api.findCourses(q, school.key),
@@ -399,6 +400,8 @@ export default function HomeSearch({
   const typedCourseCode = subjectMode && !typed.includes(':') ? normalizeCourse(typed, school.key) : null;
   const courseSearchDone =
     subjectMode && typed.length >= 2 && q === typed && !isFetching && !isPlaceholderData && !isError && Boolean(found);
+
+  const searchFailed = subjectMode && q === typed && isError && !isFetching;
 
   const baseOptions = subjectMode
     ? isPhone && typed.length === 0
@@ -444,6 +447,8 @@ export default function HomeSearch({
         ...baseOptions,
       ]
     : baseOptions;
+
+  const missingText = missingCourse ? describeOption(options[0]) : null;
 
   // Move MUI's highlight to the exact course once async results arrive, unless the user
   // already navigated to another option with the keyboard or pointer.
@@ -510,6 +515,13 @@ export default function HomeSearch({
       setOpen(true);
       return;
     }
+    // The search failed, but a full code is an address: its page says what it finds.
+    if (typedCourseCode && searchFailed && !manualHighlightRef.current) {
+      e.defaultMuiPrevented = true;
+      e.preventDefault();
+      choose({ kind: 'Courses', item: { code: typedCourseCode } });
+      return;
+    }
     if (typedCourseCode && !courseSearchDone && !manualHighlightRef.current) {
       e.defaultMuiPrevented = true;
       e.preventDefault();
@@ -519,6 +531,10 @@ export default function HomeSearch({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (typedCourseCode && searchFailed) {
+      choose({ kind: 'Courses', item: { code: typedCourseCode } });
+      return;
+    }
     if (missingCourse || (typedCourseCode && !courseSearchDone)) {
       setOpen(true);
       inputRef.current?.focus();
@@ -537,6 +553,7 @@ export default function HomeSearch({
 
   let noOptions = NO_SCHOOLS_TEXT;
   if (subjectMode) noOptions = typed ? `Nothing at ${school.short} matches. Try a code like CS or a word from the name.` : 'Type a subject, course or professor';
+  if (searchFailed) noOptions = searchError?.status === 400 ? searchError.message : "Search isn't working right now. Try again in a moment.";
 
   const compactSubject = compact && subjectMode;
 
@@ -597,6 +614,9 @@ export default function HomeSearch({
           {subjectMode ? `Subject, course or professor at ${school.short}` : 'Your school'}
         </Typography>
       </HeroCollapse>
+      <Box role="status" sx={screenReaderOnlySx}>
+        {missingCourse ? `${missingText.title}. ${missingText.line}` : ''}
+      </Box>
       {/* Phone focus mode starts on focus or a finished tap, never on pointerdown: collapsing the
           hero mid-tap moved the input out from under the finger, so iOS dropped the focus and
           never showed the keyboard. */}
@@ -735,6 +755,14 @@ export default function HomeSearch({
               sx={{ ...BAND_LINK, fontWeight: 400, color: 'primary.main', display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
             >
               Search inside syllabi
+            </Link>
+            {/* The header has this link on wider screens. */}
+            <Link
+              component={RouterLink}
+              to={`/topics${school.key !== DEFAULT_SCHOOL ? `?school=${school.key}` : ''}`}
+              sx={{ ...BAND_LINK, fontWeight: 400, color: 'primary.main', display: { xs: 'inline-flex', md: 'none' }, alignItems: 'center', minHeight: { xs: 44, sm: 'auto' } }}
+            >
+              Browse topics
             </Link>
           </Stack>
         ) : (

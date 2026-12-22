@@ -248,6 +248,7 @@ export async function mockApi(page, { onUpload, onBugReport } = {}) {
         : [];
       return route.fulfill(json({ query: q, results }));
     }
+    if (path === '/api/topics') return route.fulfill(json({ school: 'gmu', topics: [{ tag: 'Linked lists', count: 3 }] }));
     if (path === '/api/uploads' && route.request().method() === 'POST') {
       onUpload?.(url.searchParams, route.request());
       return route.fulfill(json({ id: 'x', status: 'pending' }, 201));

@@ -99,3 +99,18 @@ describe('Search page special-topics formatting', () => {
     expect(screen.queryByText('Course: CS 310')).not.toBeInTheDocument();
   });
 });
+
+test('search results are announced to screen readers', async () => {
+  api.search.mockResolvedValue({ query: 'cobol', school: 'gmu', results: [] });
+  renderSearch('cobol');
+  const status = screen.getByRole('status'); // there before the answer, so the change is read out
+  await waitFor(() => expect(status).toHaveTextContent('No syllabi mention cobol'));
+});
+
+test('a one-letter search says it needs at least 2 characters', async () => {
+  renderSearch('C');
+  expect(await screen.findByText('Type at least 2 characters to search.')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Try a quick search' })).toBeInTheDocument();
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(api.search).not.toHaveBeenCalled();
+});
