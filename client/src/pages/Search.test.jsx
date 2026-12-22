@@ -99,3 +99,10 @@ describe('Search page special-topics formatting', () => {
     expect(screen.queryByText('Course: CS 310')).not.toBeInTheDocument();
   });
 });
+
+test('a one-letter search says it needs at least 2 characters', async () => {
+  renderSearch('C');
+  expect(await screen.findByText('Type at least 2 characters to search.')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Try a quick search' })).toBeInTheDocument();
+  expect(api.search).not.toHaveBeenCalled();
+});

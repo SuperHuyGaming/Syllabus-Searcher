@@ -56,8 +56,14 @@ function GradeNote() {
   );
 }
 
+// Each course gets its own page state: going from one to another starts without the first one's
+// filters and preview.
 export default function Course() {
   const { code } = useParams();
+  return <CoursePage key={code} code={code} />;
+}
+
+function CoursePage({ code }) {
   const { school } = useSchool();
   const { data: course, isPending, error } = useQuery({ queryKey: ['course', code], queryFn: () => api.course(code) });
   const [term, setTerm] = useState(ALL);
