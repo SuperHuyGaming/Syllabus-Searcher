@@ -33,7 +33,7 @@ import zipfile
 import requests
 
 from . import coverage, doc, listings, rules, schedule, sources
-from .forms import is_bare_form
+from .forms import form_course, is_bare_form
 from .listings import MAX_FILE_BYTES, dept_of
 from .parse import Row, parse_term
 from .pool import text_full
@@ -403,6 +403,8 @@ def verify_syllabus(data, url, compact_code, header_content_type=None):
     # The subject and number together: "IT 310" or "Room 310" is not CS 310.
     if not names_course(text, compact_code):
         return None
+    if form_course(text) not in (None, compact_code):
+        return None  # an approval form for another course, which only lists this one
 
     if not is_syllabus_text(text):
         return None
