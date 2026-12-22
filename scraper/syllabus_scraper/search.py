@@ -33,6 +33,7 @@ import zipfile
 import requests
 
 from . import coverage, doc, listings, rules, schedule, sources
+from .forms import is_bare_form
 from .listings import MAX_FILE_BYTES, dept_of
 from .parse import Row, parse_term
 from .pool import text_full
@@ -376,10 +377,11 @@ def extract_document_text(data, content_type):
 
 
 def is_syllabus_text(text):
-    """True when extracted text contains at least MIN_SYLLABUS_KEYWORDS syllabus markers."""
+    """True when extracted text contains at least MIN_SYLLABUS_KEYWORDS syllabus markers and isn't a
+    course approval form with no syllabus attached."""
     lower = (text or "").lower()
     matches = sum(1 for kw in SYLLABUS_KEYWORDS if kw in lower)
-    return matches >= MIN_SYLLABUS_KEYWORDS
+    return matches >= MIN_SYLLABUS_KEYWORDS and not is_bare_form(text)
 
 
 def compute_text_hash(text):
@@ -983,9 +985,11 @@ def gemini_search(session, query, api_key, model=GEMINI_MODEL, num=10):
     return items
 
 
-def _download(session, url, delay, sleep):
+def _download(session, url, delay, sleep, robots=None):
     """Politely downloads a single candidate URL. Returns (bytes, content_type_header) or (None, None)."""
     sleep(max(MIN_DOWNLOAD_DELAY, delay))
+    if robots:
+        robots.wait(url)
     try:
         res = session.get(url, timeout=30)
     except requests.RequestException:
@@ -1236,6 +1240,7 @@ def _process_result(
     seen_urls,
     seen_hashes,
     reasons=None,
+    robots=None,
 ):
     """Handles one search result item (Google's shape; Tavily's are mapped to it).
     Returns one of: 'linked', 'copied', 'hint', 'skipped', 'full'."""
@@ -1281,7 +1286,10 @@ def _process_result(
     if store.is_curated(canonical_url) or store.file_for(canonical_url):
         return _skip(reasons, "already saved")
 
-    data, hdr_ct = _download(session, target_url, delay=delay, sleep=sleep)
+    if robots and not robots.allowed(target_url):
+        return _skip(reasons, "robots.txt")
+
+    data, hdr_ct = _download(session, target_url, delay=delay, sleep=sleep, robots=robots)
     if not data:
         _record_reject(store.db, canonical_url, display_code, now)
         return _skip(reasons, "download failed")
@@ -1346,6 +1354,7 @@ def run_search(
     session=None,
     sleep=time.sleep,
     now=None,
+    robots=None,
 ):
     """Searches the web for syllabi of uncovered GMU courses: with Tavily when TAVILY_API_KEY is set
     (or tavily_key is given), then with Gemini's Google Search when GEMINI_API_KEY is set (or
@@ -1400,7 +1409,7 @@ def run_search(
     engine_keys = engine_keys or {}
     if session is None:
         session = requests.Session()
-    if hasattr(session, "headers") and isinstance(session.headers, dict):
+    if hasattr(session, "headers"):
         session.headers["User-Agent"] = sources.USER_AGENT
 
     # Each engine has its own counters, and takes the next courses in line: courses one engine
@@ -1476,7 +1485,7 @@ def run_search(
         if counts["full"] or (limit and counts["saved"] >= limit):
             break
         note = _search_courses(store, session, engine, counts, school=school, limit=limit, delay=delay,
-                               sleep=sleep, now=now, seen_urls=seen_urls, seen_hashes=seen_hashes)
+                               sleep=sleep, now=now, seen_urls=seen_urls, seen_hashes=seen_hashes, robots=robots)
         if note:
             # No course left (every engine picks from the same ones), or no room for more text.
             log.info("search: %s", note)
@@ -1503,7 +1512,7 @@ def run_search(
     return counts
 
 
-def _search_courses(store, session, engine, counts, *, school, limit, delay, sleep, now, seen_urls, seen_hashes):
+def _search_courses(store, session, engine, counts, *, school, limit, delay, sleep, now, seen_urls, seen_hashes, robots=None):
     """Searches the courses next in line with one engine until its budget, the limit or storage runs out.
     Returns the reason when no course was left to search or the search-text database is full, else ""."""
     provider = engine["name"]
@@ -1581,6 +1590,7 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
                     seen_urls=seen_urls,
                     seen_hashes=seen_hashes,
                     reasons=query_skips,
+                    robots=robots,
                 )
                 if outcome == "full":
                     counts["full"] = True

@@ -43,8 +43,9 @@ def read_within(res, deadline, clock=time.monotonic):
 
 
 class Fetcher:
-    def __init__(self, delay=1.0, session=None, deadline=DEADLINE):
+    def __init__(self, delay=1.0, session=None, deadline=DEADLINE, robots=None):
         self.delay = delay
+        self.robots = robots  # robots.Robots: what each site lets us read
         self.deadline = deadline
         self.session = session or requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
@@ -56,11 +57,15 @@ class Fetcher:
         self.memo[url] = res
 
     def get(self, url, retries=3):
-        """Returns a Response for a 200, None for anything else. Backs off on 429/5xx and slow answers."""
+        """Returns a Response for a 200, None for anything else, or when robots.txt forbids it. Backs off on 429/5xx and slow answers."""
         if url in self.memo:
             return self.memo.pop(url)
+        if self.robots and not self.robots.allowed(url):
+            return None
         for attempt in range(retries):
             time.sleep(self.delay)
+            if self.robots:
+                self.robots.wait(url)
             try:
                 res = self.session.get(url, timeout=(15, 30), stream=True)
                 if res.status_code == 200:

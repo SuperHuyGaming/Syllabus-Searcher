@@ -5,8 +5,8 @@
 # so production gets the space.
 name: Scrape syllabi
 # Manual runs (and "Refresh now" on /admin) name the site, so the admin page can find its own run.
-# A size report isn't a scrape, so its name must not match what that page looks for: "(production)".
-run-name: ${{ inputs.text_sizes && format('Text sizes, {0}', inputs.environment) || github.event_name == 'workflow_dispatch' && format('Scrape syllabi ({0})', inputs.environment) || 'Scrape syllabi' }}
+# A report isn't a scrape, so its name must not match what that page looks for: "(production)".
+run-name: ${{ inputs.text_sizes && format('Text sizes, {0}', inputs.environment) || inputs.form_report && format('Approval forms, {0}', inputs.environment) || github.event_name == 'workflow_dispatch' && format('Scrape syllabi ({0})', inputs.environment) || 'Scrape syllabi' }}
 
 on:
   schedule:
@@ -25,7 +25,7 @@ on:
         description: Oldest CS term to scrape
         default: Fall 2022
       sources:
-        description: Syllabus sources (ocr = only OCR scanned PDFs; cs, math, science, cehd, chss, masonkorea, seor, law, hapi, csarchive, ece, ite, ist, schar, discover); blank = the weekly set
+        description: Syllabus sources (ocr = only OCR scanned PDFs; cs, math, science, cehd, chss, masonkorea, seor, law, hapi, csarchive, ece, ite, ist, schar, discover, oldsites, coscc); blank = the weekly set
         default: ''
       limit:
         description: Most new files per source this run (0 = no limit)
@@ -64,6 +64,10 @@ on:
         description: Only print the sizes on the search-text cluster, writing nothing (skips the scrape)
         type: boolean
         default: false
+      form_report:
+        description: Only list published entries that are just a course approval form, writing nothing (skips the scrape)
+        type: boolean
+        default: false
       check_links:
         description: Check up to this many link-only syllabi for broken URLs (blank = 100 on Mondays for production, else none)
         default: ''
@@ -96,8 +100,40 @@ jobs:
           pip install -q -r requirements.txt
           python scrape.py --text-sizes
 
+  # Read-only: lists published entries that are only a course approval form (syllabus_scraper/formreport.py),
+  # from the saved text. Like text-sizes, a job of its own; it also reads the flagged courses' listings.
+  form-report:
+    if: ${{ inputs.form_report }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: scraper/requirements.txt
+      - name: Form report
+        working-directory: scraper
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_URI_2: ${{ secrets.MONGODB_URI_2 }}
+          MONGODB_URI_3: ${{ secrets.MONGODB_URI_3 }}
+          TEXT_CLUSTER: ${{ vars.TEXT_CLUSTER || '1' }}
+          MONGODB_DB: ${{ inputs.environment == 'production' && 'syllabus_searcher' || 'syllabus_searcher_staging' }}
+          TABLE_NAME: ${{ inputs.environment == 'production' && 'syllabus-searcher-catalog' || 'syllabus-searcher-staging-catalog' }}
+          AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          pip install -q -r requirements.txt
+          python scrape.py --form-report
+
   scrape:
-    if: ${{ !inputs.text_sizes }}
+    if: ${{ !inputs.text_sizes && !inputs.form_report }}
     runs-on: ubuntu-24.04  # Playwright 1.52 installs Chromium on 24.04, not 26.04
     strategy:
       fail-fast: false
@@ -165,7 +201,8 @@ jobs:
           playwright install --with-deps chromium
           # sources=ocr: no scraping, only the text steps and OCR of up to `ocr` scanned PDFs (default 50).
           if [ "${{ inputs.sources }}" = "ocr" ]; then python scrape.py --index-only --no-catalog --ocr "${{ inputs.ocr || '50' }}"; exit 0; fi
-          python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || ((github.event_name == 'schedule' && github.event.schedule != '0 9 * * 1') && 'discover,search' || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd,chss,masonkorea,seor,law,hapi,csarchive,ece,ite,ist,schar,discover')) }}" --limit "${{ inputs.limit || '400' }}" ${{ (inputs.catalog == false || (github.event_name == 'schedule' && github.event.schedule != '0 9 * * 1')) && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }} --ocr "${{ inputs.ocr || (github.event.schedule == '0 9 * * 1' && '100' || '0') }}" --check-links "${{ inputs.check_links || (github.event.schedule == '0 9 * * 1' && matrix.environment == 'production' && '100' || '0') }}"
+          # chss and masonkorea are paused: they read ?term= pages, which GMU's robots.txt disallows.
+          python scrape.py --since "${{ inputs.since || 'Fall 2022' }}" --sources "${{ inputs.sources || ((github.event_name == 'schedule' && github.event.schedule != '0 9 * * 1') && 'discover,search' || (matrix.environment == 'staging' && 'cs,math,science' || 'cs,math,science,cehd,seor,law,hapi,csarchive,ece,ite,ist,schar,discover')) }}" --limit "${{ inputs.limit || '400' }}" ${{ (inputs.catalog == false || (github.event_name == 'schedule' && github.event.schedule != '0 9 * * 1')) && '--no-catalog' || '' }} ${{ inputs.move_files != '' && format('--move-files {0}', inputs.move_files) || '' }} ${{ inputs.search_budget != '' && format('--search-budget {0}', inputs.search_budget) || '' }} --ocr "${{ inputs.ocr || (github.event.schedule == '0 9 * * 1' && '100' || '0') }}" --check-links "${{ inputs.check_links || (github.event.schedule == '0 9 * * 1' && matrix.environment == 'production' && '100' || '0') }}"
           # --coverage on its own only computes the report and exits, so it runs after the scrape.
           if [ "${{ inputs.coverage }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then python scrape.py --coverage; fi
       # The site reads a saved copy of the offerings list (api/src/repos/offeringssnapshot.js), so

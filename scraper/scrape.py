@@ -27,12 +27,13 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import business, cehd, chss, cos, coverage, csarchive, discover, gatech, hapi, law, linkcheck, listings, math, ocr, search, seor, sources, textsize, wayback
+from syllabus_scraper import business, cehd, chss, cos, coscc, coverage, csarchive, discover, formreport, gatech, hapi, law, linkcheck, listings, math, ocr, oldsites, search, seor, sources, textsize, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.pool import text_full
+from syllabus_scraper.robots import Robots
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
-from syllabus_scraper.store import Store, cluster_db, detect_content_type, move_text, parse_text_cluster
+from syllabus_scraper.store import Store, catalog_table, cluster_db, detect_content_type, move_text, parse_text_cluster
 
 from syllabus_scraper.listings import MAX_FILE_BYTES, mentions_course
 
@@ -52,16 +53,22 @@ LISTING_SOURCES = {
     **{key: wayback.source(key) for key in wayback.HARVESTS},
     # Any *.gmu.edu file that reads like a syllabus of a catalog course (syllabus_scraper/discover.py).
     "discover": discover.rows,
+    # Files named by course on old department sites and in course proposals (oldsites.py), and the College
+    # of Science's current course proposals (coscc.py). Only read for courses without a syllabus.
+    "oldsites": oldsites.rows,
+    "coscc": coscc.rows,
     # Other schools' public syllabus libraries.
     "gatech": gatech.rows,
 }
 # Sources that get the store: to keep what they read from pages that no longer change, and to
 # drop courses missing from the catalog (seor, law, the archive harvests and discover).
-CACHED_SOURCES = {"business", "cehd", "chss", "masonkorea", "seor", "law", "hapi", "csarchive", "discover", "gatech", *wayback.HARVESTS}
+CACHED_SOURCES = {"business", "cehd", "chss", "masonkorea", "seor", "law", "hapi", "csarchive", "discover", "oldsites",
+                  "coscc", "gatech", *wayback.HARVESTS}
 # Sources whose files stay on their public host; only a link (plus text and summary) is stored.
 LINK_ONLY_SOURCES = {"chss", "masonkorea", "gatech"}
-# Sources of generic master syllabi: only saved when a course has no syllabus yet, never replacing existing ones.
-FILL_ONLY_SOURCES = {"business", "csarchive"}
+# Sources of generic master syllabi, old files and course proposals: only saved when a course has no syllabus
+# yet, never replacing existing ones.
+FILL_ONLY_SOURCES = {"business", "csarchive", "oldsites", "coscc"}
 # Every file keeps its searchable text in MongoDB (on the cluster TEXT_CLUSTER points to), which the
 # storage pool's caps don't count. No source starts or goes on once that cluster is past its 470 MB
 # cap (512 MB free tier). Link-only sources also stop once the main cluster is past this, which
@@ -232,6 +239,8 @@ def main(argv=None):
                         help="Check up to N link-only syllabi for broken URLs")
     parser.add_argument("--text-sizes", action="store_true",
                         help="Only print the sizes on the search-text cluster (TEXT_CLUSTER); writes nothing")
+    parser.add_argument("--form-report", action="store_true",
+                        help="Only list published entries that are just a course approval form; writes nothing")
     parser.add_argument("--reindex", action="store_true", help="Re-extract text for every file, not just new ones")
     args = parser.parse_args(argv)
 
@@ -266,16 +275,19 @@ def main(argv=None):
         )
         return 1 if (args.drop_old_text and not res["dropped"]) else 0
 
-    if args.text_sizes:
+    if args.text_sizes or args.form_report:
         logging.getLogger("pymongo").setLevel(logging.CRITICAL)  # its messages can name the server
         try:
             text_db = cluster_db(parse_text_cluster()[0] or 1)
             if text_db is None:
                 log.error("TEXT_CLUSTER's MONGODB_URI_N is not set")
                 return 1
-            lines = textsize.report(text_db.client)
+            if args.form_report:
+                lines = formreport.report(text_db["syllabus_text"], catalog_table())
+            else:
+                lines = textsize.report(text_db.client)
         except Exception as err:  # noqa: BLE001 - only its kind: the message can name the server, and the log is public
-            log.error("Couldn't measure the search-text cluster (%s)", type(err).__name__)
+            log.error("Couldn't finish the report (%s)", type(err).__name__)
             return 1
         print("\n".join(lines))
         return 0
@@ -301,7 +313,9 @@ def main(argv=None):
     if not since:
         parser.error('--since should look like "Fall 2022"')
 
-    fetcher = sources.Fetcher(delay=args.delay)
+    robots = Robots()
+    robots.session.headers["User-Agent"] = sources.USER_AGENT
+    fetcher = sources.Fetcher(delay=args.delay, robots=robots)
     store = None if args.dry_run else Store()
     seen, titles = set(), {}
     counts = {"rows": 0, "saved": 0, "skipped": 0}
@@ -439,6 +453,7 @@ def main(argv=None):
                 limit=args.limit,
                 delay=args.delay,
                 dry_run=args.dry_run,
+                robots=robots,
             )
             log.info(
                 "search: %d courses searched, %d queries (%d failed), %d saved (%d linked, %d copied), %d hints, %d skipped%s",
