@@ -1,5 +1,5 @@
 // Builds the XML sitemap served at /api/sitemap.xml (CloudFront routes /api/* to Lambda).
-const { DEFAULT_SCHOOL, schoolOf } = require('./terms');
+const { DEFAULT_SCHOOL, compareCodes, schoolOf } = require('./terms');
 const { groupByProfessor } = require('./professors');
 
 const DEFAULT_SITE_URL = 'https://findmysyllabus.bentruong.dev';
@@ -102,7 +102,7 @@ function buildSitemap({ baseUrl = DEFAULT_SITE_URL, schools = [], offerings = []
     courseDates.set(o.code, newerIso(prev, candidate));
   }
 
-  const sortedCodes = [...courseDates.keys()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const sortedCodes = [...courseDates.keys()].sort(compareCodes);
   for (const code of sortedCodes) {
     if (entries.length >= MAX_URLS) break;
     // Keep ":" unencoded in school-prefixed codes like "unc:COMP110" to match React Router links.

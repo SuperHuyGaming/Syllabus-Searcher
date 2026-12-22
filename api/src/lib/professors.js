@@ -1,6 +1,8 @@
 // Turns the flat list of offerings into one entry per professor.
 // Names come straight from the syllabus listings ("Zaman, A", or just "Kamberi"
 // when a row listed several people), so the same person can appear in two forms.
+const { compareCodes } = require('./terms');
+
 const PLACEHOLDERS = new Set(['staff', 'all', 'all instructors', 'all professors', 'tba']);
 
 const plain = (name) =>
@@ -64,7 +66,7 @@ function groupByProfessor(offerings) {
       ...professor,
       courses: [...new Set(professor.offerings.map((o) => o.code))].sort(),
       offerings: professor.offerings.sort(
-        (a, b) => b.termKey.localeCompare(a.termKey) || a.code.localeCompare(b.code, 'en', { numeric: true })
+        (a, b) => b.termKey.localeCompare(a.termKey) || compareCodes(a.code, b.code)
       ),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
