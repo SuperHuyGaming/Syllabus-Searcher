@@ -50,7 +50,7 @@ function parseEvent(body, { userAgent = '', siteHosts = [] } = {}) {
   const page = pageOf(body.path);
   if (!page) return null;
   let referrer = String(body.referrer || '').toLowerCase().replace(/^www\./, '');
-  if (!HOST.test(referrer) || siteHosts.some((h) => referrer === h || referrer.endsWith(`.${h}`))) referrer = null;
+  if (referrer.length > 253 || !HOST.test(referrer) || siteHosts.some((h) => referrer === h || referrer.endsWith(`.${h}`))) referrer = null;
   return {
     type,
     visitor,
