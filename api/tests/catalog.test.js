@@ -224,35 +224,23 @@ describe('saved copy of the offerings list', () => {
   });
 
   // `table` is what DynamoDB holds; `snapshot` is the saved copy every server shares.
-  function setup({ table = [item('CS310')] } = {}) {
-    const state = { table, scans: 0, saves: 0, scrapedAt: undefined };
-    const client = fakeClient((name, input) => {
+  function setup({ table = [item('CS310')], db = fakeMongo() } = {}) {
+    const state = { table, scans: 0 };
+    const client = fakeClient(async (name) => {
       if (name === 'ScanCommand') {
         state.scans += 1;
+        await state.duringScan?.();
         return { Items: state.table };
       }
-      if (name === 'GetCommand' && input.Key.PK === 'STATUS') return { Item: { scrapedAt: state.scrapedAt } };
       if (name === 'QueryCommand') return { Items: [] };
       if (name === 'UpdateCommand') return { Attributes: { hasSyllabi: true } };
       return {};
     });
-    const store = createOfferingsSnapshot({ db: fakeMongo() });
-    const snapshot = {
-      ...store,
-      async save(copy) {
-        await store.save(copy);
-        state.saves += 1;
-      },
-    };
+    const snapshot = createOfferingsSnapshot({ db });
     // Each call is a new server with nothing in memory.
     return { state, snapshot, server: () => createCatalog({ client, tableName: 'T', snapshot }) };
   }
   const codes = (list) => list.map((o) => o.code).sort();
-  // Waits for the background read to save its list (a stuck one fails on the test's time limit).
-  const savedTimes = async (state, times) => {
-    while (state.saves < times) await new Promise((resolve) => setImmediate(resolve));
-    await new Promise((resolve) => setImmediate(resolve));
-  };
 
   beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-22T12:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] }));
   afterEach(() => jest.useRealTimers());
@@ -305,29 +293,40 @@ describe('saved copy of the offerings list', () => {
     expect(codes(await server().listOfferings())).toEqual(['CS367']);
   });
 
-  test('after a scrape, visitors get the saved copy at once and the new list once it is read', async () => {
+  test('two servers saving the first list at once keep the newer one', async () => {
+    const db = fakeMongo();
+    const { server, snapshot } = setup({ db });
+    const old = { at: new Date('2026-12-22T10:50:00Z'), items: [{ key: 'old', offering: { code: 'CS310' } }] };
+    db.beforeNextInsert(() => snapshot.save(old));
+    await snapshot.save({ at: new Date('2026-12-22T11:00:00Z'), items: [{ key: 'new', offering: { code: 'CS367' } }] });
+    expect(codes(await server().listOfferings())).toEqual(['CS367']);
+  });
+
+  test('a deleted syllabus stays gone for a page that loads while the list is being replaced', async () => {
+    const db = fakeMongo();
+    const { state, server } = setup({ table: [item('CS310'), item('CS367')], db });
+    await server().refreshOfferings();
+    jest.advanceTimersByTime(60 * 1000);
+    await server().deleteOffering(item('CS310'));
+    jest.advanceTimersByTime(60 * 60 * 1000);
+    state.table = [item('CS367')];
+    db.afterNextRead(() => server().refreshOfferings()); // the refresh lands between the two reads
+    expect(codes(await server().listOfferings())).toEqual(['CS367']);
+  });
+
+  test('an edit made while a server reads the table for want of a copy shows there too', async () => {
+    const { state, server } = setup({ table: [item('CS310'), item('CS367')] });
+    state.duringScan = () => server().deleteOffering(item('CS310')); // after the read passed that row
+    expect(codes(await server().listOfferings())).toEqual(['CS367']);
+  });
+
+  test('a refresh after a scrape shows the new syllabi on every new server', async () => {
     const { state, server } = setup();
     await server().refreshOfferings();
     jest.advanceTimersByTime(60 * 60 * 1000);
-    state.scrapedAt = new Date().toISOString();
     state.table = [item('CS310'), item('CS367')];
-    const catalog = server();
-    expect(codes(await catalog.listOfferings())).toEqual(['CS310']);
-    await savedTimes(state, 2);
-    expect(codes(await catalog.listOfferings())).toEqual(['CS310', 'CS367']);
+    expect(await server().refreshOfferings()).toBe(2);
     expect(codes(await server().listOfferings())).toEqual(['CS310', 'CS367']);
-    expect(state.scans).toBe(2);
-  });
-
-  test('a copy more than a day old is replaced', async () => {
-    const { state, server } = setup();
-    await server().refreshOfferings();
-    jest.advanceTimersByTime(25 * 60 * 60 * 1000);
-    state.table = [item('CS367')];
-    const catalog = server();
-    await catalog.listOfferings();
-    await savedTimes(state, 2);
-    expect(codes(await server().listOfferings())).toEqual(['CS367']);
   });
 
   test('reads the table when the saved copy cannot be reached', async () => {

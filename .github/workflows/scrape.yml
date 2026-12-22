@@ -88,6 +88,7 @@ jobs:
           cache: pip
           cache-dependency-path: scraper/requirements.txt
       - name: Scrape
+        id: scrape
         if: steps.check.outputs.ready == 'true'
         working-directory: scraper
         env:
@@ -138,13 +139,14 @@ jobs:
       # new syllabi show on professor and topic pages once this has run. Also after a failed scrape:
       # it may have saved some.
       - uses: actions/setup-node@v7
-        if: ${{ !cancelled() && steps.check.outputs.ready == 'true' }}
+        id: node
+        if: ${{ !cancelled() && contains(fromJSON('["success","failure"]'), steps.scrape.outcome) && !inputs.ocr_preview }}
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: api/package-lock.json
       - name: Refresh the offerings list
-        if: ${{ !cancelled() && steps.check.outputs.ready == 'true' }}
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
         working-directory: api
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}

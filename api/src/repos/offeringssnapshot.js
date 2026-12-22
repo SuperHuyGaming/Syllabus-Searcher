@@ -17,7 +17,7 @@ const gunzip = promisify(zlib.gunzip);
 const ID = 'offerings';
 
 // An edit made just before the table read started may have been missed by it, so keep those too.
-const OVERLAP_MS = 60 * 1000;
+const OVERLAP_MS = 5 * 1000;
 const changesSince = (at) => new Date(at.getTime() - OVERLAP_MS);
 
 // The driver returns binary fields as a Binary object, not a Buffer.
@@ -29,28 +29,31 @@ function createOfferingsSnapshot({ db } = {}) {
   return {
     // { at: Date, items: [{ key, offering }] }, or null when nothing was saved yet.
     async load() {
+      // Edits first: save() drops old edits only after its new list is in place, so an edit missing
+      // here is in the list read next.
+      const changes = await (await collection('offerings_changes')).find({}).sort({ at: 1 }).toArray();
       const doc = await (await collection('offerings_snapshot')).findOne({ _id: ID });
       if (!doc) return null;
-      const [json, changes] = await Promise.all([
-        gunzip(bytes(doc.data)),
-        (await collection('offerings_changes')).find({ at: { $gte: changesSince(doc.at) } }).sort({ at: 1 }).toArray(),
-      ]);
-      const byKey = new Map(JSON.parse(json).map((item) => [item.key, item]));
-      for (const { _id: key, offering } of changes) {
+      const byKey = new Map(JSON.parse(await gunzip(bytes(doc.data))).map((item) => [item.key, item]));
+      for (const { _id: key, at, offering } of changes) {
+        if (at < changesSince(doc.at)) continue;
         if (offering) byKey.set(key, { key, offering });
         else byKey.delete(key);
       }
       return { at: doc.at, items: [...byKey.values()] };
     },
 
-    async save({ at, items }) {
+    // Replaces the copy, unless one from a read that started later is already there.
+    async save({ at, items }, { retry = true } = {}) {
       const data = await gzip(JSON.stringify(items));
       try {
         await (await collection('offerings_snapshot')).replaceOne({ _id: ID, at: { $lte: at } }, { at, data }, { upsert: true });
       } catch (err) {
-        // Duplicate key: a read that started later has already saved its list. Keep that one.
-        if (err.code === 11000) return;
-        throw err;
+        if (err.code !== 11000) throw err;
+        // Duplicate key: there is a copy, either a newer one or one inserted this moment. Trying once
+        // more replaces the second kind.
+        if (retry) await this.save({ at, items }, { retry: false });
+        return;
       }
       await (await collection('offerings_changes')).deleteMany({ at: { $lt: changesSince(at) } });
     },

@@ -38,8 +38,6 @@ const rollupRecord = ({ rollup, provider, model, generatedAt, fileIds }) => ({
 });
 
 const OFFERINGS_TTL_MS = 5 * 60 * 1000;
-// The saved copy is replaced after every scrape; this catches anything that missed.
-const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 // The fields of an offering that listOfferings() returns.
 const LISTED_FIELDS = [
@@ -82,7 +80,6 @@ function createCatalog({ client, tableName = config.tableName, snapshot } = {}) 
   // instead of an error. Writes made through this API clear the memory copy.
   let offeringsCache = null; // { at, items }
   let offeringsScan = null;
-  let offeringsRefresh = null; // background read of the table, while the saved copy is served
   let offeringsGeneration = 0; // bumped by writes, so a scan that started before one isn't cached
   let summariesCache = null; // { at, items }
   let summariesScan = null;
@@ -97,7 +94,7 @@ function createCatalog({ client, tableName = config.tableName, snapshot } = {}) 
     summariesCache = null;
     summariesScan = null;
   };
-  // The list as [{ key, offering }], read from the table and saved for the other instances.
+  // The list as [{ key, offering }], read from the table.
   async function scanOfferings() {
     const at = new Date();
     const items = await readAll(ScanCommand, {
@@ -114,40 +111,22 @@ function createCatalog({ client, tableName = config.tableName, snapshot } = {}) 
     return null;
   };
 
-  async function getStatus() {
-    const { Item } = await db.send(new GetCommand({ TableName: tableName, Key: { PK: 'STATUS', SK: 'UPDATED' } }));
-    return { scrapedAt: Item?.scrapedAt, uploadedAt: Item?.uploadedAt };
-  }
-
-  // The saved copy, or null to read the table instead. One from before the last scrape is still
-  // served, while a new list is read in the background.
+  // The saved copy, or null when there is none or it can't be read. Only the scrape and deploy
+  // workflows replace it (scripts/refresh-offerings.js): Lambda stops running once it has answered,
+  // so it couldn't finish a read of the table in the background.
   async function savedOfferings() {
-    if (!snapshot) return null;
-    const saved = await snapshot.load().catch(logged('offerings copy: load'));
-    if (!saved) return null;
-    const { scrapedAt } = await getStatus().catch(() => ({}));
-    const outdated = Date.now() - saved.at > SNAPSHOT_MAX_AGE_MS || Date.parse(scrapedAt) > saved.at;
-    if (outdated && !offeringsRefresh) {
-      const generation = offeringsGeneration;
-      offeringsRefresh = scanOfferings()
-        .then(async (copy) => {
-          await snapshot.save(copy);
-          if (generation === offeringsGeneration) offeringsCache = { at: Date.now(), items: offeringsOf(copy) };
-        })
-        .catch(logged('offerings copy: refresh'))
-        .finally(() => {
-          offeringsRefresh = null;
-        });
-    }
-    return offeringsOf(saved);
+    const saved = snapshot && (await snapshot.load().catch(logged('offerings copy: load')));
+    return saved && offeringsOf(saved);
   }
 
   async function readOfferings() {
     const saved = await savedOfferings();
     if (saved) return saved;
     const copy = await scanOfferings();
-    if (snapshot) await snapshot.save(copy).catch(logged('offerings copy: save'));
-    return offeringsOf(copy);
+    if (!snapshot) return offeringsOf(copy);
+    await snapshot.save(copy).catch(logged('offerings copy: save'));
+    // Loaded again for the edits made during the read.
+    return (await savedOfferings()) || offeringsOf(copy);
   }
 
   // Call after a write to the table. The edit is already saved there, so a failure here only
@@ -548,7 +527,10 @@ function createCatalog({ client, tableName = config.tableName, snapshot } = {}) 
     },
 
     // When the data last changed, as { scrapedAt, uploadedAt } (either may be missing).
-    getStatus,
+    async getStatus() {
+      const { Item } = await db.send(new GetCommand({ TableName: tableName, Key: { PK: 'STATUS', SK: 'UPDATED' } }));
+      return { scrapedAt: Item?.scrapedAt, uploadedAt: Item?.uploadedAt };
+    },
 
     // Records that an upload was just approved. The scraper sets scrapedAt on the same item.
     async markUploaded() {
