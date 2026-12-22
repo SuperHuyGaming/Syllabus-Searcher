@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from urllib.parse import unquote
 
 from .discover import url_term
-from .fullcheck import Candidate, verified, wanted_codes
+from .fullcheck import MIN_PARTS, Candidate, verified, wanted_codes
 from .parse import SEASONS, Term
 from .sources import wayback_url
 from .wayback import Harvest, canonical, listed_urls, path_of, season_of, year_of
@@ -34,6 +34,7 @@ FILTERS = (
     r"mimetype:(application/(pdf|msword|vnd.openxml.*)|text/html)",
     r"urlkey:.*[^a-z][a-z]{2,4}[-_ +]*(%20)*[0-9]{3}([^0-9].*|$)",
 )
+FOLDER_PARTS = 2  # a department's own syllabi can be one page, and have no approval form to mistake for one
 CONF_FILTERS = (r"mimetype:application/(pdf|msword)", r"urlkey:.*[0-9]{3}[^/]*")
 
 
@@ -130,7 +131,8 @@ def candidates_in(folder, urls, wanted=None):
                 continue
             url = canonical(original)
             yield Candidate(code, unquote(url), wayback_url(timestamp, url), timestamp, term,
-                            rank=(not folder.proposals, bool(NEW.search(name)), term.key if term else "", timestamp))
+                            rank=(not folder.proposals, bool(NEW.search(name)), term.key if term else "", timestamp),
+                            parts=MIN_PARTS if folder.proposals else FOLDER_PARTS)
 
 
 def rows(fetcher, since, cache=None, folders=None):

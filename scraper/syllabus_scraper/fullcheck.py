@@ -65,10 +65,11 @@ class Candidate:
     timestamp: str = None
     term: Term = None  # when the address names it
     rank: tuple = ()  # the highest is read first
+    parts: int = MIN_PARTS  # PARTS it must have
 
 
-def is_full_syllabus(text):
-    return sum(1 for pattern in PARTS.values() if pattern.search(text or "")) >= MIN_PARTS
+def is_full_syllabus(text, parts=MIN_PARTS):
+    return sum(1 for pattern in PARTS.values() if pattern.search(text or "")) >= parts
 
 
 def fits_title(code, title, text):
@@ -117,7 +118,7 @@ def check(fetcher, candidate, title):
     header = (getattr(res, "headers", None) or {}).get("Content-Type")
     content_type = detect_content_type(data, candidate.url, header_content_type=header)
     text = extract_text(data, content_type) if content_type else ""
-    if not is_full_syllabus(text) or not fits_title(candidate.code, title, text):
+    if not is_full_syllabus(text, candidate.parts) or not fits_title(candidate.code, title, text):
         return True, None
     if hasattr(fetcher, "remember"):
         fetcher.remember(candidate.href, res)

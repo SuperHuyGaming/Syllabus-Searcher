@@ -137,6 +137,19 @@ def test_a_job_title_is_not_an_instructor():
     assert items[0].row.instructors == ["Staff"]
 
 
+def test_a_department_folder_may_hold_a_short_syllabus():
+    # Cut from a real one page syllabus; there is no approval form in these folders to mistake for one.
+    short = page("DANC 251-001 Dance Composition I. Grading: class work 50%, studies 30%, journal 20%. Attendance is required.")
+    cache = FakeCache({"DANC251": "Dance Composition I"})
+    needs = {}
+    for parts in (2, 3):
+        file = Candidate("DANC251", f"https://x/{parts}", f"https://x/{parts}", parts=parts)
+        needs[parts] = len(list(verified(FakeFetcher({"https://x/": short}), "t", [file], cache=cache)))
+    assert needs == {2: 1, 3: 0}
+    assert found(oldsites.Folder("dance.gmu.edu/"), "DANC251")[0].parts == 2
+    assert found(oldsites.Folder("provost.gmu.edu/council/courses/", proposals=True), "AVT685")[0].parts == 3
+
+
 def test_a_file_without_a_term_sorts_before_any_dated_one():
     cache = FakeCache({"AVT363": "Sculpture II"})
     fetcher = FakeFetcher({"AVT363": page(f"AVT 363 Sculpture II {SYLLABUS}")})
