@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import business, cehd, chss, cos, coverage, csarchive, discover, gatech, hapi, law, linkcheck, listings, math, ocr, search, seor, sources, textsize, wayback
+from syllabus_scraper import business, cehd, chss, cos, coscc, coverage, csarchive, discover, gatech, hapi, law, linkcheck, listings, math, ocr, oldsites, search, seor, sources, textsize, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.pool import text_full
 from syllabus_scraper.schools import SCHOOLS
@@ -52,16 +52,22 @@ LISTING_SOURCES = {
     **{key: wayback.source(key) for key in wayback.HARVESTS},
     # Any *.gmu.edu file that reads like a syllabus of a catalog course (syllabus_scraper/discover.py).
     "discover": discover.rows,
+    # Files named by course on old department sites and in course proposals (oldsites.py), and the College
+    # of Science's current course proposals (coscc.py). Only read for courses without a syllabus.
+    "oldsites": oldsites.rows,
+    "coscc": coscc.rows,
     # Other schools' public syllabus libraries.
     "gatech": gatech.rows,
 }
 # Sources that get the store: to keep what they read from pages that no longer change, and to
 # drop courses missing from the catalog (seor, law, the archive harvests and discover).
-CACHED_SOURCES = {"business", "cehd", "chss", "masonkorea", "seor", "law", "hapi", "csarchive", "discover", "gatech", *wayback.HARVESTS}
+CACHED_SOURCES = {"business", "cehd", "chss", "masonkorea", "seor", "law", "hapi", "csarchive", "discover", "oldsites",
+                  "coscc", "gatech", *wayback.HARVESTS}
 # Sources whose files stay on their public host; only a link (plus text and summary) is stored.
 LINK_ONLY_SOURCES = {"chss", "masonkorea", "gatech"}
-# Sources of generic master syllabi: only saved when a course has no syllabus yet, never replacing existing ones.
-FILL_ONLY_SOURCES = {"business", "csarchive"}
+# Sources of generic master syllabi, old files and course proposals: only saved when a course has no syllabus
+# yet, never replacing existing ones.
+FILL_ONLY_SOURCES = {"business", "csarchive", "oldsites", "coscc"}
 # Every file keeps its searchable text in MongoDB (on the cluster TEXT_CLUSTER points to), which the
 # storage pool's caps don't count. No source starts or goes on once that cluster is past its 470 MB
 # cap (512 MB free tier). Link-only sources also stop once the main cluster is past this, which
