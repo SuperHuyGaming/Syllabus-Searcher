@@ -17,6 +17,10 @@ Schedule Type Code(s): 1. STU Prerequisite: Audition. Course Description. Provos
 BRIEF = """MUSI 625 PMI BRASS Sample Syllabus Office Hours as posted. Course Description Private instruction in brass
 performance. Course Outline Lessons will be scheduled each week. Grading The semester grade is a combination of the
 weekly lesson grade (60%) and the jury grade (40%)."""
+# What a syllabus for a seminar or a reading course adds to the form: only one of those parts.
+SEMINAR = """COS 391 Returning Learning Assistant Seminar Spring 2023. Format: asynchronous, no set meeting time.
+Written reflections: two are required, due February 3 and April 14. Disability support: contact the Office of
+Disability Services."""
 # Real course outline without the form around it.
 SKETCH = """BIOL 302 Course description: biology of cancer. Prerequisite: BIOL 213. Textbook: Weinberg. Grading: two
 exams. The Graduate Council approved this course."""
@@ -37,7 +41,7 @@ def test_a_form_with_nothing_attached_is_refused():
 
 
 def test_a_form_with_a_syllabus_attached_is_kept_even_a_brief_one():
-    for text in (FORM + SYLLABUS, COUNCIL + BRIEF):
+    for text in (FORM + SYLLABUS, COUNCIL + BRIEF, FORM + SEMINAR):
         assert forms.looks_like_form(text)
         assert not forms.is_bare_form(text)
         assert search.is_syllabus_text(text)
@@ -123,7 +127,7 @@ DOCS = {
     "form1": (["BIOL326"], FORM),  # its course's only syllabus
     "form2": (["CHEM332", "PHYS332"], COUNCIL),  # CHEM332 has a real one too; PHYS332's other file is a scan
     "gone": (["MATH100"], FORM),  # saved text whose listing was removed
-    "brief": (["MUSI625"], COUNCIL + BRIEF),
+    "brief": (["MUSI625"], COUNCIL + SEMINAR),
     "real": (["CHEM332"], SYLLABUS),
     "scan": (["PHYS332"], ""),
     "long": (["BIOL999"], (FORM + " x" * MAX_CHARS)[:MAX_CHARS]),
@@ -148,6 +152,7 @@ def test_report_lists_published_forms_and_only_reads():
     text = "\n".join(lines)
     assert "7 saved texts" in text and "1 of them empty" in text and "1 cut at 60,000 characters" in text
     assert "5 look like an approval form" in text and "4 with no syllabus found" in text
+    assert "1 with a syllabus attached (1 of them with only one part of a syllabus: not listed" in text
     assert "4 listings of 4 courses" in text and "only thing listed for 2 courses" in text
     assert "1 no longer listed" in text
     # Only the flagged courses are read, slowly: the table gives 10 reads a second to the whole site.

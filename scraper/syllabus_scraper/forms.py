@@ -40,8 +40,6 @@ FORM_WORDS = [re.compile(pattern, re.I) for pattern in (
     r"\ba(?:tt|\s)?\s?ach (?:a (?:copy of the )?)?syllabus",
 )]
 MIN_FORM_WORDS = 2  # a syllabus may mention one: "approved by the Graduate Council"
-# Of the PARTS, in the files looked at, a form alone had 0 and a form with a brief syllabus attached 2.
-MIN_FORM_PARTS = 2
 
 
 def is_full_syllabus(text, parts=MIN_PARTS):
@@ -53,6 +51,7 @@ def looks_like_form(text):
 
 
 def is_bare_form(text):
-    """True for an approval form with no syllabus attached. Text without a form's wording never is,
+    """True for an approval form with no syllabus attached: none of the PARTS at all, because the brief
+    syllabus of a seminar or a reading course may have only one. Text without a form's wording never is,
     so a short syllabus isn't refused for being short."""
-    return looks_like_form(text) and not is_full_syllabus(text, MIN_FORM_PARTS)
+    return looks_like_form(text) and not is_full_syllabus(text, parts=1)
