@@ -68,6 +68,7 @@ function fakes() {
       markCurated: jest.fn().mockResolvedValue(),
       getSummaries: jest.fn().mockResolvedValue(new Map()),
       putSummary: jest.fn().mockResolvedValue(),
+      listOfferings: jest.fn().mockResolvedValue([]),
       deleteSummary: jest.fn().mockResolvedValue(),
       hitRateLimit: jest.fn().mockResolvedValue(true),
       getStatus: jest.fn().mockResolvedValue({ scrapedAt: '2026-11-02T09:40:00.123456+00:00', uploadedAt: '2026-11-01T18:00:00.000Z' }),
@@ -371,6 +372,28 @@ describe('catalog routes', () => {
     expect(Buffer.from(res.body, 'base64').equals(PDF)).toBe(true);
   });
 
+  test('sandboxes HTML syllabi kept on the file host too, and still redirects to PDFs there', async () => {
+    const deps = fakes();
+    const stored = (ext, contentType) => ({ link: `https://files.bentruong.dev/${FILE_ID}.${ext}`, storage: 'r2', contentType, filename: `a.${ext}` });
+    const download = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('<p>hi</p>'));
+    try {
+      deps.files.read.mockResolvedValue(stored('html', 'text/html; charset=utf-8'));
+      const page = await createApp(deps)(event('GET', `/api/syllabi/${FILE_ID}`));
+      expect(page.statusCode).toBe(200);
+      expect(page.headers['Content-Security-Policy']).toMatch(/sandbox/);
+      expect(Buffer.from(page.body, 'base64').toString()).toBe('<p>hi</p>');
+
+      download.mockImplementation(async () => new Response('', { status: 500 }));
+      const failed = await createApp(deps)(event('GET', `/api/syllabi/${FILE_ID}`));
+      expect(failed.statusCode).toBe(503);
+
+      deps.files.read.mockResolvedValue(stored('pdf', 'application/pdf'));
+      expect((await createApp(deps)(event('GET', `/api/syllabi/${FILE_ID}`))).statusCode).toBe(302);
+    } finally {
+      download.mockRestore();
+    }
+  });
+
   test('sandboxes HTML syllabi', async () => {
     const deps = fakes();
     deps.files.read.mockResolvedValue({ buffer: Buffer.from('<p>hi</p>'), contentType: 'text/html', filename: 'a.html' });
@@ -620,6 +643,15 @@ describe('admin', () => {
     expect(deps.checkUpload.mock.calls[0][1]).toMatchObject({ course: 'CS 483', term: 'Spring 2024', section: '002' });
     expect(deps.uploads.saveDetected).toHaveBeenCalledWith(UPLOAD_ID, { ai: AI });
     expect(parse(res).detected.ai).toEqual(AI);
+  });
+
+  test('the AI check keeps a virus scan that finished while it ran', async () => {
+    const deps = fakes();
+    const upload = await deps.uploads.get();
+    const scanned = { ...upload, detected: { virusScan: { status: 'infected', signature: 'x' } } };
+    deps.uploads.get.mockResolvedValueOnce({ ...upload, detected: { virusScan: { status: 'not-scanned' } } }).mockResolvedValue(scanned);
+    await createApp(deps)(event('POST', `/api/admin/uploads/${UPLOAD_ID}/ai-check`, { headers: auth('good') }));
+    expect(deps.uploads.saveDetected).toHaveBeenCalledWith(UPLOAD_ID, { ai: AI, virusScan: scanned.detected.virusScan });
   });
 
   test('the AI check route is for admins and pending uploads only', async () => {
@@ -904,6 +936,30 @@ describe('admin fixes to published syllabi', () => {
     const res = await createApp(deps)(post('/api/admin/offerings/delete', { code: 'CS580', id: OFFERING.SK }));
     expect(parse(res)).toEqual({ deleted: true, fileDeleted: false });
     expect(deps.files.remove).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['has no entry for the file', async () => []],
+    ['is down', async () => { throw new Error('down'); }],
+  ])('deleting keeps a shared file when search %s', async (_, codesForFile) => {
+    const deps = fakes();
+    deps.search.codesForFile.mockImplementation(codesForFile);
+    deps.catalog.listOfferings.mockResolvedValue([OFFERING, { ...OFFERING, code: 'CS584' }]);
+    deps.catalog.offeringsForFile.mockImplementation(async (_file, codes) => (codes.includes('CS584') ? [{ ...OFFERING, code: 'CS584' }] : []));
+    const res = await createApp(deps)(post('/api/admin/offerings/delete', { code: 'CS580', id: OFFERING.SK }));
+    expect(parse(res)).toEqual({ deleted: true, fileDeleted: false });
+    expect(deps.files.remove).not.toHaveBeenCalled();
+  });
+
+  test('a syllabus with an unknown term can be edited and keeps that term', async () => {
+    const deps = fakes();
+    const unknown = { ...OFFERING, termKey: '0000-0', termLabel: 'Unknown term' };
+    deps.catalog.getOffering.mockResolvedValue(unknown);
+    for (const extra of [{}, { term: '0000-0' }]) {
+      const res = await createApp(deps)(post('/api/admin/offerings/update', { code: 'CS580', id: OFFERING.SK, section: '002', ...extra }));
+      expect(res.statusCode).toBe(200);
+      expect(deps.catalog.updateOffering).toHaveBeenLastCalledWith(unknown, expect.objectContaining({ term: { key: '0000-0', label: 'Unknown term' } }));
+    }
   });
 
   test('deleting queries by course and never scans when search has codes', async () => {
