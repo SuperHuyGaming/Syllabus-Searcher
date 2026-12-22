@@ -454,6 +454,7 @@ class BudgetTracker:
         self.monthly_limit = monthly_limit
         self.total_key = prefix + "total"
         self.total_limit = total_limit
+        self.day = day
 
     def _count(self, key):
         doc = self.db["search_usage"].find_one({"_id": key})
@@ -472,6 +473,18 @@ class BudgetTracker:
 
     def can_spend(self):
         return self.remaining() > 0
+
+    def out_until(self):
+        """None while queries are left, else when our counters allow more: "until 2027-01-01", or
+        "for good (one-time quota)". Days and months are UTC; a provider's own month may start on
+        another day."""
+        if self.can_spend():
+            return None
+        if self.total_limit is not None and self._count(self.total_key) >= self.total_limit:
+            return "for good (one-time quota)"
+        if self.monthly_limit is not None and self._count(self.month_key) >= self.monthly_limit:
+            return f"until {(self.day.replace(day=1) + timedelta(days=32)).replace(day=1):%Y-%m-%d}"
+        return f"until {self.day + timedelta(days=1):%Y-%m-%d}"
 
     def spend(self):
         if not self.can_spend():
@@ -611,6 +624,11 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
        the smallest share of courses covered go first (0% departments like ME before 80% ones),
        and each department offers its lowest-numbered (intro) course first.
     """
+    return _plan_targets(db, school=school, now=now, cooldown_days=cooldown_days, text_db=text_db)[0]
+
+
+def _plan_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COOLDOWN_DAYS, text_db=None):
+    """select_targets' list, plus when each eligible course on cooldown was last searched."""
     school = (school or DEFAULT_SCHOOL).strip().lower()
     now = now if now is not None else datetime.now(timezone.utc)
     cutoff = now - timedelta(days=cooldown_days)
@@ -624,22 +642,27 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
     candidates = []
     skipped_low_yield = 0
     dry_depts_moved = set()
-    state_col = db["search_state"]
+    # Read at once: one lookup per missing course took minutes against Atlas.
+    states = {doc["_id"]: doc for doc in db["search_state"].find({})}
+    waiting = {}
     for dept in cov.get("departments") or []:
         size = dept.get("courses", 0)
         covered_share = (dept.get("withSyllabi", 0) / size) if size else 1.0
         turn = 0  # how many of this department's courses came before
         for code in sorted(dept.get("missingCourses") or [], key=coverage.natural_sort_key):
             display = coverage.display_code(code)
-            state = state_col.find_one({"_id": f"{school}:{display}"})
+            requests_, views = demand.get(display, (0, 0))
+            title = titles.get(coverage.canonical_code(display, school=school), "")
+            low_yield = requests_ == 0 and _should_skip_course(display, title)
+            state = states.get(f"{school}:{display}")
             # Only searches the API answered count; rows without "ok" (from runs whose
             # API calls all failed) must not hide the course for the cooldown period.
             if state and state.get("ok") and state.get("lastSearched") is not None:
                 if _as_utc(state["lastSearched"]) > cutoff:
+                    if not low_yield:
+                        waiting[display] = _as_utc(state["lastSearched"])
                     continue
-            requests_, views = demand.get(display, (0, 0))
-            title = titles.get(coverage.canonical_code(display, school=school), "")
-            if requests_ == 0 and _should_skip_course(display, title):
+            if low_yield:
                 skipped_low_yield += 1
                 continue
             turn += 1
@@ -660,7 +683,16 @@ def select_targets(db, school=DEFAULT_SCHOOL, now=None, cooldown_days=SEARCH_COO
         if display not in seen:
             seen.add(display)
             targets.append(display)
-    return targets
+    return targets, waiting
+
+
+def _no_targets_note(waiting):
+    """Why there is nothing to search, for the log and the report."""
+    if not waiting:
+        return "no course to search: no eligible course is missing a syllabus"
+    due = min(waiting.values()) + timedelta(days=SEARCH_COOLDOWN_DAYS)
+    return (f"no course to search: all {len(waiting)} eligible courses without a syllabus were searched in the "
+            f"last {SEARCH_COOLDOWN_DAYS} days; the first is due again on {due:%Y-%m-%d}")
 
 
 def mark_searched(db, school, code, now=None):
@@ -1043,8 +1075,9 @@ def _quota_specs():
     return specs
 
 
-def search_report(db, *, run_started, now=None, days=7):
-    """Builds a compact markdown search report from `search_log` and `search_usage`."""
+def search_report(db, *, run_started, now=None, days=7, note=""):
+    """Builds a compact markdown search report from `search_log` and `search_usage`.
+    `note` says why the run stopped searching, if it ran out of courses."""
     now = now if now is not None else datetime.now(timezone.utc)
     since = now - timedelta(days=days)
     today = now.date()
@@ -1073,6 +1106,8 @@ def search_report(db, *, run_started, now=None, days=7):
             )
     else:
         lines.append("- (none)")
+    if note:
+        lines.append(f"- {note[0].upper()}{note[1:]}")
 
     if run_skips:
         lines.append("- Skipped results: " + ", ".join(
@@ -1086,7 +1121,7 @@ def search_report(db, *, run_started, now=None, days=7):
     else:
         lines.append("- (none)")
 
-    lines.append("\n## Quota left")
+    lines.append("\n## Quota used (our counts, used/cap)")
     usage_col = db["search_usage"]
     for name, prefix, daily_cap, monthly_limit, total_limit, only_if_used in _quota_specs():
         tracker = BudgetTracker(
@@ -1101,25 +1136,17 @@ def search_report(db, *, run_started, now=None, days=7):
                 continue
         daily_used = tracker.used()
         parts = [f"today {daily_used}/{tracker.limit}"]
-        is_out = False
         is_low = False
         if monthly_limit is not None:
             m_used = tracker._count(tracker.month_key)
             parts.append(f"month {m_used}/{monthly_limit}")
-            if m_used >= monthly_limit:
-                is_out = True
-            elif m_used >= 0.85 * monthly_limit:
-                is_low = True
+            is_low = is_low or m_used >= 0.85 * monthly_limit
         if total_limit is not None:
             t_used = tracker._count(tracker.total_key)
             parts.append(f"total {t_used}/{total_limit}")
-            if t_used >= total_limit:
-                is_out = True
-            elif t_used >= 0.85 * total_limit:
-                is_low = True
-        if monthly_limit is None and total_limit is None and daily_used >= tracker.limit:
-            is_out = True
-        flag = " OUT" if is_out else (" LOW" if is_low else "")
+            is_low = is_low or t_used >= 0.85 * total_limit
+        out = tracker.out_until()
+        flag = f" OUT {out}" if out else (" LOW" if is_low else "")
         lines.append(f"- {name}: {', '.join(parts)}{flag}")
 
     dept_saves = {}
@@ -1440,11 +1467,16 @@ def run_search(
 
     seen_urls = set()
     seen_hashes = set()
+    note = ""
     for engine in engines:
         if counts["full"] or (limit and counts["saved"] >= limit):
             break
-        _search_courses(store, session, engine, counts, school=school, limit=limit, delay=delay,
-                        sleep=sleep, now=now, seen_urls=seen_urls, seen_hashes=seen_hashes)
+        note = _search_courses(store, session, engine, counts, school=school, limit=limit, delay=delay,
+                               sleep=sleep, now=now, seen_urls=seen_urls, seen_hashes=seen_hashes)
+        if note:
+            # Every engine picks from the same courses, so the others would find none either.
+            log.info("search: %s", note)
+            break
     rates = hit_rates(store.db, now=now)
     if rates:
         summary = ", ".join(
@@ -1453,7 +1485,7 @@ def run_search(
         )
         log.info("search: 7d hit rates: %s", summary)
     try:
-        report = search_report(store.db, run_started=run_started, now=now)
+        report = search_report(store.db, run_started=run_started, now=now, note=note)
         for line in report.splitlines():
             log.info("search report: %s", line)
         summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
@@ -1468,14 +1500,18 @@ def run_search(
 
 
 def _search_courses(store, session, engine, counts, *, school, limit, delay, sleep, now, seen_urls, seen_hashes):
-    """Searches the courses next in line with one engine until its budget, the limit or storage runs out."""
+    """Searches the courses next in line with one engine until its budget, the limit or storage runs out.
+    Returns the reason when no course was left to search, else ""."""
     provider = engine["name"]
     tracker = BudgetTracker(store.db, limit=engine["budget"], today=now.date(), **engine["tracker"])
-    if not tracker.can_spend():
-        log.info("search: %s budget already used up for %s", provider, tracker.day_key)
-        return
+    out = tracker.out_until()
+    if out:
+        log.info("search: %s quota used up %s", provider, out)
+        return ""
 
-    targets = select_targets(store.db, school=school, now=now, text_db=getattr(store, "text_db", None))
+    targets, waiting = _plan_targets(store.db, school=school, now=now, text_db=getattr(store, "text_db", None))
+    if not targets:
+        return _no_targets_note(waiting)
     demand = _demand(store.db, school, now)
     titles = _course_titles(store.db, school)
     failures_in_a_row = 0
@@ -1578,3 +1614,4 @@ def _search_courses(store, session, engine, counts, *, school, limit, delay, sle
             break
 
     log.info("search: %s saved %d syllabi", provider, counts["saved"] - before)
+    return ""

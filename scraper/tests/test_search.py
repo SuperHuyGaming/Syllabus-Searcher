@@ -1327,9 +1327,9 @@ def test_search_report_sections_low_out_and_missing_saved_urls():
     assert "Tavily: 1 queries, 4 results, 2 saved, 1 hints (200.0%)" in report
     assert "## Last 7 days" in report
     assert "Tavily: 3/2 (150.0%)" in report
-    assert "## Quota left" in report
+    assert "## Quota used (our counts, used/cap)" in report
     assert "Tavily: today 10/30, month 810/950 LOW" in report
-    assert "Serper: today 5/300, total 2400/2400 OUT" in report
+    assert "Serper: today 5/300, total 2400/2400 OUT for good (one-time quota)" in report
     assert "Gemini: today 2/25, month 2/700" in report
     assert "Google:" not in report  # no counter exists
     assert "## Departments" in report
@@ -1468,3 +1468,70 @@ def test_skipped_results_count_their_reason():
     assert reasons == {"no link": 1}
     assert search._skip(reasons, "no link") == "skipped"
     assert reasons == {"no link": 2}
+
+
+def _all_on_cooldown_store(now):
+    cov = {"_id": "gmu", "school": "gmu", "departments": [
+        {"dept": "CS", "courses": 3, "withSyllabi": 0, "missingCourses": ["CS 310", "CS 321", "CS 799"]}]}
+    state = [
+        {"_id": "gmu:CS 310", "school": "gmu", "code": "CS 310", "lastSearched": now - timedelta(days=10), "ok": True},
+        {"_id": "gmu:CS 321", "school": "gmu", "code": "CS 321", "lastSearched": now - timedelta(days=12), "ok": True},
+    ]
+    return FakeStore(coverage_doc=cov, search_state=state)
+
+
+def test_run_says_every_course_was_searched_and_does_not_try_each_engine(monkeypatch, caplog):
+    """December 2026: six engines each spent minutes finding no course to search, with quota to spare."""
+    now = datetime(2026, 12, 22, 5, 17, 0, tzinfo=timezone.utc)
+    store = _all_on_cooldown_store(now)
+    calls = []
+    real = search.coverage.get_or_compute_coverage
+    monkeypatch.setattr(search.coverage, "get_or_compute_coverage",
+                        lambda *a, **k: calls.append(1) or real(*a, **k))
+
+    with caplog.at_level("INFO", logger="scraper"):
+        counts = search.run_search(
+            store, tavily_key="t", gemini_key="", engine_keys={"Exa": "e", "Serper": "s", "Keenable": "k"},
+            session=FakeSession(), sleep=lambda s: None, now=now,
+        )
+
+    assert counts["queries"] == 0
+    assert len(calls) == 1  # one look at the course list, not one per engine
+    note = ("no course to search: all 2 eligible courses without a syllabus were searched in the last 90 days; "
+            "the first is due again on 2027-03-10")
+    assert f"search: {note}" in caplog.text
+    assert f"search report: - {note[0].upper()}{note[1:]}" in caplog.text
+    assert "saved 0 syllabi" not in caplog.text
+
+
+def test_select_targets_reads_search_state_once():
+    now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    store = _all_on_cooldown_store(now)
+    store.db["search_state"].find_one = lambda *a, **k: pytest.fail("one query per course")
+    assert search.select_targets(store.db, now=now) == []
+
+
+def test_budget_tracker_says_when_an_engine_comes_back():
+    day = datetime(2026, 12, 22).date()
+
+    def tracker(usage, **kw):
+        return search.BudgetTracker(FakeStore(search_usage=usage).db, limit=30, today=day, prefix="x:", **kw)
+
+    assert tracker([]).out_until() is None
+    assert tracker([{"_id": "x:2026-12-22", "queries": 30}], monthly_limit=950).out_until() == "until 2026-12-23"
+    assert tracker([{"_id": "x:2026-12", "queries": 950}], monthly_limit=950).out_until() == "until 2027-01-01"
+    assert tracker([{"_id": "x:total", "queries": 900}], total_limit=900).out_until() == "for good (one-time quota)"
+
+
+def test_engine_out_of_quota_does_not_stop_the_others(monkeypatch, caplog):
+    now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    cov = {"_id": "gmu", "school": "gmu", "departments": [{"dept": "CS", "courses": 1, "missingCourses": ["CS 310"]}]}
+    store = FakeStore(coverage_doc=cov, search_usage=[{"_id": "tavily:2026-12", "queries": 950}])
+    asked = []
+    monkeypatch.setattr(search, "MORE_ENGINES", (
+        ("Exa", "EXA_API_KEY", lambda s, q, **k: asked.append(q) or [], 60, 1500, None),))
+    with caplog.at_level("INFO", logger="scraper"):
+        search.run_search(store, tavily_key="t", gemini_key="", engine_keys={"Exa": "e"},
+                          session=FakeSession(), sleep=lambda s: None, now=now)
+    assert "search: Tavily quota used up until 2027-01-01" in caplog.text
+    assert len(asked) == 1
