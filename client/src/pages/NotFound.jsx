@@ -7,6 +7,7 @@ export default function NotFound() {
   usePageMeta({
     title: `Page not found · ${SITE_NAME}`,
     description: 'The page you requested could not be found.',
+    robots: 'noindex',
   });
   return (
     <Paper

@@ -79,3 +79,23 @@ test('Professor page renders Share button and copies link when Web Share is unav
   });
   expect(await screen.findByText('Link copied')).toBeInTheDocument();
 });
+
+test('only a professor the API says is missing is kept out of search engines', async () => {
+  const robots = () => document.head.querySelector('meta[name="robots"]')?.content;
+  const open = () =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/professors/nobody?school=gmu']}>
+          <SchoolProvider>
+            <Routes>
+              <Route path="/professors/:slug" element={<Professor />} />
+            </Routes>
+          </SchoolProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  api.professor.mockRejectedValue(Object.assign(new Error('No professor found.'), { status: 404 }));
+  open();
+  await screen.findByText('No professor found.');
+  expect(robots()).toBe('noindex');
+});

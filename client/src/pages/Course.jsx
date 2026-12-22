@@ -40,7 +40,7 @@ import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, schoolOf, withoutSchoo
 import { useSchool } from '../components/School';
 import { catalogCourseUrl } from '../lib/links';
 import { countLabel } from '../lib/plural';
-import { SITE_NAME, courseJsonLd, courseMeta, usePageMeta } from '../lib/seo';
+import { SITE_NAME, courseJsonLd, courseMeta, robotsForError, usePageMeta } from '../lib/seo';
 import { RADIUS, eyebrowAccentSx, eyebrowSx, goldDotSx } from '../theme';
 
 const ALL = 'all';
@@ -80,7 +80,11 @@ export default function Course() {
   usePageMeta(
     course
       ? { ...courseMeta(course, school), jsonLd: courseJsonLd(course, school) }
-      : { title: `${displayCourse(code)} syllabus – ${school?.name || schoolOf(code).toUpperCase()} | ${SITE_NAME}`, canonical: `/courses/${code}` }
+      : {
+          title: `${displayCourse(code)} syllabus – ${school?.name || schoolOf(code).toUpperCase()} | ${SITE_NAME}`,
+          canonical: `/courses/${code}`,
+          robots: robotsForError(error),
+        }
   );
 
   if (isPending) return <CourseSkeleton />;
