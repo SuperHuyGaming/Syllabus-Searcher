@@ -9,7 +9,8 @@ linking PDFs and Word (.docx) syllabi on emma-assets.s3.amazonaws.com/t4bgb/... 
 webdocs.gmu.edu/wp-content/uploads/.... Older mymasonportal.gmu.edu links redirect to Canvas
 login and are ignored.
 
-Because emma-assets.s3.amazonaws.com is an external S3 asset host (not on the link-only allow
+That host's robots.txt forbids all robots (checked 2026-12-22), so robots.py now skips its files; saved ones
+stay. Because emma-assets.s3.amazonaws.com is an external S3 asset host (not on the link-only allow
 list) and many files are .docx, rows go through the shared download path (listings.py) as full
 saved copies. Parsed pages are cached in MongoDB ("listing_pages") and refreshed weekly.
 """

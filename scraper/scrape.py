@@ -30,6 +30,7 @@ from dotenv import load_dotenv
 from syllabus_scraper import business, cehd, chss, cos, coscc, coverage, csarchive, discover, formreport, gatech, hapi, law, linkcheck, listings, math, ocr, oldsites, search, seor, sources, textsize, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.pool import text_full
+from syllabus_scraper.robots import Robots
 from syllabus_scraper.schools import SCHOOLS
 from syllabus_scraper.parse import current_term, parse_filename, parse_index, parse_term, terms_between
 from syllabus_scraper.store import Store, catalog_table, cluster_db, detect_content_type, move_text, parse_text_cluster
@@ -312,7 +313,9 @@ def main(argv=None):
     if not since:
         parser.error('--since should look like "Fall 2022"')
 
-    fetcher = sources.Fetcher(delay=args.delay)
+    robots = Robots()
+    robots.session.headers["User-Agent"] = sources.USER_AGENT
+    fetcher = sources.Fetcher(delay=args.delay, robots=robots)
     store = None if args.dry_run else Store()
     seen, titles = set(), {}
     counts = {"rows": 0, "saved": 0, "skipped": 0}
@@ -450,6 +453,7 @@ def main(argv=None):
                 limit=args.limit,
                 delay=args.delay,
                 dry_run=args.dry_run,
+                robots=robots,
             )
             log.info(
                 "search: %d courses searched, %d queries (%d failed), %d saved (%d linked, %d copied), %d hints, %d skipped%s",
