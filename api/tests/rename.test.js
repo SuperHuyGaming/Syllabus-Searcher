@@ -32,6 +32,12 @@ describe('renameProfessor', () => {
     offering('CS452', '2025-1', 'Spring 2025', ['Yu, L', 'Smith, J'], { sourceUrl: undefined }),
   ];
 
+  test('renames on a syllabus whose term is unknown', async () => {
+    const deps = fakes([offering('CS351', '0000-0', 'Unknown term', ['Yu, L'])]);
+    await renameProfessor(deps, 'Yu, L', 'Yu, Craig', { apply: true });
+    expect(deps.catalog.updateOffering.mock.calls[0][1].term).toEqual({ key: '0000-0', label: 'Unknown term' });
+  });
+
   test('a dry run lists the changes and writes nothing', async () => {
     const deps = fakes(found);
     const changes = await renameProfessor(deps, 'Yu, L', 'Yu, Craig');

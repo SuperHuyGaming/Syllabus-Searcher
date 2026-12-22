@@ -277,6 +277,16 @@ describe('saved copy of the offerings list', () => {
     expect(state.scans).toBe(1);
   });
 
+  test('an older read never replaces newer topics', async () => {
+    const { snapshot } = setup();
+    const topics = (tag) => [{ fileId: 'f', summary: { topics: [tag], tools: [] } }];
+    await snapshot.save({ at: new Date('2026-12-22T12:00:00Z'), items: [], topics: topics('new') });
+    await snapshot.save({ at: new Date('2026-12-22T11:00:00Z'), items: [], topics: topics('old') });
+    expect(await snapshot.loadTopics()).toEqual(topics('new'));
+    await snapshot.save({ at: new Date('2026-12-22T13:00:00Z'), items: [], topics: topics('newest') });
+    expect(await snapshot.loadTopics()).toEqual(topics('newest'));
+  });
+
   test('an edit made while the table is being read is not lost', async () => {
     const { state, server, snapshot } = setup({ table: [item('CS310'), item('CS367')] });
     const readStarted = new Date();
