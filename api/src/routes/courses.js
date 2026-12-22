@@ -202,12 +202,18 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
           throw new HttpError(404, `${displayCourse(code)} isn't in the ${await departments.schoolName(schoolOf(code))} catalog`);
         }
         const merged = mergeCourse(course, official);
-        const linked =
-          merged.offerings?.length && files?.linkedIds
-            ? await files.linkedIds(merged.offerings.map((o) => o.fileId))
-            : new Set();
-        const offerings = linked.size
-          ? merged.offerings.map((o) => (linked.has(o.fileId) ? { ...o, linked: true } : o))
+        const links =
+          merged.offerings?.length && files?.storedLinks
+            ? await files.storedLinks(merged.offerings.flatMap((o) => [o.fileId, o.pdfFileId]))
+            : new Map();
+        // `noPreview`: the PDF is on another address, which the site's Content-Security-Policy keeps
+        // the page from reading. It can only be opened.
+        const offerings = links.size
+          ? merged.offerings.map((o) => ({
+              ...o,
+              ...(links.get(o.fileId) === 'external' && { linked: true }),
+              ...(links.has(o.pdfFileId || o.fileId) && { noPreview: true }),
+            }))
           : merged.offerings;
         return json(
           200,
