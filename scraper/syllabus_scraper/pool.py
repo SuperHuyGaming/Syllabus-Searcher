@@ -571,6 +571,27 @@ class Pool:
                 return True
         return False
 
+    def clear_text_cluster(self, dry_run=False):
+        """Staging only: deletes its file copies on the cluster kept for the search text. Each one becomes
+        a link to its original under the same id; files without a public original stay.
+        Returns (files deleted, their bytes, files kept)."""
+        members = [m for m in self.clusters if self.text_only(m)]
+        if not members or not all(m.db.name.endswith("_staging") for m in members):
+            raise ValueError("only staging's copies on a separate search-text cluster can be cleared")
+        cleared, size, kept = 0, 0, 0
+        for member in members:
+            for doc in member.find_all({}, {"_id": 1, "filename": 1, "length": 1, "metadata": 1}):
+                metadata, length = doc.get("metadata") or {}, doc.get("length", 0)
+                url = str(metadata.get("sourceUrl") or "")
+                if not url.startswith(("http://", "https://")):
+                    kept += 1
+                    continue
+                if not dry_run:
+                    self.link(url, doc.get("filename"), metadata, length=length, file_id=doc["_id"])
+                    member.delete(doc["_id"])
+                cleared, size = cleared + 1, size + length
+        return cleared, size, kept
+
     def move_to_r2(self, limit_mb=None):
         """Moves files from the Atlas clusters to Cloudflare R2, keeping their ids, to free the
         main cluster for search text and uploads. Stops at limit_mb moved or when R2 is full
