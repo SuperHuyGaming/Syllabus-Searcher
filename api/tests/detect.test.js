@@ -217,3 +217,27 @@ test('instructor stops at the end of its line', () => {
   const { cleanInstructor } = require('../src/lib/detect');
   expect(cleanInstructor('Kris Gaj\nThe course covers')).toBe('Kris Gaj');
 });
+
+describe('files that are hard to read', () => {
+  const detect = (body, deps = makeDeps()) => createApp(deps)(event('POST', '/api/uploads/detect', { body }));
+
+  test('a page may start with comments', async () => {
+    const res = await detect(Buffer.from('<!-- saved page -->\n<!-- 2024 --> <!DOCTYPE html><html><body>CS 310</body></html>'));
+    expect(res.statusCode).toBe(200);
+  });
+
+  test('refuses a file of comments and nothing else right away', async () => {
+    const started = Date.now();
+    expect((await detect(Buffer.from(`${'<!---->'.repeat(30)}x`))).statusCode).toBe(415);
+    expect((await detect(Buffer.from('<!-- never closed <html>'))).statusCode).toBe(415);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  test('looks up only the first courses of a long list', async () => {
+    const deps = makeDeps();
+    const codes = Array.from({ length: 900 }, (_, i) => `ZZ ${100 + i}`).join(' ');
+    const result = await detectSyllabusFields({ text: `CS 310\n${codes}`, ...deps });
+    expect(result.course).toBe('CS 310');
+    expect(deps.catalog.getCourse.mock.calls.length).toBeLessThanOrEqual(25);
+  });
+});

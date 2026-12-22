@@ -2,6 +2,7 @@ const config = require('../config');
 const { json, xml, binary, redirect, HttpError } = require('../lib/http');
 const { isAllowedLink } = require('../repos/files');
 const { normalizeCourse, displayCourse, schoolOf, deptOf, deptKey, withoutSchool, DEFAULT_SCHOOL } = require('../lib/terms');
+const { courseFromPath } = require('../lib/details');
 const { mergeCourses, mergeCourse } = require('../lib/courselist');
 const { groupByProfessor } = require('../lib/professors');
 const { buildSitemap, newerIso, resolveSiteUrl } = require('../lib/sitemap');
@@ -191,8 +192,7 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
       method: 'GET',
       path: /^\/api\/courses\/([^/]+)$/,
       async handler({ params }) {
-        const code = normalizeCourse(decodeURIComponent(params[0]));
-        if (!code) throw new HttpError(400, 'Course code should look like "CS 310"');
+        const code = courseFromPath(params[0]);
         const [course, official, hasOnlineHint] = await Promise.all([
           catalog.getCourse(code),
           departments.course(code),
