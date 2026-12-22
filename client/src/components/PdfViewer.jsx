@@ -20,6 +20,7 @@ function getWorker() {
   return sharedWorker;
 }
 
+const TAP_SX = { minHeight: { xs: 44, sm: 34 }, minWidth: { xs: 44, sm: 64 } };
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 // Draws an uploaded PDF onto a canvas with pdf.js, so the admin never hands the file
@@ -114,26 +115,27 @@ export default function PdfViewer({ data, linked = false, fileId, href }) {
   return (
     <Stack spacing={1} sx={{ height: '100%' }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-        <Button size="small" onClick={() => setPageNum((n) => n - 1)} disabled={pageNum <= 1}>
+        <Button size="small" sx={TAP_SX} onClick={() => setPageNum((n) => n - 1)} disabled={pageNum <= 1}>
           Previous
         </Button>
         <Typography variant="body2" aria-live="polite">
           {pdf ? `Page ${pageNum} of ${pages}` : 'Loading…'}
         </Typography>
-        <Button size="small" onClick={() => setPageNum((n) => n + 1)} disabled={pageNum >= pages}>
+        <Button size="small" sx={TAP_SX} onClick={() => setPageNum((n) => n + 1)} disabled={pageNum >= pages}>
           Next
         </Button>
         <Box sx={{ flexGrow: 1 }} />
-        <Button size="small" onClick={() => setZoom((z) => z - 1)} disabled={zoom === 0} aria-label="Zoom out">
+        <Button size="small" sx={TAP_SX} onClick={() => setZoom((z) => z - 1)} disabled={zoom === 0} aria-label="Zoom out">
           −
         </Button>
         <Typography variant="body2">{Math.round(ZOOMS[zoom] * 100)}%</Typography>
-        <Button size="small" onClick={() => setZoom((z) => z + 1)} disabled={zoom === ZOOMS.length - 1} aria-label="Zoom in">
+        <Button size="small" sx={TAP_SX} onClick={() => setZoom((z) => z + 1)} disabled={zoom === ZOOMS.length - 1} aria-label="Zoom in">
           +
         </Button>
         <FormControlLabel
           control={<Switch size="small" checked={showText} onChange={(e) => setShowText(e.target.checked)} />}
           label="Text"
+          sx={{ minHeight: { xs: 44, sm: 'auto' } }}
         />
       </Stack>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ flex: 1, minHeight: 0 }}>

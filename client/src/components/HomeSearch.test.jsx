@@ -295,6 +295,15 @@ describe('HomeSearch phone empty state and mobile input attributes', () => {
   });
 });
 
+test('a missing course is announced to screen readers', async () => {
+  renderSearch();
+  const status = screen.getByRole('status');
+  const input = screen.getByRole('combobox');
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: 'CS 123' } });
+  await vi.waitFor(() => expect(status).toHaveTextContent("CS 123 isn't in GMU's catalog"));
+});
+
 describe('HomeSearch when the course search fails', () => {
   const type = (value) => {
     const input = screen.getByRole('combobox');

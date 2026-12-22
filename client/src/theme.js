@@ -36,7 +36,7 @@ const light = {
   ink: '#10201a',
   muted: '#5b6b63',
   line: '#e3e8e5',
-  lineStrong: '#b9c5be',
+  lineStrong: '#82908a', // edges of form fields: at least 3:1 on the backgrounds (WCAG 1.4.11)
   cardBorder: '#e3e8e5',
   cardTint: '#f6f8f7',
   goldSoft: 'rgba(255, 204, 51, 0.20)',
@@ -64,7 +64,7 @@ const dark = {
   ink: '#e8eeea',
   muted: '#9aa89f',
   line: '#24302a',
-  lineStrong: '#3b4d44',
+  lineStrong: '#5e7469',
   cardBorder: '#24302a',
   cardTint: '#151d18',
   goldSoft: 'rgba(255, 204, 51, 0.16)',
@@ -127,6 +127,19 @@ export const eyebrowSx = {
   color: 'text.secondary',
 };
 
+// Read by screen readers, invisible on screen. Sizes are strings: in MUI's sx a bare 1 means 100%.
+export const screenReaderOnlySx = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  p: 0,
+  m: '-1px',
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+};
+
 // Short rounded green bar placed under a page's top context line.
 export const eyebrowAccentSx = {
   width: 32,
@@ -158,10 +171,10 @@ export const pillSearchSx = {
     transition: 'box-shadow 180ms ease, border-color 180ms ease',
   },
   '& .MuiOutlinedInput-notchedOutline': {
-    borderColor: 'var(--mui-palette-surface-line)',
+    borderColor: 'var(--mui-palette-surface-lineStrong)',
   },
   '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': {
-    borderColor: 'var(--mui-palette-surface-lineStrong)',
+    borderColor: 'text.primary',
   },
   '& .MuiOutlinedInput-root.Mui-focused': {
     boxShadow: '0 0 0 3px color-mix(in oklab, var(--mui-palette-primary-main) 20%, transparent), var(--mui-palette-shadow-lift)',
@@ -170,7 +183,6 @@ export const pillSearchSx = {
     borderColor: 'primary.main',
     borderWidth: 2,
   },
-  '& input::placeholder': { color: 'text.secondary', opacity: 0.85 },
 };
 
 export const pillSearchButtonSx = {
@@ -381,11 +393,13 @@ export const theme = createTheme({
     },
     MuiChip: {
       styleOverrides: {
-        root: {
+        // Chips that can be tapped are taller on phones.
+        root: ({ ownerState }) => ({
           borderRadius: RADIUS.pill,
           fontWeight: 500,
           fontSize: '0.8125rem',
-        },
+          ...(ownerState.clickable && { '@media (max-width:599.95px)': { minHeight: 36 } }),
+        }),
         outlined: ({ theme: t }) => ({ borderColor: t.vars.palette.divider }),
       },
     },
@@ -440,6 +454,8 @@ export const theme = createTheme({
           '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: t.vars.palette.text.primary },
           '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: t.vars.palette.primary.main, borderWidth: 2 },
         }),
+        // MUI fades placeholders to about 40%, too faint to read.
+        input: ({ theme: t }) => ({ '&::placeholder': { color: t.vars.palette.text.secondary, opacity: 1 } }),
       },
     },
     MuiSwitch: { styleOverrides: { switchBase: focusRing } },

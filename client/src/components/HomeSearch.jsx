@@ -15,7 +15,7 @@ import { countLabel } from '../lib/plural';
 import { professorPath } from '../lib/professors';
 import { matchSchools, popularSubjects, subjectSuggestions } from '../lib/suggest';
 import { schoolHome, useSchool } from './School';
-import { RADIUS, pillSearchButtonSx, pillSearchSx } from '../theme';
+import { RADIUS, pillSearchButtonSx, pillSearchSx, screenReaderOnlySx } from '../theme';
 
 // The text once the user stops typing for a moment, so search doesn't run on every key.
 function useDebounced(value, ms = 250) {
@@ -448,6 +448,8 @@ export default function HomeSearch({
       ]
     : baseOptions;
 
+  const missingText = missingCourse ? describeOption(options[0]) : null;
+
   // Move MUI's highlight to the exact course once async results arrive, unless the user
   // already navigated to another option with the keyboard or pointer.
   const exactKey = exactOption?.key || null;
@@ -612,6 +614,9 @@ export default function HomeSearch({
           {subjectMode ? `Subject, course or professor at ${school.short}` : 'Your school'}
         </Typography>
       </HeroCollapse>
+      <Box role="status" sx={screenReaderOnlySx}>
+        {missingCourse ? `${missingText.title}. ${missingText.line}` : ''}
+      </Box>
       {/* Phone focus mode starts on focus or a finished tap, never on pointerdown: collapsing the
           hero mid-tap moved the input out from under the finger, so iOS dropped the focus and
           never showed the keyboard. */}

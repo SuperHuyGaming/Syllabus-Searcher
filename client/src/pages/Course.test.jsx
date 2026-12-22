@@ -452,6 +452,28 @@ describe('Course page extras (freshness, share, prerequisites, PDF preview)', ()
   });
 });
 
+test('closing Report a problem returns focus to the More options button', async () => {
+  api.course.mockResolvedValue({
+    code: 'CS310', display: 'CS 310', title: 'Data Structures', school: 'gmu', dept: 'CS',
+    offerings: [
+      { id: 'a', termKey: '2024-3', termLabel: 'Fall 2024', section: '001', instructors: ['Russell, K'], fileId: 'a'.repeat(24), contentType: 'application/pdf' },
+    ],
+  });
+  renderCourse('CS310');
+  const more = await screen.findByRole('button', { name: 'More options' });
+  more.focus();
+  fireEvent.click(more);
+  const item = await screen.findByRole('menuitem', { name: 'Report a problem' });
+  item.focus();
+  fireEvent.click(item);
+  const cancel = await screen.findByRole('button', { name: 'Cancel' });
+  await waitFor(() => expect(screen.queryByRole('menu', { hidden: true })).not.toBeInTheDocument());
+  cancel.focus();
+  fireEvent.click(cancel);
+  await waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).not.toBeInTheDocument());
+  expect(more).toHaveFocus();
+});
+
 test('opening another course clears the filters and closes the preview', async () => {
   const offering = (code, instructor) => ({
     id: `${code}-1`, termKey: '2024-3', termLabel: 'Fall 2024', section: '001', instructors: [instructor], fileId: 'a'.repeat(24), contentType: 'application/pdf',

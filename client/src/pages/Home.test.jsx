@@ -280,6 +280,13 @@ describe('Home landing state', () => {
   });
 });
 
+test('the course count is announced to screen readers when filters change', async () => {
+  renderHome('/?school=gmu&dept=CS');
+  fireEvent.change(await screen.findByLabelText(/Filter courses/), { target: { value: '310' } });
+  const count = await screen.findByText(/showing 1 course/);
+  expect(count).toHaveAttribute('role', 'status');
+});
+
 test('opening another subject clears the course filter', async () => {
   api.departments.mockResolvedValue({
     school: 'gmu',
