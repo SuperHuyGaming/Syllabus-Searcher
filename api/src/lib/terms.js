@@ -69,7 +69,12 @@ function displayCourse(code) {
   return match ? `${match[1]} ${match[2]}` : bare;
 }
 
+// Sorts course codes with the numbers in order ("CS99" before "CS310"). One shared collator:
+// localeCompare() with options builds a new one per comparison, seconds for thousands of courses.
+const compareCodes = new Intl.Collator('en', { numeric: true }).compare;
+
 module.exports = {
+  compareCodes,
   parseTerm,
   normalizeCourse,
   displayCourse,
