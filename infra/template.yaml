@@ -246,7 +246,9 @@ Resources:
         SigningBehavior: always
         SigningProtocol: sigv4
 
-  # Single-page app: paths without a file extension load index.html.
+  # Single-page app: every address loads index.html except the site's own files. A dot alone
+  # doesn't make a file ("/topics/Node.js" is a page), so files are /assets/, /fonts/ and
+  # the top-level ones (/favicon.svg, /robots.txt).
   # A CloudFront Function (included in the flat-rate plans), not error pages,
   # so real 404s from /api/* still reach the browser.
   SpaRewrite:
@@ -260,7 +262,8 @@ Resources:
       FunctionCode: |
         function handler(event) {
           var request = event.request;
-          if (request.uri.indexOf('.') === -1) request.uri = '/index.html';
+          var isFile = /^\/(assets|fonts)\/|^\/[^\/]+\.(css|html|ico|js|json|map|png|svg|txt|webmanifest|xml)$/.test(request.uri);
+          if (!isFile) request.uri = '/index.html';
           return request;
         }
 

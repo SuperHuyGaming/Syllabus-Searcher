@@ -129,11 +129,12 @@ describe('Header and footer navigation', () => {
     expect(screen.queryByRole('link', { name: 'Courses' })).not.toBeInTheDocument();
   });
 
-  test('the footer links to Professors, Privacy and Copyright & removal, not Admin', async () => {
+  test('the footer links to Topics, Professors, Privacy and Copyright & removal, not Admin', async () => {
     renderLayout();
     const footerNav = await screen.findByRole('navigation', { name: 'Footer' });
     const links = within(footerNav).getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Topics', '/topics'],
       ['Professors', '/professors'],
       ['Privacy', '/privacy'],
       ['Copyright & removal', '/copyright'],

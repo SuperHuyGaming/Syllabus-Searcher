@@ -20,6 +20,9 @@ function parseTerm(input) {
   return { year, season, key: `${year}-${SEASONS.indexOf(season) + 1}`, label: `${season} ${year}` };
 }
 
+// The term a saved syllabus already has. The scraper saves "0000-0" ("Unknown term") when a file names none.
+const termOf = ({ termKey, termLabel }) => parseTerm(termKey) || { key: termKey, label: termLabel || 'Unknown term' };
+
 // Course codes carry their school. GMU, the first school, keeps bare codes ("CS310",
 // department "CS") so nothing stored before other schools existed had to change;
 // every other school prefixes its key ("unc:COMP110", department "unc:COMP").
@@ -74,6 +77,7 @@ function displayCourse(code) {
 const compareCodes = new Intl.Collator('en', { numeric: true }).compare;
 
 module.exports = {
+  termOf,
   compareCodes,
   parseTerm,
   normalizeCourse,

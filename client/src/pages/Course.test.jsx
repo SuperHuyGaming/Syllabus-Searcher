@@ -21,6 +21,7 @@ vi.mock('../api', () => ({
       schools: [{ key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA' }],
     }),
     course: vi.fn(),
+    topics: vi.fn(),
     report: vi.fn(),
     requestCount: vi.fn(),
     requestSyllabus: vi.fn(),
@@ -47,6 +48,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
   api.requestCount.mockResolvedValue({ count: 0 });
+  api.topics.mockResolvedValue({ school: 'gmu', topics: [] });
   api.schools.mockResolvedValue({
     schools: [{ key: 'gmu', name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA' }],
   });
@@ -275,8 +277,8 @@ describe('Campus badges and Mason Korea notice', () => {
       rollup: {
         rollup: {
           overview: 'Covers data structures in Java.',
-          topics: ['Linked lists'],
-          tools: ['Java'],
+          topics: ['Linked  Lists', 'Red-black trees'],
+          tools: ['python3'],
         },
         provider: 'Gemini',
         generatedAt: '2026-11-09T12:00:00Z',
@@ -295,10 +297,35 @@ describe('Campus badges and Mason Korea notice', () => {
       ],
     });
 
+    api.topics.mockResolvedValue({
+      school: 'gmu',
+      topics: [
+        { tag: 'Linked lists', count: 4 },
+        { tag: 'Python', count: 3, also: ['python3'] },
+      ],
+    });
+
     renderCourse('CS310');
     fireEvent.click(await screen.findByRole('button', { name: 'More details' }));
-    expect(await screen.findByRole('link', { name: 'Linked lists' })).toHaveAttribute('href', '/topics/Linked%20lists');
-    expect(screen.getByRole('link', { name: 'Java' })).toHaveAttribute('href', '/topics/Java');
+    expect(await screen.findByRole('link', { name: /Linked\s+Lists/ })).toHaveAttribute('href', '/topics/Linked%20lists');
+    expect(screen.getByRole('link', { name: 'python3' })).toHaveAttribute('href', '/topics/Python');
+    // Fewer than 3 courses mention it, so it has no page to link to.
+    expect(screen.getByText('Red-black trees')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Red-black trees' })).not.toBeInTheDocument();
+  });
+
+  test('only a course the API says is missing is kept out of search engines', async () => {
+    const robots = () => document.head.querySelector('meta[name="robots"]')?.content;
+    api.course.mockRejectedValue(Object.assign(new Error('Something went wrong'), { status: 500 }));
+    renderCourse('CS310');
+    await screen.findByText('Something went wrong');
+    expect(robots()).toBeUndefined();
+    cleanup();
+
+    api.course.mockRejectedValue(Object.assign(new Error("CS 999 isn't in the GMU catalog"), { status: 404 }));
+    renderCourse('CS999');
+    await screen.findByText("CS 999 isn't in the GMU catalog");
+    expect(robots()).toBe('noindex');
   });
 });
 
@@ -423,4 +450,28 @@ describe('Course page extras (freshness, share, prerequisites, PDF preview)', ()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     fetchSpy.mockRestore();
   });
+});
+
+test('opening another course clears the filters and closes the preview', async () => {
+  const offering = (code, instructor) => ({
+    id: `${code}-1`, termKey: '2024-3', termLabel: 'Fall 2024', section: '001', instructors: [instructor], fileId: 'a'.repeat(24), contentType: 'application/pdf',
+  });
+  api.course.mockImplementation(async (code) => ({
+    code, display: code.replace(/(\d)/, ' $1'), title: 'A course', school: 'gmu', dept: 'CS', prereqs: 'CS 211',
+    offerings: [offering(code, code === 'CS310' ? 'Masri, W' : 'Russell, K')],
+  }));
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  renderCourse('CS310');
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Professor' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Masri, W' }));
+  expect(await screen.findByText(/Showing 1 of/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+  await screen.findByRole('dialog');
+
+  fireEvent.click(screen.getByRole('link', { name: 'CS 211', hidden: true }));
+  expect(await screen.findByText('Russell, K')).toBeInTheDocument();
+  expect(screen.queryByText('No syllabi match those filters.')).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  vi.unstubAllGlobals();
 });

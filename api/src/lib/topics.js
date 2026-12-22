@@ -120,8 +120,16 @@ function pickDisplayTag(candidates, canonicalKey) {
   return best || canonicalKey;
 }
 
+// The other spellings grouped under a tag ("python3" for "Python"), lowercased, so the app can tell
+// which topics on a course page have a topic page.
+function otherSpellings(candidates, tag) {
+  const spellings = new Set([...candidates.keys()].map((raw) => raw.toLowerCase()));
+  spellings.delete(tag.toLowerCase());
+  return [...spellings];
+}
+
 /**
- * Builds { tags: [{ tag, count }], byKey: Map<key, { tag, count, courses }> } for one school.
+ * Builds { tags: [{ tag, count, also? }], byKey: Map<key, { tag, count, courses }> } for one school.
  * Hides tags used by fewer than `minCourses` distinct courses.
  */
 function buildTopicIndex(offerings, summaries, school, { minCourses = MIN_COURSES } = {}) {
@@ -176,7 +184,8 @@ function buildTopicIndex(offerings, summaries, school, { minCourses = MIN_COURSE
     const courses = [...codes]
       .map((code) => courseMeta.get(code))
       .sort((a, b) => a.code.localeCompare(b.code));
-    tags.push({ tag, count: courses.length });
+    const also = otherSpellings(tagCandidates.get(key), tag);
+    tags.push({ tag, count: courses.length, ...(also.length && { also }) });
     byKey.set(key, { tag, count: courses.length, courses });
   }
 

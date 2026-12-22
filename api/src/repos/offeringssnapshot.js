@@ -54,17 +54,16 @@ function createOfferingsSnapshot({ db } = {}) {
 
     // Replaces the copy, unless one from a read that started later is already there.
     async save({ at, items, topics }, { retry = true } = {}) {
-      if (topics) {
-        await (await collection('offerings_snapshot')).replaceOne({ _id: TOPICS_ID }, { at, data: await gzip(JSON.stringify(topics)) }, { upsert: true });
-      }
-      const data = await gzip(JSON.stringify(items));
+      const replace = async (id, list) =>
+        (await collection('offerings_snapshot')).replaceOne({ _id: id, at: { $lte: at } }, { at, data: await gzip(JSON.stringify(list)) }, { upsert: true });
       try {
-        await (await collection('offerings_snapshot')).replaceOne({ _id: ID, at: { $lte: at } }, { at, data }, { upsert: true });
+        await replace(ID, items);
+        if (topics) await replace(TOPICS_ID, topics);
       } catch (err) {
         if (err.code !== 11000) throw err;
         // Duplicate key: there is a copy, either a newer one or one inserted this moment. Trying once
         // more replaces the second kind.
-        if (retry) await this.save({ at, items }, { retry: false });
+        if (retry) await this.save({ at, items, topics }, { retry: false });
         return;
       }
       await (await collection('offerings_changes')).deleteMany({ at: { $lt: changesSince(at) } });

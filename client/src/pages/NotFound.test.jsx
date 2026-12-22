@@ -22,4 +22,13 @@ describe('NotFound', () => {
     expect(screen.getByText('The page you requested could not be found.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Search syllabi' })).toHaveAttribute('href', '/');
   });
+
+  test('stays out of search engines', () => {
+    render(
+      <MemoryRouter>
+        <NotFound />
+      </MemoryRouter>
+    );
+    expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
+  });
 });

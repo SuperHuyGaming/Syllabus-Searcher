@@ -16,7 +16,7 @@ test('home and header link to /search, and the search page finds syllabus text',
   await page.getByLabel('Search syllabus text').fill('python');
   await page.getByRole('button', { name: 'Search' }).click();
 
-  await expect(page).toHaveURL(/\/search\?q=python$/);
+  await expect(page).toHaveURL(/\/search\?school=gmu&q=python$/);
   await expect(page.getByText('1 syllabus mentions python')).toBeVisible();
   await expect(page.locator('mark')).toHaveText('Python');
   await expect(page.getByRole('link', { name: 'View syllabus' })).toHaveAttribute('href', `/api/syllabi/${FILE_A}`);

@@ -174,7 +174,7 @@ export function passedAllChecks(upload) {
     d?.fileCheck?.status === 'clean' &&
     !d?.ai?.unavailable &&
     d?.ai?.verdict === 'legit' &&
-    d?.virusScan?.status !== 'infected'
+    d?.virusScan?.status === 'clean'
   );
 }
 

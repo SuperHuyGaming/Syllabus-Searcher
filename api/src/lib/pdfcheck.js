@@ -12,6 +12,7 @@ const RISKY_KEYS = {
   JavaScript: 'JavaScript',
   EmbeddedFile: 'embedded file',
   EmbeddedFiles: 'embedded file',
+  EF: 'embedded file',
   RichMedia: 'embedded media',
   RichMediaContent: 'embedded media',
   XFA: 'XFA form',
@@ -39,9 +40,10 @@ function sweep(context, { strip }) {
   const lookup = (value) => (value instanceof PDFRef ? context.lookup(value) : value);
 
   // The type of an action that isn't a plain link or page jump, else null.
-  // A destination array (open at page 1, fit width) isn't an action at all.
+  // A destination array (open at page 1, fit width) isn't an action at all, but "Next" may hold a list of actions.
   function unsafeAction(value) {
     const action = lookup(value);
+    if (action instanceof PDFArray) return action.asArray().map((item) => lookup(item) instanceof PDFDict && unsafeAction(item)).find(Boolean) || null;
     const type = action instanceof PDFDict ? nameOf(action.get(PDFName.of('S'))) : null;
     return type && !SAFE_ACTIONS.has(type) ? type : null;
   }
@@ -83,13 +85,14 @@ function sweep(context, { strip }) {
         }
       }
 
-      if (name === 'Annots' && entry instanceof PDFArray) {
-        for (let i = entry.size() - 1; i >= 0; i -= 1) {
-          const annot = lookup(entry.get(i));
+      const annots = name === 'Annots' ? lookup(entry) : null;
+      if (annots instanceof PDFArray) {
+        for (let i = annots.size() - 1; i >= 0; i -= 1) {
+          const annot = lookup(annots.get(i));
           const subtype = annot instanceof PDFDict ? nameOf(annot.get(PDFName.of('Subtype'))) : null;
           if (RISKY_ANNOTS[subtype]) {
             found.add(RISKY_ANNOTS[subtype]);
-            if (strip) entry.remove(i);
+            if (strip) annots.remove(i);
           }
         }
       }
