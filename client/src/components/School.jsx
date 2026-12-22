@@ -36,8 +36,12 @@ export function SchoolProvider({ children }) {
   const [params] = useSearchParams();
   const { pathname } = useLocation();
   const course = pathname.match(/^\/courses\/([^/]+)/);
-  const fromDept = pathname === '/' && params.get('dept') ? DEFAULT_SCHOOL : null;
-  const fromAddress = course ? schoolOf(decodeURIComponent(course[1])) : params.get('school')?.toLowerCase() || fromDept;
+  const searched = pathname === '/search' && params.get('course');
+  // Links to a department or a professor name the school unless it is GMU (professorPath).
+  const unnamed = (pathname === '/' && params.get('dept')) || /^\/professors\/./.test(pathname) ? DEFAULT_SCHOOL : null;
+  const fromAddress = course
+    ? schoolOf(decodeURIComponent(course[1]))
+    : params.get('school')?.toLowerCase() || (searched ? schoolOf(searched) : unnamed);
 
   const [picked, setPicked] = useState(() => fromAddress || remembered() || null);
   // Following a link to another school makes it the one picked, for the pages after it.
@@ -46,7 +50,8 @@ export function SchoolProvider({ children }) {
     setSeen(fromAddress);
     if (fromAddress) setPicked(fromAddress);
   }
-  const key = fromAddress || picked;
+  // Google and shared links open the professors page without a school too.
+  const key = fromAddress || picked || (pathname === '/professors' ? DEFAULT_SCHOOL : null);
 
   const { data } = useQuery({ queryKey: ['schools'], queryFn: api.schools, staleTime: 60 * 60 * 1000 });
   const schools = useMemo(() => (data?.schools?.length ? data.schools : [GMU]), [data]);

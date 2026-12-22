@@ -4,12 +4,34 @@
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
+// Drops comments, scripts, styles and the head in one pass. A block that never closes is left in,
+// and its closing tag is looked for only once, so a broken page takes no longer than a good one.
+function withoutBlocks(html) {
+  const open = /<!--|<(script|style|head)\b/gi;
+  const unclosed = new Set();
+  let kept = '';
+  let from = 0;
+  let match;
+  while ((match = open.exec(html)) !== null) {
+    const tag = match[1]?.toLowerCase();
+    if (unclosed.has(tag)) continue;
+    const close = tag ? new RegExp(`</${tag}\\s*>`, 'gi') : /-->/g;
+    close.lastIndex = open.lastIndex;
+    if (!close.test(html)) {
+      unclosed.add(tag);
+      continue;
+    }
+    kept += `${html.slice(from, match.index)} `;
+    from = close.lastIndex;
+    open.lastIndex = from;
+  }
+  return kept + html.slice(from);
+}
+
 function htmlText(html) {
-  return html
-    .replace(/<(script|style|head)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
+  return withoutBlocks(html)
+    .replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^<>]*>/gi, '\n')
+    .replace(/<[^<>]+>/g, ' ')
     .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (match, name) => {
       if (name[0] === '#') {
         const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1));
