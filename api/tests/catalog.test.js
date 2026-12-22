@@ -225,14 +225,17 @@ describe('saved copy of the offerings list', () => {
 
   // `table` is what DynamoDB holds; `snapshot` is the saved copy every server shares.
   function setup({ table = [item('CS310')], db = fakeMongo() } = {}) {
-    const state = { table, scans: 0 };
+    const state = { table, scans: 0, queries: 0 };
     const client = fakeClient(async (name) => {
       if (name === 'ScanCommand') {
         state.scans += 1;
         await state.duringScan?.();
         return { Items: state.table };
       }
-      if (name === 'QueryCommand') return { Items: [] };
+      if (name === 'QueryCommand') {
+        state.queries += 1;
+        return { Items: [] };
+      }
       if (name === 'UpdateCommand') return { Attributes: { hasSyllabi: true } };
       return {};
     });
@@ -327,6 +330,21 @@ describe('saved copy of the offerings list', () => {
     state.table = [item('CS310'), item('CS367')];
     expect(await server().refreshOfferings()).toBe(2);
     expect(codes(await server().listOfferings())).toEqual(['CS310', 'CS367']);
+  });
+
+  test('a new server gets the topic tags from the saved copy instead of reading every summary', async () => {
+    const summary = { PK: 'SUMMARY', SK: 'f-CS310', summary: { topics: ['Algorithms'], tools: ['Python'] } };
+    const { state, server } = setup({ table: [item('CS310'), summary] });
+    expect(await server().refreshOfferings()).toBe(1); // summaries aren't offerings
+    expect(await server().listSummaries()).toEqual([{ fileId: 'f-CS310', summary: { topics: ['Algorithms'], tools: ['Python'] } }]);
+    expect(codes(await server().listOfferings())).toEqual(['CS310']);
+    expect([state.scans, state.queries]).toEqual([1, 0]);
+  });
+
+  test('reads the summaries when no tags were saved yet', async () => {
+    const { state, server } = setup();
+    expect(await server().listSummaries()).toEqual([]);
+    expect(state.queries).toBe(1);
   });
 
   test('reads the table when the saved copy cannot be reached', async () => {
