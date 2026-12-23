@@ -45,7 +45,7 @@ IN_SPANISH = {"primavera": "spring", "verano": "summer", "otoño": "fall", "oton
 
 def parse_term(text, spanish=False):
     seasons = "|".join(["spring", "summer", "fall", *(IN_SPANISH if spanish else ())])
-    match = re.search(rf"\b({seasons})\s*(\d{{4}})\b", text or "", re.I)
+    match = re.search(rf"\b({seasons})(?:\s+semester)?,?\s*((?:19|20)\d\d)\b", text or "", re.I)
     if not match:
         return None
     season = match.group(1).lower()

@@ -102,3 +102,11 @@ def test_content_types():
     assert detect_content_type(b"%PDF-1.4 ...", "x.pdf") == "application/pdf"
     assert detect_content_type(b"<html><body>", "x.html").startswith("text/html")
     assert detect_content_type(b"PK\x03\x04", "x.docx") is None
+
+
+def test_a_term_may_have_a_comma_or_the_word_semester():
+    for text in ("Economic Policy Spring, 2015 Mondays", "SYLLABUS: Spring Semester 2015 Room 1022", "Spring semester, 2015"):
+        assert parse_term(text) == Term("Spring", 2015), text
+    # The year must follow the season, and be a year of its own.
+    for text in ("offered every fall. 2015 catalog", "Spring semester. Office: 2015 Hall", "Fall 20156", "Fall, 1015"):
+        assert parse_term(text) is None, text
