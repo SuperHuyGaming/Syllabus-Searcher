@@ -82,10 +82,6 @@ FOLDERS = [
     Folder("mcl.gmu.edu/"),
     Folder("som.gmu.edu/"),
     Folder("statistics.gmu.edu/"),
-    # Personal pages of faculty (and some students).
-    Folder("classweb.gmu.edu/", personal=True),
-    Folder("mason.gmu.edu/", personal=True),
-    Folder("osf1.gmu.edu/", personal=True),  # mason.gmu.edu's earlier name
     # Course proposals.
     Folder("provost.gmu.edu/council/courses/", proposals=True),
     Folder("provost.gmu.edu/wp-content/uploads/", proposals=True),
@@ -93,6 +89,28 @@ FOLDERS = [
     Folder("chss.gmu.edu/curriculum/docs/", proposals=True),
     # The College of Science committee's old address; coscc.py reads the files its new site still lists.
     Folder("cos.gmu.edu/coscc/wp-content/uploads/", proposals=True),
+    # Departments, before they had a site of their own.
+    Folder("www.gmu.edu/departments/music/"),
+    Folder("www.gmu.edu/departments/comm/"),
+    Folder("www.gmu.edu/depts/comm/"),
+    Folder("www.gmu.edu/departments/pia/syllabi/"),
+    Folder("www.gmu.edu/departments/theatre/"),
+    Folder("www.gmu.edu/departments/theater/"),
+    Folder("www.gmu.edu/departments/mmb/biodefense/"),
+    Folder("www.gmu.edu/depts/chemistry/"),
+    Folder("www.gmu.edu/departments/ICAR/", subject="CONF", filters=CONF_FILTERS),
+    Folder("www.gmu.edu/departments/fld/"),
+    Folder("www.gmu.edu/departments/religious_studies/"),
+    Folder("www.gmu.edu/departments/philosophy/"),
+    Folder("www.gmu.edu/departments/cultural/"),
+    Folder("www.gmu.edu/departments/t-phd/"),
+    Folder("www.gmu.edu/depts/chhs/"),
+    Folder("historyarthistory.gmu.edu/documents/syllabi/"),
+    Folder("civil.gmu.edu/"),
+    # Personal pages of faculty (and some students). The longest lists, so they come last.
+    Folder("classweb.gmu.edu/", personal=True),
+    Folder("osf1.gmu.edu/", personal=True),
+    Folder("mason.gmu.edu/", personal=True),
 ]
 
 DOCUMENT = re.compile(r"\.(pdf|docx?|html?)$", re.I)
