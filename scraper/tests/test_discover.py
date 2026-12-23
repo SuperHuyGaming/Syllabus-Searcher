@@ -960,6 +960,16 @@ def test_course_websites_are_read_on_every_host_and_judged_again_after_a_refusal
     assert [(i.row.codes, i.row.term.label) for i in items] == [(["AVT420", "AVT619"], "Spring 2022")]
 
 
+def test_a_corrected_course_website_replaces_the_saved_verdict(monkeypatch):
+    site = "https://gd.example.org/web22-spring/"
+    pages = {site: b"<html><body>Syllabus. Office hours: Monday. Grading: projects. Course schedule. gmu.edu</body></html>"}
+    cache = FakeCache(catalog={"AVT415", "AVT420", "AVT619"})
+    for codes in ("AVT420 AVT619", "AVT415 AVT619"):
+        monkeypatch.setattr(discover, "COURSE_SITES", {site: (codes, "Spring 2022")})
+        items = list(discover.rows(FakeFetcher(pages), listings.SINCE, cache=cache, pages_per_run=0, sleep=lambda s: None))
+        assert [(i.row.codes, i.checked) for i in items] == [(codes.split(), True)]
+
+
 REAL_COURSE_SITES = dict(discover.COURSE_SITES)  # before no_seeds empties it
 
 
