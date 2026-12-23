@@ -307,6 +307,7 @@ def test_index_reading_stops_at_the_time_limit():
 def no_seeds(monkeypatch):
     """Other tests count every file read; the live seed list, Common Crawl and people pages would add to them."""
     monkeypatch.setattr(discover, "SEEDS", [])
+    monkeypatch.setattr(discover, "COURSE_SITES", {})
     monkeypatch.setattr(discover, "CC_CRAWLS", 0)
     monkeypatch.setattr(discover, "PEOPLE_PAGES", [])
     monkeypatch.setattr(discover, "CHHS_PATHS", [])
@@ -930,3 +931,40 @@ def test_a_retired_course_is_not_filed_under_its_prerequisite():
     assert row is None
     row = discover._row_of(None, "https://mason.gmu.edu/~p/617syllb.html", "x", None, page, lambda code: code == "CHEM617")
     assert row.codes == ["CHEM617"]
+
+
+def test_a_course_website_that_never_says_its_number_gets_the_course_checked_by_hand(monkeypatch):
+    site = "https://gd.example.org/junior24-spring/"
+    text = ("Junior Core Spring 24 Semester: Spring 2024 Instructor: Pat Doe Office hours: Thursdays. Grading: projects 80%, "
+            "attendance 20%. Course schedule by week. Prerequisites: AVT 110 and AVT 180. Late work policy.")
+    pages = {site: f"<html><body>{text}</body></html>".encode()}
+    known = {"AVT110", "AVT180", "AVT303"}.__contains__
+    assert discover.classify(FakeFetcher(pages), site, None, known)[1].codes == ["AVT110"]  # a prerequisite
+
+    monkeypatch.setattr(discover, "COURSE_SITES", {site: ("AVT303", "Spring 2024")})
+    row = discover.classify(FakeFetcher(pages), site, None, known)[1]
+    assert (row.codes, row.term.label) == (["AVT303"], "Spring 2024")
+    # Neither a course that left the catalog nor a site that now shows something else.
+    assert discover.classify(FakeFetcher(pages), site, None, {"AVT180"}.__contains__)[1] is None
+    moved = {site: b"<html><body>AVT 303 has a new website. Office hours moved.</body></html>"}
+    assert discover.classify(FakeFetcher(moved), site, None, known)[1] is None
+
+
+def test_course_websites_are_read_on_every_host_and_judged_again_after_a_refusal(monkeypatch):
+    site = "https://gd.example.org/web22-spring/"
+    monkeypatch.setattr(discover, "COURSE_SITES", {site: ("AVT420 AVT619", "Spring 2022")})
+    pages = {site: b"<html><body>Syllabus. Office hours: Monday. Grading: projects. Course schedule. AVT 415.</body></html>"}
+    cache = FakeCache(catalog={"AVT415", "AVT420", "AVT619"})
+    cache.pages[f"discover:file:{site}"] = {"syllabus": False, "rules": discover.RULES}
+    items = list(discover.rows(FakeFetcher(pages), listings.SINCE, cache=cache, pages_per_run=0, sleep=lambda s: None))
+    assert [(i.row.codes, i.row.term.label) for i in items] == [(["AVT420", "AVT619"], "Spring 2022")]
+
+
+REAL_COURSE_SITES = dict(discover.COURSE_SITES)  # before no_seeds empties it
+
+
+def test_the_course_websites_are_well_formed():
+    assert REAL_COURSE_SITES
+    for url, (codes, term) in REAL_COURSE_SITES.items():
+        assert discover.canonical(url) == url
+        assert all(discover.CODE.fullmatch(code) for code in codes.split()) and discover.parse_term(term)
