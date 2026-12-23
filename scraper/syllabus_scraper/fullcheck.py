@@ -16,6 +16,7 @@ import logging
 import math
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 
 from . import docx
@@ -40,6 +41,10 @@ TEXT_HEAD = 8000
 
 TITLE_STOP = {"with", "from", "into", "introduction", "intro", "advanced", "topics", "special", "selected",
               "seminar", "course"}
+# Titles are in English, but some Spanish courses have their syllabus in Spanish. The first letters of the words
+# that differ, without accents; most others start the same ("literature", "literatura").
+IN_SPANISH = {"analy": "analis", "spani": "espan", "spain": "espan|peninsular", "hispa": "hispan", "early": "barroco|renacimiento",
+              "prose": "prosa|narrativa|novela", "drama": "drama|teatro", "medie": "medie|medio"}
 NEAR = 250  # characters around the course number where its title should be
 # "Instructor: Adjunct Professor" on a proposal is a job, not a person.
 NOT_A_PERSON = re.compile(r"\b(?:professor|adjunct|faculty|instructor|lecturer|varies|various|multiple)\b", re.I)
@@ -132,15 +137,24 @@ def fits_title(code, title, text, need_subject=True):
     spots = [m.start() for m in re.finditer(rf"(?<!\d){number}(?!\d)", text)]
     if not spots:
         return False
+    spanish = code.startswith("SPAN")
     words = {w[:5] for w in re.findall(r"[a-z]{4,}", (title or "").lower()) if w not in TITLE_STOP}
     if not words or re.search(r"\btopics\b", title or "", re.I):
         return True if not need_subject else _names_course(code, text)
     need = math.ceil(len(words) * 0.6)
     # The title often stands alone at the top, with the number further down.
+    if spanish:
+        words = {f"{w}|{IN_SPANISH[w]}" if w in IN_SPANISH else w for w in words}
     for near in [text[:400], *(text[max(0, at - NEAR): at + NEAR] for at in spots)]:
-        if sum(1 for w in words if re.search(rf"\b{re.escape(w)}", near)) >= need:
+        if spanish:
+            near += " " + without_accents(near)
+        if sum(1 for w in words if re.search(rf"\b(?:{w})", near)) >= need:
             return True
     return False
+
+
+def without_accents(text):
+    return "".join(ch for ch in unicodedata.normalize("NFD", text) if not unicodedata.combining(ch))
 
 
 def display(code):

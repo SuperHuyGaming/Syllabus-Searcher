@@ -289,10 +289,43 @@ def test_personal_pages_need_as_many_syllabus_parts_as_a_proposal():
     # They also hold lecture notes, essays and student portfolios named after the course.
     parts = {}
     for folder in oldsites.FOLDERS:
-        if folder.prefix.startswith(("classweb.", "mason.")):
+        if folder.prefix.startswith(("classweb.", "mason.", "osf1.")):
             [file] = oldsites.candidates_in(folder, [("20070102030405", f"http://{folder.prefix}a/NURS-305-F06.pdf")])
             parts[folder.prefix] = file.parts
-    assert parts == {"classweb.gmu.edu/cnhs/": 2, "classweb.gmu.edu/": 3, "mason.gmu.edu/": 3}
+    assert parts == {"classweb.gmu.edu/cnhs/": 2, "classweb.gmu.edu/": 3, "mason.gmu.edu/": 3, "osf1.gmu.edu/": 3}
+
+
+def test_parts_of_a_course_site_and_student_work_are_not_read():
+    skipped = ["~mfrances/SPAN486Spring2001des_policies.html", "~mfrances/SPAN329bdes_textbooks.html",
+               "~bcarissi/CSI709/CSI709_2001_PROBLEM_SET_1.doc", "~bbishop1/CHEM%20891%20Lec-1.pdf",
+               "~rcozzens/Chem332-PChem-slide%20set%205-spring07.pdf", "~tstorey/ECE516/Chap1hw_ECE516.htm",
+               "~massaf/portfolio/PDFfiles/EDUC%20994%20Internship%20Reflection%20Paper.pdf",
+               "cwright5/401/Study%20Guide%20exam%201%20COMM%20401.doc"]
+    read = ["~mfrances/SPAN486.html", "~pmasters/Fall_2004/Soci_302/Soci_302.htm", "cnhs/nurs468/NURS-468-S08.pdf",
+            "~dhackler/Hackler-GOVT-491-F07-Final.doc", "~psmith5/CULT%20320.html", "~rlecount/BIOL345_syllabus.html"]
+    folder = oldsites.Folder("mason.gmu.edu/", personal=True)
+    urls = [("20100102030405", f"http://mason.gmu.edu/{path}") for path in skipped + read]
+    assert [c.url.removeprefix("https://mason.gmu.edu/") for c in oldsites.candidates_in(folder, urls)] == [
+        path.replace("%20", " ") for path in read]
+
+
+# Cut from a real one: some Spanish courses have their syllabus in Spanish.
+SPANISH = (
+    "ESPAÑOL 483: PANORAMA DE LA LITERATURA ESPAÑOLA DEL MEDIOEVO AL BARROCO Otoño 2007 Oficina: 215E Thompson Hall "
+    "Lunes: 14:00-15:00 ó por cita previa. Libro de texto: Antología de autores españoles I. La asistencia a clase es "
+    "obligatoria. NOTA FINAL 30%: Tareas 15%: Pruebas 20%: Análisis. HORARIO DE CLASES Primera semana: Las jarchas.")
+
+
+def test_a_syllabus_in_spanish_is_one_too():
+    title = "Medieval and Early Modern Literature of Spain"
+    cache = FakeCache({"SPAN483": title})
+    file = Candidate("SPAN483", "https://x/span483.htm", "https://x/span483.htm")
+    [item] = verified(FakeFetcher({"span483": page(SPANISH)}), "t", [file], cache=cache)
+    assert item.row.term == Term("Fall", 2007)
+    assert not fits_title("SPAN483", "Spanish Phonetics and Phonology", SPANISH)
+    assert not fits_title("HIST483", title, SPANISH), "a Spanish number is a Spanish course"
+    analysis = "ESPAÑOL 390: INTRODUCCIÓN AL ANÁLISIS DEL TEXTO LITERARIO"
+    assert fits_title("SPAN390", "Introduction to Literary and Cultural Analysis", analysis)
 
 
 def test_a_file_in_two_folders_is_read_once(monkeypatch):

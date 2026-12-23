@@ -85,6 +85,7 @@ FOLDERS = [
     # Personal pages of faculty (and some students).
     Folder("classweb.gmu.edu/", personal=True),
     Folder("mason.gmu.edu/", personal=True),
+    Folder("osf1.gmu.edu/", personal=True),  # mason.gmu.edu's earlier name
     # Course proposals.
     Folder("provost.gmu.edu/council/courses/", proposals=True),
     Folder("provost.gmu.edu/wp-content/uploads/", proposals=True),
@@ -101,6 +102,11 @@ NUMBER_ONLY = re.compile(r"^(?P<yy>\d{2})(?P<season>FA|SP|SU)_(?P<num>\d{3})(?!\
 NUMBERED_TERM = re.compile(r"/(?P<year>20\d{2})_(?P<n>[123])/")  # policy.gmu.edu/syllabi/2007_3/ is Fall 2007
 YEAR_FIRST = re.compile(r"(?<!\d)(?P<year>20\d{2})[-_ ](?P<season>Fall|Spring|Summer)(?![a-z])", re.I)
 REMOVED = re.compile(r"(?<![a-z])(del|delete[sd]?|deletion|inact\w*)(?![a-z])", re.I)
+# On personal pages: one page of a course's site, class material and student work.
+NOT_SYLLABUS = re.compile(
+    r"polic(?:y|ies)|text ?books?|objectives|slide|lecture|(?<![a-z])lec[-_ ]?\d|chap(?:ter)?[-_ ]?\d|homework|(?<![a-z])hw"
+    r"|problem|solution|proposal|contract|(?<![a-z])paper|essay|reflection|study[-_ ]?guide|(?<![a-z])(?:exam|quiz|lab)[-_ ]?\d"
+    r"|/(?:portfolio|documentation)/", re.I)
 NEW = re.compile(r"(?<![a-z])new(?![a-z])", re.I)
 
 
@@ -134,6 +140,8 @@ def candidates_in(folder, urls, wanted=None):
         path = path_of(original)
         name = path.rsplit("/", 1)[-1]
         if not DOCUMENT.search(name) or (folder.proposals and REMOVED.search(name)):
+            continue
+        if folder.personal and NOT_SYLLABUS.search(path):
             continue
         term = None if folder.proposals else term_of(path)
         # "CONF801FA21.pdf", archived in 2003, isn't Fall 2021: the syllabus itself says which term it is.
