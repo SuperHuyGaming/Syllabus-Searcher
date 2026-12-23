@@ -22,7 +22,7 @@ const UNLISTED_SX = {
 
 export function classifyKind(item = '') {
   const s = String(item);
-  if (/\b(exam|midterm|final|test)s?\b/i.test(s)) return 'exam';
+  if (/\b(exam|examination|mid[- ]?term|final|test)s?\b/i.test(s)) return 'exam';
   if (/\b(project|capstone|presentation|demo)s?\b/i.test(s)) return 'project';
   if (/\b(homework|hw|assignment|problem\s*set|pset)s?\b/i.test(s)) return 'homework';
   if (/\b(quiz|quizzes)\b/i.test(s)) return 'quiz';

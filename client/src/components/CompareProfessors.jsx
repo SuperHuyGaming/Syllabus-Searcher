@@ -14,6 +14,7 @@ const COLUMNS = [
   { key: 'homework', label: 'Homework' },
   { key: 'quizzes', label: 'Quizzes' },
   { key: 'projects', label: 'Projects, papers' },
+  { key: 'participation', label: 'Participation' },
   { key: 'other', label: 'Everything else' },
 ];
 
@@ -47,7 +48,7 @@ export default function CompareProfessors({ code, display, offerings, onPreview 
           component="table"
           sx={{
             width: '100%',
-            minWidth: 720,
+            minWidth: 800,
             borderCollapse: 'collapse',
             fontSize: '0.9rem',
             '& th, & td': { py: 1.25, px: 1.5, borderTop: 1, borderColor: 'divider', textAlign: 'right', verticalAlign: 'top' },
@@ -87,6 +88,12 @@ export default function CompareProfessors({ code, display, offerings, onPreview 
                       </Link>
                     </Box>
                   ))}
+                  {/* A special-topics course: each professor teaches something else. */}
+                  {offering.topic?.trim() && (
+                    <Typography variant="body2" color="text.secondary">
+                      {offering.topic}
+                    </Typography>
+                  )}
                   <Button
                     size="small"
                     onClick={() => onPreview({ fileId, offering })}

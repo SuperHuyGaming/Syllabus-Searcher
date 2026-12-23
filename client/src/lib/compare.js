@@ -7,11 +7,11 @@ export const PLACEHOLDER = /^(staff|all|all instructors|all professors|tba)$/i;
 // Rule-made summaries sometimes catch the middle of a sentence, like "Since homework is: 15%".
 const SCRAP = /^(since|because|if|when|on|to|for|not|per|your|n\/a)\b|\bwill\b/i;
 const FINAL_EXAM = /\bfinal\b(?!.*\b(project|paper|presentation|essay|report|portfolio|draft|assignment|grade)\b)/i;
-const COLUMN = { exam: 'exams', homework: 'homework', quiz: 'quizzes', project: 'projects', paper: 'projects' };
+const COLUMN = { exam: 'exams', homework: 'homework', quiz: 'quizzes', project: 'projects', paper: 'projects', participation: 'participation' };
 
 // A syllabus's grading in the table's columns, or null when it doesn't add up to about 100%.
 export function gradingColumns(grading) {
-  const weights = { final: 0, exams: 0, homework: 0, quizzes: 0, projects: 0, other: 0 };
+  const weights = { final: 0, exams: 0, homework: 0, quizzes: 0, projects: 0, participation: 0, other: 0 };
   let total = 0;
   for (const { item = '', weight } of grading || []) {
     const pct = parsePercent(weight);

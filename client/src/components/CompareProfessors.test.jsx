@@ -28,11 +28,12 @@ function show(offerings, onPreview = vi.fn()) {
 afterEach(cleanup);
 
 test('puts professors side by side and opens the syllabus behind each row', () => {
-  const lee = offering('Lee, Ann', '2026-3', [['Final exam', '40%'], ['Homework', '60%']]);
+  const lee = { ...offering('Lee, Ann', '2026-3', [['Final exam', '40%'], ['Homework', '60%']]), topic: 'Game design' };
   const onPreview = show([lee, offering('Diaz, Bo', '2025-3', [['Projects', '70%'], ['Quizzes', '30%']]), offering('Ng, Di', '2025-1', [])]);
   const row = (name) => within(screen.getByRole('row', { name }));
-  expect(row(/Lee, Ann/).getAllByRole('cell').map((c) => c.textContent)).toEqual(['40%', '–', '60%', '–', '–', '–']);
+  expect(row(/Lee, Ann/).getAllByRole('cell').map((c) => c.textContent)).toEqual(['40%', '–', '60%', '–', '–', '–', '–']);
   expect(row(/Diaz, Bo/).getAllByRole('cell')[0]).toHaveTextContent('None listed');
+  expect(row(/Lee, Ann/).getByText('Game design')).toBeInTheDocument();
   expect(screen.getByText(/1 professor left out/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Lee, Ann' })).toHaveAttribute('href', '/professors/lee-ann');
   fireEvent.click(screen.getByRole('button', { name: 'Open the Term 2026-3 syllabus of Lee, Ann' }));
