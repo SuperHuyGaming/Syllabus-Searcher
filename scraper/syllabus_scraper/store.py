@@ -49,6 +49,9 @@ def may_name(offering):
 
 COPY_PAGES_PER_RUN = 300  # link-only web pages copied per scrape run
 COPY_AGAIN_DAYS = 30
+# Links the site can't send a visitor to (isAllowedLink in api/src/repos/files.js): not https, or a file name with a
+# "#" in it, where the browser cuts the address.
+UNOPENABLE = re.compile(r"^http://|#[^/]*\.(?:pdf|docx?|html?)$", re.I)
 MAX_DROPPED = 20  # saved files without a course deleted per run
 
 log = logging.getLogger("scraper")
@@ -697,8 +700,8 @@ class Store:
         return count
 
     def copy_linked_pages(self, fetcher, limit=COPY_PAGES_PER_RUN):
-        """Saves a copy of syllabi that are only linked web pages, before the page goes away: from
-        the live page, or the Internet Archive's copy once it's gone. A page must still name its
+        """Saves a copy of syllabi that are only links the site can't open, and of linked web pages before they
+        go away: from the live page, or the Internet Archive's copy once it's gone. A page must still name its
         course, so a dead link that redirects to a department home page isn't kept. Same storage
         caps as every other save. Returns how many were copied."""
         from . import docx, listings, sources  # listings and sources import this module's helpers
@@ -708,13 +711,16 @@ class Store:
             return 0
         # The archive keeps its copies. A page that couldn't be copied waits a month, so that others get a turn.
         now = datetime.now(timezone.utc)
-        query = {"link": {"$type": "string", "$not": re.compile(r"web\.archive\.org")}, "storage": {"$exists": False},
-                 "metadata.contentType": {"$regex": "^text/html"},
-                 "copyTriedAt": {"$not": {"$gt": now - timedelta(days=COPY_AGAIN_DAYS)}}}
+        waiting = {"storage": {"$exists": False}, "copyTriedAt": {"$not": {"$gt": now - timedelta(days=COPY_AGAIN_DAYS)}}}
+        unopenable = {**waiting, "link": {"$type": "string", "$regex": UNOPENABLE}}
+        pages = {**waiting, "link": {"$type": "string", "$not": re.compile(r"web\.archive\.org")},
+                 "metadata.contentType": {"$regex": "^text/html"}}
+        docs = {doc["_id"]: doc for query in (unopenable, pages)
+                for doc in links.find(query, {"filename": 1, "metadata": 1, "link": 1}).limit(limit)}
         texts = self.text_db["syllabus_text"]
         copied, by_file = 0, None
-        for doc in list(links.find(query, {"filename": 1, "metadata": 1, "link": 1}).limit(limit)):
-            url = doc["link"]
+        for doc in list(docs.values())[:limit]:
+            url = doc["link"].replace("#", "%23") if UNOPENABLE.search(doc["link"]) else doc["link"]
             links.update_one({"_id": doc["_id"]}, {"$set": {"copyTriedAt": now}})
             data, _ = sources.fetch_file(fetcher, url)
             if data and docx.is_docx(data):
@@ -726,9 +732,11 @@ class Store:
             if not codes:
                 by_file = by_file if by_file is not None else self.offerings_by_file()
                 codes = [o["code"] for o in by_file.get(str(doc["_id"]), [])]
-            if not content_type or not content_type.startswith("text/html") or not codes                     or not listings.mentions_course(data, content_type, codes):
+            was = ((doc.get("metadata") or {}).get("contentType") or "").split(";")[0]
+            if not codes or not content_type or content_type.split(";")[0] != was \
+                    or not listings.mentions_course(data, content_type, codes):
                 continue
-            metadata = {**(doc.get("metadata") or {}), "contentType": content_type, "sourceUrl": url}
+            metadata = {**(doc.get("metadata") or {}), "contentType": content_type, "sourceUrl": doc["link"]}
             if not self.pool.copy_linked(str(doc["_id"]), data, doc.get("filename") or "syllabus.html", metadata):
                 links.update_one({"_id": doc["_id"]}, {"$unset": {"copyTriedAt": ""}})
                 log.warning("Storage is full; %s stays a link", url)

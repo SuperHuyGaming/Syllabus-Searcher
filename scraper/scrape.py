@@ -194,6 +194,10 @@ def remove_by_url(store, course, prefix):
     for offering in store.course_offerings(code):
         if str(offering.get("sourceUrl", "")).startswith(prefix):
             store.remove_offering(offering)
+            # Discovery would save it again from its earlier verdict: rules 1 makes it judge the file again.
+            page = "discover:file:" + re.sub(r"^https://web\.archive\.org/web/\d+id_/", "", offering["sourceUrl"])
+            if store.listing_page(page):
+                store.save_listing_page(page, {"syllabus": False, "rules": 1})
             removed += 1
             log.info("removed %s %s %s", code, offering.get("SK"), offering.get("sourceUrl"))
     log.info("removed %d offering(s) of %s from %s", removed, code, prefix)
