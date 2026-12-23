@@ -85,6 +85,8 @@ export default function Search() {
           <Box sx={{ mt: 1.5 }}>
             <Chip
               label={`Course: ${display(course)}`}
+              aria-label={`Course: ${display(course)}, remove filter`}
+              onClick={clearCourse}
               onDelete={clearCourse}
               color="primary"
               variant="outlined"

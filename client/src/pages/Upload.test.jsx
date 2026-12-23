@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import Upload from './Upload';
 import { SchoolProvider } from '../components/School';
 import { api } from '../api';
-import { recentTerms } from '../lib/terms';
+import { currentTerm } from '../lib/terms';
 
 globalThis.React = React;
 
@@ -63,7 +63,7 @@ afterEach(() => {
 
 describe('Upload page drop-first detection', () => {
   test('prefills fields after picking a file and shows check banner', async () => {
-    const firstTerm = recentTerms()[0].label;
+    const firstTerm = currentTerm().label;
     api.detectUpload.mockResolvedValue({
       course: 'CS 310',
       term: firstTerm,
@@ -122,7 +122,7 @@ describe('Upload page drop-first detection', () => {
   });
 
   test('does not overwrite user-touched fields on a second file pick, while updating untouched ones', async () => {
-    const firstTerm = recentTerms()[0].label;
+    const firstTerm = currentTerm().label;
     api.detectUpload
       .mockResolvedValueOnce({
         course: 'CS 310',
@@ -194,7 +194,7 @@ describe('Upload page drop-first detection', () => {
 
     resolveFirst({
       course: 'CS 310',
-      term: recentTerms()[0].label,
+      term: currentTerm().label,
       section: '001',
       instructor: 'Ada Lovelace',
       confidence: 'high',
@@ -203,6 +203,95 @@ describe('Upload page drop-first detection', () => {
     await waitFor(() => {
       expect(screen.getByLabelText(/Section/i)).toHaveValue('');
     });
+    expect(screen.queryByText('We filled these in from your file — check them')).not.toBeInTheDocument();
+  });
+
+  test('adds and selects a valid older or upcoming detected term not in the default list', async () => {
+    api.detectUpload.mockResolvedValue({
+      course: 'CS 310',
+      term: 'Spring 2022',
+      section: '001',
+      instructor: 'Russell, K',
+      confidence: 'high',
+    });
+    api.upload.mockResolvedValue({ id: 'u2', status: 'pending' });
+
+    renderUpload();
+    const input = await screen.findByTestId('syllabus-file-input');
+    const file = new File(['%PDF-1.7 old'], 'cs310-spring2022.pdf', { type: 'application/pdf' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(await screen.findByText('We filled these in from your file — check them')).toBeInTheDocument();
+    const termSelect = screen.getByRole('combobox', { name: /Term/i });
+    expect(termSelect).toHaveTextContent('Spring 2022');
+
+    fireEvent.mouseDown(termSelect);
+    const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    expect(options).toContain('Spring 2022');
+    expect(options.at(-1)).toBe('Spring 2022');
+    fireEvent.click(screen.getByRole('option', { name: 'Spring 2022' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Submit for review/i }));
+    await waitFor(() => {
+      expect(api.upload).toHaveBeenCalled();
+      expect(api.upload.mock.calls[0][0]).toEqual(expect.objectContaining({ term: 'Spring 2022' }));
+    });
+  });
+
+  test('reads Winter 2026 as Spring 2026', async () => {
+    api.detectUpload.mockResolvedValue({
+      course: 'CS 310',
+      term: 'Winter 2026',
+      section: '001',
+      instructor: 'Russell, K',
+      confidence: 'high',
+    });
+
+    renderUpload();
+    const input = await screen.findByTestId('syllabus-file-input');
+    const file = new File(['%PDF-1.7 winter'], 'law-winter2026.pdf', { type: 'application/pdf' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(await screen.findByText('We filled these in from your file — check them')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Term/i })).toHaveTextContent('Spring 2026');
+  });
+
+  test('does not claim the term was filled in when the detected term cannot be used', async () => {
+    api.detectUpload.mockResolvedValue({
+      course: 'CS 310',
+      term: 'Fall 1998',
+      section: '001',
+      instructor: 'Russell, K',
+      confidence: 'medium',
+    });
+
+    renderUpload();
+    const input = await screen.findByTestId('syllabus-file-input');
+    const file = new File(['%PDF-1.7 ancient'], 'cs310-1998.pdf', { type: 'application/pdf' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(
+      await screen.findByText('We filled in the course, section and professor from your file — check them and choose the term.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('We filled these in from your file — check them')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Term/i })).toHaveTextContent(currentTerm().label);
+  });
+
+  test('falls back to manual notice when only an unusable term was detected', async () => {
+    api.detectUpload.mockResolvedValue({
+      course: null,
+      term: 'Fall 2099',
+      section: null,
+      instructor: null,
+      confidence: 'low',
+    });
+
+    renderUpload();
+    const input = await screen.findByTestId('syllabus-file-input');
+    const file = new File(['%PDF-1.7 future'], 'future.pdf', { type: 'application/pdf' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(await screen.findByText(/fill them in below/i)).toBeInTheDocument();
     expect(screen.queryByText('We filled these in from your file — check them')).not.toBeInTheDocument();
   });
 });

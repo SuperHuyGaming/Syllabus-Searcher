@@ -264,18 +264,22 @@ describe('Home landing state', () => {
     expect(await screen.findByRole('button', { name: 'Link copied' })).toBeInTheDocument();
   });
 
-  test('shows latest term on Home course cards that have syllabi and omits it when none', async () => {
+  test('shows latest term on Home course cards that have syllabi and omits it when none or only unknown', async () => {
     api.courses.mockResolvedValue({
       dept: 'CS',
       display: 'CS',
       name: 'Computer Science',
       courses: [
         { code: 'CS310', display: 'CS 310', title: 'Data Structures', hasSyllabi: true, latestTermKey: '2026-3', latestTermLabel: 'Fall 2026' },
+        { code: 'CS211', display: 'CS 211', title: 'Object-Oriented Programming', hasSyllabi: true, latestTermKey: '0000-0' },
+        { code: 'CS262', display: 'CS 262', title: 'Low-Level Programming', hasSyllabi: true, latestTermKey: '0000-0', latestTermLabel: 'Unknown term' },
         { code: 'CS112', display: 'CS 112', title: 'Intro to Computer Programming', hasSyllabi: false },
       ],
     });
     renderHome('/?school=gmu&dept=CS');
     expect(await screen.findByText('Latest: Fall 2026')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Latest:/)).toHaveLength(1);
+    expect(screen.queryByText(/undefined 0000|Unknown term/)).not.toBeInTheDocument();
     expect(screen.getByText('No syllabi yet')).toBeInTheDocument();
   });
 });

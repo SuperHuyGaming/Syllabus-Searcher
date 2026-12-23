@@ -1,16 +1,35 @@
 // Term keys come from the API as "<year>-<n>" (Spring=1, Summer=2, Fall=3).
 const SEASONS = ['Spring', 'Summer', 'Fall'];
+const TERM_KEY = /^(\d{4})-([123])$/;
 
-export function termLabel(key) {
-  const [year, n] = key.split('-');
-  return `${SEASONS[Number(n) - 1]} ${year}`;
+export function isKnownTerm(key) {
+  return TERM_KEY.test(String(key || ''));
 }
 
-// Terms students can pick when uploading: this term back to Fall 2022, newest first.
-export function recentTerms(now = new Date(), oldest = '2022-3') {
+export function termLabel(key) {
+  const match = TERM_KEY.exec(String(key || ''));
+  return match ? `${SEASONS[Number(match[2]) - 1]} ${match[1]}` : 'Unknown term';
+}
+
+// Orders term keys newest first, keeping unknown terms last.
+export function compareTermKeys(a, b) {
+  const aKnown = isKnownTerm(a);
+  const bKnown = isKnownTerm(b);
+  if (aKnown !== bKnown) return aKnown ? -1 : 1;
+  return String(b || '').localeCompare(String(a || ''));
+}
+
+// The term a date falls in: Spring until May, Summer until August, then Fall.
+export function currentTerm(now = new Date()) {
   const month = now.getMonth();
-  let year = now.getFullYear();
-  let n = month < 5 ? 1 : month < 8 ? 2 : 3;
+  const key = `${now.getFullYear()}-${month < 5 ? 1 : month < 8 ? 2 : 3}`;
+  return { key, label: termLabel(key) };
+}
+
+// Terms students can pick when uploading: newest first, back to Fall 2022. The next term is
+// there from the month before it starts.
+export function recentTerms(now = new Date(), oldest = '2022-3') {
+  let [year, n] = currentTerm(new Date(now.getFullYear(), now.getMonth() + 1, 1)).key.split('-').map(Number);
   const terms = [];
   for (let key = `${year}-${n}`; key >= oldest; key = `${year}-${n}`) {
     terms.push({ key, label: termLabel(key) });
@@ -23,6 +42,30 @@ export function recentTerms(now = new Date(), oldest = '2022-3') {
   return terms;
 }
 
+const TERM_LABEL = /^(spring|summer|fall|winter)[\s_-]*(\d{4})$/i;
+
+// Parses a term read from an uploaded file ("Spring 2022", "Winter 2026", "2022-1")
+// when the API accepts it (2000 to next year), mapping Winter to Spring as the scraper does.
+export function parseUploadTerm(input, now = new Date()) {
+  const text = String(input || '').trim();
+  let year;
+  let n;
+  const keyMatch = TERM_KEY.exec(text);
+  if (keyMatch) {
+    year = Number(keyMatch[1]);
+    n = Number(keyMatch[2]);
+  } else {
+    const labelMatch = TERM_LABEL.exec(text);
+    if (!labelMatch) return null;
+    const season = labelMatch[1].toLowerCase();
+    n = season === 'summer' ? 2 : season === 'fall' ? 3 : 1;
+    year = Number(labelMatch[2]);
+  }
+  if (year < 2000 || year > now.getFullYear() + 1) return null;
+  const key = `${year}-${n}`;
+  return { key, label: termLabel(key) };
+}
+
 // Groups API offerings by term, newest first, keeping each term's sections in order.
 export function groupByTerm(offerings) {
   const groups = new Map();
@@ -31,7 +74,7 @@ export function groupByTerm(offerings) {
     groups.get(offering.termKey).push(offering);
   }
   return [...groups.entries()]
-    .sort(([a], [b]) => b.localeCompare(a))
+    .sort(([a], [b]) => compareTermKeys(a, b))
     .map(([termKey, items]) => ({
       termKey,
       label: termLabel(termKey),

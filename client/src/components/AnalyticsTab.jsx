@@ -119,12 +119,12 @@ function TopList({ title, rows, name = (key) => key, empty }) {
   );
 }
 
-export default function AnalyticsTab({ token }) {
+export default function AnalyticsTab({ token, scope = token }) {
   const [days, setDays] = useState(30);
   // Live counts come from the shared visitor counter, read-only (the admin's browser is never counted).
   const { data: live } = useQuery({ queryKey: ['visits-live'], queryFn: () => readVisits('syllabus').catch(() => null), refetchInterval: 30000 });
   const { data, isPending, error } = useQuery({
-    queryKey: ['admin-analytics', days],
+    queryKey: ['admin-analytics', scope, days],
     queryFn: () => api.adminAnalytics(token, days),
   });
 
