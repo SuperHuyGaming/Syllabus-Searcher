@@ -10,15 +10,16 @@ import re
 
 # Parts of a syllabus that an approval form doesn't have. The form has its own percentages ("100% face-to-face")
 # and dates ("12/21/18 4:27 am"), which don't count.
+# Some Spanish courses have their syllabus in Spanish.
 PARTS = {
-    "office hours": r"office hours?",
-    "grading": r"grading (?:scale|policy|criteria|system|breakdown)|grade distribution|final grades?\b"
+    "office hours": r"office hours?|horas? de (?:oficina|consulta)|\bcita previa",
+    "grading": r"grading (?:scale|policy|criteria|system|breakdown)|grade distribution|final grades?\b|\bnota final"
                r"|(?:\d{1,3}\s?%(?!\s*(?:electronic|face)).{0,200}?){3}|(?:\d{1,3}\s?(?:points|pts)\b.{0,200}?){3}",
-    "readings": r"required (?:text|reading|book|material)|text ?books?\b|\breadings?\s*:|\bisbn",
-    "schedule": r"course outline|(?:class|course|weekly|tentative) (?:schedule|calendar)\b|(?:\bweek\s*(?:\d+|one|two|three)\b.{0,1500}?){3}"
+    "readings": r"required (?:text|reading|book|material)|text ?books?\b|\breadings?\s*:|\bisbn|\blibros? de texto",
+    "schedule": r"course outline|(?:class|course|weekly|tentative) (?:schedule|calendar)\b|(?:horario|calendario|programa|plan) (?:de clases?|del curso)\b|(?:\bweek\s*(?:\d+|one|two|three)\b.{0,1500}?){3}"
                 r"|(?:\b(?:class|session|lecture)\s*#?\d+\b.{0,1500}?){4}|(?:(?<![/\d])\d{1,2}/\d{1,2}(?![/\d]).{0,300}?){6}",
     "policies": r"honor (?:code|system)|academic integrity|plagiari|disabilit|attendance"
-                r"|late (?:work|assignment|paper|submission)",
+                r"|late (?:work|assignment|paper|submission)|\basistencia|c[oó]digo de honor",
 }
 PARTS = {name: re.compile(pattern, re.I | re.S) for name, pattern in PARTS.items()}
 MIN_PARTS = 3

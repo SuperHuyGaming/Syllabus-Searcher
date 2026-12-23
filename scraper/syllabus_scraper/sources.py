@@ -24,6 +24,7 @@ class SlowResponse(requests.RequestException):
 # (the Internet Archive does when overloaded) can hold one request for hours. Every request
 # also gets a deadline for the whole body.
 DEADLINE = 180  # seconds
+LIST_WAIT = 120  # seconds the archive may take to start sending a list of files
 CHUNK = 64 * 1024
 
 
@@ -67,7 +68,7 @@ class Fetcher:
             if self.robots:
                 self.robots.wait(url)
             try:
-                res = self.session.get(url, timeout=(15, 30), stream=True)
+                res = self.session.get(url, timeout=(15, LIST_WAIT if url.startswith(CDX) else 30), stream=True)
                 if res.status_code == 200:
                     read_within(res, self.deadline)
                 else:

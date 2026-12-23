@@ -243,7 +243,9 @@ def test_fetcher_gives_up_on_a_slow_answer_and_retries(monkeypatch):
     session = Session()
     fetcher = sources.Fetcher(delay=0, session=session, deadline=-1)  # every body is "too slow"
     assert fetcher.get("https://web.archive.org/cdx/search/cdx?url=x", retries=2) is None
-    assert session.calls == [((15, 30), True), ((15, 30), True)]
+    assert fetcher.get("https://web.archive.org/web/2010id_/https://x.gmu.edu/a.pdf", retries=1) is None
+    # The archive needs a minute or more to start a long list; a file starts at once.
+    assert session.calls == [((15, 120), True), ((15, 120), True), ((15, 30), True)]
 
 
 # ---------- SEOR (live) ----------
