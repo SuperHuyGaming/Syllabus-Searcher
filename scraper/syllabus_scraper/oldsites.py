@@ -72,6 +72,7 @@ FOLDERS = [
     Folder("dance.gmu.edu/"),
     Folder("theater.gmu.edu/"),
     Folder("cvpa.gmu.edu/favs/downloads/"),
+    Folder("favs.gmu.edu/downloads/"),
     Folder("game.gmu.edu/"),
     # Public Health.
     Folder("nursing.gmu.edu/"),
