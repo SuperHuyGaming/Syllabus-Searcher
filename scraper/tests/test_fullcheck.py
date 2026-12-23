@@ -76,6 +76,84 @@ def test_fits_title_wants_todays_title_near_the_course_number():
     assert fits_title("PUBP550", "Topics in Public Policy", "PUBP 550: The Economics of Sport")
 
 
+def test_fits_title_requires_subject_for_topics_or_empty_word_titles():
+    for title in ("Topics in Art", "Special Topics", "Art I", "Advanced Seminar", ""):
+        assert not fits_title("ART101", title, "Room 101, grading 101 points")
+        assert not fits_title("ART101", title, "AVT 101: Studio Art")
+        assert not fits_title("ART101", title, "Part 101: Overview")
+        for ok in ("ART 101: Printmaking", "ART-101 Printmaking", "ART101 Printmaking",
+                   "ART/AVT 101 Printmaking", "AVT/ART 101 Printmaking", "ART 100/101 Printmaking"):
+            assert fits_title("ART101", title, ok), (title, ok)
+
+    # Single-subject folders (oldsites Folder.subject) allow number-only syllabi.
+    assert fits_title("CONF300", "Special Topics", "300-002 Peacebuilding", need_subject=False)
+    assert not fits_title("CONF300", "Special Topics", "Peacebuilding without number", need_subject=False)
+    assert found(oldsites.Folder("icar.gmu.edu/", subject="CONF"), "08FA_300-2")[0].need_subject is False
+    assert found(oldsites.Folder("schar.gmu.edu/"), "PUBP503")[0].need_subject is True
+
+
+def test_check_rejects_form_for_another_course_unless_cross_listed():
+    # Form for GEOL 458 listing CHEM 458 as equivalent, with a GEOL 458 syllabus only: reject for CHEM 458.
+    other_form = (
+        "Course Change Request Viewing: GEOL 458 : Geochemistry "
+        "Subject Code: GEOL - Geology Course Number: 458 Equivalent Courses: CHEM 458. "
+        "Why: GEOL 458 is not taught. Attach Syllabus "
+        f"GEOL 458 Geochemistry Fall 2020 {SYLLABUS}"
+    )
+    fetcher = FakeFetcher({"geol458": page(other_form)})
+    answered, row = fullcheck.check(fetcher, Candidate("CHEM458", "https://x/geol458.html", "https://x/geol458.html"), "Geochemistry")
+    assert answered and row is None
+    answered, row = fullcheck.check(fetcher, Candidate("GEOL458", "https://x/geol458.html", "https://x/geol458.html"), "Geochemistry")
+    assert answered and row is not None and row.codes == ["GEOL458"]
+
+    # Mentioning the slash pair only in the form body before Attach Syllabus is not a cross-listed syllabus.
+    form_only_slash = (
+        "Course Change Request Viewing: GEOL 458 : Geochemistry "
+        "Why: formerly GEOL/CHEM 458, now uncrosslisted. Attach Syllabus "
+        f"GEOL 458 Geochemistry Fall 2020 {SYLLABUS}"
+    )
+    answered, row = fullcheck.check(
+        FakeFetcher({"u": page(form_only_slash)}), Candidate("CHEM458", "https://x/u.html", "https://x/u.html"), "Geochemistry"
+    )
+    assert answered and row is None
+
+    # Real cross-listed syllabi attached to one course's form still pass for the partner course.
+    cross_same_num = (
+        "Course Change Request Viewing: GEOL 658 : Environmental Geochemistry Attach Syllabus "
+        f"GEOL/CHEM 658 Environmental Geochemistry Fall 2020 {SYLLABUS}"
+    )
+    answered, row = fullcheck.check(
+        FakeFetcher({"u": page(cross_same_num)}), Candidate("CHEM658", "https://x/u.html", "https://x/u.html"), "Environmental Geochemistry"
+    )
+    assert answered and row is not None and row.codes == ["CHEM658"]
+
+    cross_diff_num = (
+        "Course Change Request Viewing: CS 465 : Computer Architecture Attach Syllabus "
+        f"CS 465 / ECE 446 Computer Architecture Fall 2020 {SYLLABUS}"
+    )
+    answered, row = fullcheck.check(
+        FakeFetcher({"u": page(cross_diff_num)}), Candidate("ECE446", "https://x/u.html", "https://x/u.html"), "Computer Architecture"
+    )
+    assert answered and row is not None and row.codes == ["ECE446"]
+
+    cross_same_subj = (
+        "Course Change Request Viewing: BIOL 465 : Marine Ecology Attach Syllabus "
+        f"BIOL 465/565 Marine Ecology Fall 2020 {SYLLABUS}"
+    )
+    answered, row = fullcheck.check(
+        FakeFetcher({"u": page(cross_same_subj)}), Candidate("BIOL565", "https://x/u.html", "https://x/u.html"), "Marine Ecology"
+    )
+    assert answered and row is not None and row.codes == ["BIOL565"]
+
+    # Non-form real cross-listed syllabus passes for both courses, including with a Topics title.
+    plain_cross = f"GEOL/CHEM 658 Aqueous Geochemistry Fall 2020 {SYLLABUS}"
+    for code in ("GEOL658", "CHEM658"):
+        answered, row = fullcheck.check(
+            FakeFetcher({"u": page(plain_cross)}), Candidate(code, "https://x/u.html", "https://x/u.html"), "Topics in Geochemistry"
+        )
+        assert answered and row is not None and row.codes == [code]
+
+
 # ---------- reading one file per missing course ----------
 
 def test_verified_reads_the_best_file_first_and_keeps_every_verdict():
@@ -292,3 +370,40 @@ def test_new_sources_only_fill_gaps_and_are_not_scheduled():
         runs = [line for line in (root / ".github/workflows/scrape.yml").read_text(encoding="utf-8").splitlines()
                 if "scrape.py" in line]
         assert runs and not any(name in line for line in runs)
+
+
+def test_cross_listed_verified_rows_are_saved_together_and_on_later_runs(monkeypatch):
+    from syllabus_scraper import listings
+    from tests.test_listings import FakeStore
+
+    shared_html = page(f"CSI 676 / STAT 656 Data Science Fall 2020 {SYLLABUS}")
+    url = "https://web.archive.org/web/20100613023400id_/https://provost.gmu.edu/council/courses/apr09/CSI676_STAT656_new.html"
+    files = [
+        Candidate("CSI676", url, url, timestamp="20100613023400"),
+        Candidate("STAT656", url, url, timestamp="20100613023400"),
+    ]
+    cache = FakeCache({"CSI676": "Data Science", "STAT656": "Data Science"})
+    fetcher = FakeFetcher({url: shared_html})
+    monkeypatch.setattr(listings.sources, "fetch_file", lambda f, href, ts=None: (shared_html.encode(), href))
+
+    # Same run: verified() emits one row per course, and save_all saves both together on one file.
+    items = list(verified(fetcher, "oldsites", files, cache=cache))
+    assert [i.row.codes for i in items] == [["CSI676"], ["STAT656"]]
+    store = FakeStore()
+    counts = listings.save_all(store, fetcher, items, fill_only=True)
+    assert counts == {"saved": 1, "exists": 0, "skipped": 0}
+    assert sorted(code for _, code, *_ in store.saved) == ["CSI676", "STAT656"]
+    assert store.saved[0][3] == store.saved[1][3]
+    assert store.texts[store.saved[0][3]]["codes"] == ["CSI676", "STAT656"]
+
+    # Later run: only CSI676 was saved first; STAT656 later links to the same file without downloading.
+    store2 = FakeStore()
+    assert listings.save_all(store2, fetcher, [items[0]], fill_only=True) == {"saved": 1, "exists": 0, "skipped": 0}
+    file_id = store2.saved[0][3]
+    store2.offerings["CSI676"] = [{"PK": "COURSE#CSI676", "SK": f"TERM#2020-3#SEC#N/A#{file_id}",
+                                   "termKey": "2020-3", "code": "CSI676", "fileId": file_id}]
+    monkeypatch.setattr(listings.sources, "fetch_file", lambda *a, **k: pytest.fail("must not re-download"))
+    assert listings.save_all(store2, fetcher, [items[1]], fill_only=True) == {"saved": 1, "exists": 0, "skipped": 0}
+    assert sorted(code for _, code, *_ in store2.saved) == ["CSI676", "STAT656"]
+    assert store2.saved[1][3] == file_id
+    assert store2.texts[file_id]["codes"] == ["CSI676", "STAT656"]

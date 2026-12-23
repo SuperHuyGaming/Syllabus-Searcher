@@ -1,3 +1,5 @@
+import io
+
 import pytest
 import requests
 
@@ -25,7 +27,7 @@ class Site:
     def get(self, url, **kwargs):
         self.asked.append(url)
         res = requests.Response()
-        res.status_code, res._content = 200, b"a file"
+        res.status_code, body = 200, b"a file"
         if url.endswith("/robots.txt"):
             answer = self.robots.get(url.split("/")[2], 404)
             if isinstance(answer, Exception):
@@ -33,7 +35,8 @@ class Site:
             if isinstance(answer, int):
                 res.status_code = answer
             else:
-                res._content = answer.encode()
+                body = answer.encode()
+        res.raw = io.BytesIO(body)
         return res
 
 
@@ -127,3 +130,49 @@ def test_search_skips_a_forbidden_file_without_rejecting_it():
     assert outcome == "skipped"
     assert list(reasons) == ["robots.txt"]
     assert site.asked == ["https://english.gmu.edu/robots.txt"]
+
+
+FILE = "https://x.edu/a.pdf"
+ARCHIVED = sources.wayback_url("20200101000000", FILE)
+
+
+def test_a_file_its_site_forbids_is_not_read_from_the_archive_instead():
+    site = Site({"x.edu": "User-agent: *\nDisallow: /"})
+    fetcher = sources.Fetcher(delay=0, session=site, robots=Robots(site))
+    assert sources.fetch_file(fetcher, FILE, timestamp="20200101000000") == (None, FILE)
+    assert site.asked == ["https://x.edu/robots.txt"]
+
+
+def test_a_file_whose_site_is_down_is_still_read_from_the_archive():
+    class Down(Site):
+        def get(self, url, **kwargs):
+            if url.startswith("https://x.edu/"):
+                raise requests.ConnectionError("down")
+            return super().get(url, **kwargs)
+
+    site = Down({})
+    fetcher = sources.Fetcher(delay=0, session=site, robots=Robots(site))
+    assert sources.fetch_file(fetcher, FILE, timestamp="20200101000000") == (b"a file", FILE)
+    assert ARCHIVED in site.asked
+
+
+def test_only_the_first_500_kib_of_a_robots_txt_are_read():
+    rules = robots("User-agent: *\nDisallow: /early\n" + "# filler\n" * 60000 + "Disallow: /late\n")
+    assert not rules.allowed("https://x.edu/early")
+    assert rules.allowed("https://x.edu/late")
+
+
+def test_a_robots_txt_that_takes_too_long_counts_as_missing():
+    ticks = iter([0, 1, 20])
+    assert robots("User-agent: *\nDisallow: /\n" + "#" * 40000, clock=lambda: next(ticks)).allowed("https://x.edu/a")
+
+
+def test_a_byte_order_mark_does_not_hide_the_first_group():
+    assert not robots("\ufeffUser-agent: *\nDisallow: /secret").allowed("https://x.edu/secret")
+    assert robots("\ufeff<!DOCTYPE html>\nUser-agent: *\nDisallow: /").allowed("https://x.edu/a")
+
+
+def test_repeated_wildcards_match_like_one_and_stay_fast():
+    rules = robots("User-agent: *\nDisallow: /a" + "*" * 40 + "b$")
+    assert not rules.allowed("https://x.edu/a123b")
+    assert rules.allowed("https://x.edu/a" + "x" * 200 + "c")

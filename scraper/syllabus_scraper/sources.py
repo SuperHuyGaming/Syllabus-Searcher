@@ -138,8 +138,12 @@ def live_index_page(fetcher, url=f"{SITE}{INDEX_PATH}"):
 
 def fetch_file(fetcher, href, timestamp=None):
     """Downloads a syllabus file from the live site, falling back to the archive.
-    Returns (bytes, source_url) or (None, source_url)."""
+    Returns (bytes, source_url) or (None, source_url). Doesn't fall back to the archive
+    when the live site's robots.txt forbids the address."""
     url = href if href.startswith("http") else f"{SITE}{href}"
+    robots = getattr(fetcher, "robots", None)
+    if robots and not robots.allowed(url):
+        return None, url
     res = fetcher.get(url, retries=1)
     if res is None:
         res = fetcher.get(wayback_url(timestamp or "2", url))
