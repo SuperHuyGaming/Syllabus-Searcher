@@ -179,6 +179,22 @@ def test_verified_reads_the_best_file_first_and_keeps_every_verdict():
     assert again.calls == [], "read once"
 
 
+def test_the_log_says_why_a_file_was_not_kept(caplog):
+    caplog.set_level("INFO", logger="scraper")
+    texts = {"form": FORM, "other": "BIOL 326 Marine Botany " + "z" * 600 + SYLLABUS.replace("Animal Physiology", "Botany"), "scan": "",
+             "good": "BIOL 326 Animal Physiology " + SYLLABUS}
+    files = [Candidate("BIOL326", f"https://x.gmu.edu/{name}.html", f"https://a.org/{name}.html", rank=(9 - at,))
+             for at, name in enumerate(texts)]
+    fetcher = FakeFetcher({f"a.org/{name}.html": page(text) for name, text in texts.items()})
+    assert len(list(verified(fetcher, "oldsites", files, FakeCache({"BIOL326": "Animal Physiology"})))) == 1
+    kept_out = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Not kept")]
+    assert kept_out == [
+        "Not kept BIOL326 https://x.gmu.edu/form.html: 0 of 3 syllabus parts",
+        "Not kept BIOL326 https://x.gmu.edu/other.html: not about today's course",
+        "Not kept BIOL326 https://x.gmu.edu/scan.html: no text",
+    ]
+
+
 def test_verified_stops_at_its_budget_and_goes_on_next_run():
     titles = {f"BIOL{n}": "Animal Physiology" for n in range(301, 306)}
     cache = FakeCache(titles)
