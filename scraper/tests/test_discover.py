@@ -921,3 +921,12 @@ def test_a_page_that_lists_syllabi_is_not_one():
     listing = "PUAD - Spring 2017 Syllabi. PUAD 502 Administration. PUAD 540 Policy. Grading and attendance rules are in each file."
     assert not discover.looks_like_syllabus(listing.replace("Grading and attendance rules are in each file.", "Grading, final exam."))
     assert not discover.looks_like_syllabus("MPA program. Grading and attendance rules follow the catalog. Honor code.")
+
+
+def test_a_retired_course_is_not_filed_under_its_prerequisite():
+    page = ("<html><body>CHEM 617 Organic Structural Spectroscopy Fall 2012 syllabus. Grading policy: two exams. "
+            + "Office hours: Monday. " * 100 + "Prerequisite: CHEM 314.</body></html>").encode()
+    row = discover._row_of(None, "https://mason.gmu.edu/~p/617syllb.html", "x", None, page, lambda code: code == "CHEM314")
+    assert row is None
+    row = discover._row_of(None, "https://mason.gmu.edu/~p/617syllb.html", "x", None, page, lambda code: code == "CHEM617")
+    assert row.codes == ["CHEM617"]

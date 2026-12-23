@@ -39,7 +39,7 @@ from .forms import is_full_syllabus, without_form
 from .listings import KEEP_ALL, Listed, dept_of
 from .parse import SEASONS, Row, Term, parse_term, year_of
 from .names import instructor_in
-from .search import TEXT_HEAD, UNKNOWN_TERM, is_listing_page, is_syllabus_text, section_in
+from .search import TEXT_HEAD, UNKNOWN_TERM, is_listing_page, is_syllabus_text, opens_with, section_in
 from .sources import wayback_url
 from .store import detect_content_type
 from .text import extract_text
@@ -371,11 +371,11 @@ FILE_CODE = re.compile(r"(?<![a-z])([a-z]{2,4})[-_ ]?(\d{3})(?!\d)", re.I)
 def looks_like_syllabus(text):
     """Two syllabus markers (grading, office hours, ...), where calling itself a syllabus near the top
     counts as one: "CHEMISTRY 211 Laboratory Syllabus" plus its attendance rules is enough."""
-    called_one = "syllab" in (text or "")[:1500].lower()
-    if not (is_syllabus_text(text) or (called_one and is_syllabus_text(text + " grading"))):
+    head = (text or "")[:1500].lower()
+    if not (is_syllabus_text(text) or ("syllab" in head and is_syllabus_text(text + " grading"))):
         return False
     # Pages that list syllabi or programs name grading or policies too, but have no more than one part of a syllabus.
-    return is_full_syllabus(without_form(text), 1 if called_one else 2)
+    return is_full_syllabus(without_form(text), 1 if "syllabus" in head else 2)
 
 
 def instructor_in_text(text):
@@ -1248,7 +1248,8 @@ def _row_of(fetcher, url, href, res, data, known):
     if not looks_like_syllabus(text):
         return None
     code = course_in_text(text, known, url)
-    if not code:
+    # A course that left the catalog can only be told by its prerequisites, which are other courses.
+    if not code or not (opens_with(text, code) or opens_with(urlsplit(url).path[-60:], code)):
         return None
     # A term in the file name ("HI-456-Syllabus_Spring_2026.pdf") is what the file is for; the text
     # can name other dates first (last revised, a prior term).
