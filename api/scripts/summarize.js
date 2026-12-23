@@ -2,10 +2,13 @@
 // Uploads get theirs when approved; this backfills scraped syllabi and retries any that
 // failed. Free tiers allow a limited number of requests a day, so it stops after --limit
 // files and waits --delay seconds between them; the next run picks up the rest.
+// Then, with --compare N, an AI reads up to N syllabi whose grading the rules couldn't make out, where that adds
+// a professor to the "Compare professors" table (src/lib/comparable.js).
 // Then it rebuilds the course-level rollups (src/lib/rollup.js) whose syllabi changed.
 //
 //   node scripts/summarize.js                  # up to 40 files without a summary, then 20 rollups
 //   node scripts/summarize.js --limit 5 --rollups 0
+//   node scripts/summarize.js --compare 100    # also up to 100 for the compare tables
 //   node scripts/summarize.js --redo           # also replaces existing (and edited) summaries and rollups
 //
 // Uses TABLE_NAME, AWS_REGION, MONGODB_URI, MONGODB_DB and the AI_* keys like the API.
@@ -13,6 +16,7 @@
 const { createCatalog } = require('../src/repos/catalog');
 const { createFiles } = require('../src/repos/files');
 const { summarizeFile } = require('../src/lib/summary');
+const { comparable } = require('../src/lib/comparable');
 const { rollupSources, rollupAction, rollupCourse } = require('../src/lib/rollup');
 
 // Only these get an AI summary here. Syllabi from newer sources (Math and on) come by the
@@ -32,9 +36,10 @@ async function main() {
   const limit = option(args, '--limit', 40);
   const delay = option(args, '--delay', 5);
   const rollups = option(args, '--rollups', 20);
+  const compare = option(args, '--compare', 0);
   const redo = args.includes('--redo');
-  if (!(limit >= 0) || !(delay >= 0) || !(rollups >= 0)) {
-    throw new Error('Usage: summarize.js [--limit N] [--rollups N] [--delay seconds] [--redo]');
+  if (!(compare >= 0) || !(limit >= 0) || !(delay >= 0) || !(rollups >= 0)) {
+    throw new Error('Usage: summarize.js [--limit N] [--compare N] [--rollups N] [--delay seconds] [--redo]');
   }
 
   const catalog = createCatalog();
@@ -63,7 +68,34 @@ async function main() {
     }
   }
   console.log(`Saved ${saved} summary(ies). ${byFile.size - saved} left for the next run.`);
-  if (rollups > 0) await updateRollups({ catalog, offerings, limit: rollups, delay, pauseFirst: todo.length > 0, redo });
+  if (compare > 0 && !(await readForCompare({ catalog, files, offerings, limit: compare, delay }))) return;
+  if (rollups > 0) await updateRollups({ catalog, offerings, limit: rollups, delay, pauseFirst: todo.length + compare > 0, redo });
+}
+
+// Returns false when the free quota is used up. Files that can't be read (kept only as a link) don't count
+// toward the limit, or the same ones would fill every run.
+async function readForCompare({ catalog, files, offerings, limit, delay }) {
+  const todo = comparable(offerings, await catalog.getSummaries(offerings.map((o) => o.fileId)));
+  let saved = 0;
+  let failed = 0;
+  for (const o of todo) {
+    // Many failures in a row of asking mean the AI is having a bad day.
+    if (saved >= limit || failed >= 20) break;
+    const result = await summarizeFile({ catalog, files, fileId: o.fileId });
+    if (!result.unavailable) {
+      saved += 1;
+    } else if (/quota/.test(result.unavailable)) {
+      console.log(`Read ${saved} of ${todo.length} for the compare tables. Out of free AI quota; stopping.`);
+      return false;
+    } else if (/not stored|missing|download/i.test(result.unavailable)) {
+      continue;
+    } else {
+      failed += 1;
+    }
+    await wait(delay);
+  }
+  console.log(`Read ${saved} of ${todo.length} for the compare tables; ${failed} failed.`);
+  return true;
 }
 
 // Rebuilds the rollups of courses whose summarized syllabi changed, and removes
