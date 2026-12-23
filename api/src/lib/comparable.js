@@ -6,6 +6,9 @@ const { PLACEHOLDERS, professorSlug } = require('./professors');
 // Older syllabi say little about how the course is graded now.
 const SINCE = '2018';
 
+// Undergraduates choose between professors the most, so their courses are read first.
+const isGraduate = (code) => code.startsWith('LAW') || Number(/\d+/.exec(code)?.[0]) >= 500;
+
 const weightOf = ({ weight }) => Number(/(\d+(?:\.\d+)?)\s*%/.exec(String(weight || ''))?.[1] || 0);
 
 // Whether a breakdown adds up to about 100%, as the table asks.
@@ -16,7 +19,8 @@ function addsUp(grading) {
 
 /**
  * The newest syllabus of each professor in courses that several professors taught, when only rules read it and
- * its grading doesn't add up. Courses that would gain a table come first, then the newest syllabi.
+ * its grading doesn't add up. Undergraduate courses come first, then courses that would gain a table, then the
+ * newest syllabi.
  */
 function comparable(offerings, summaries) {
   const byCourse = new Map();
@@ -41,7 +45,7 @@ function comparable(offerings, summaries) {
       found.push({ offering, hasTable: clear >= 2 });
     }
   }
-  found.sort((a, b) => a.hasTable - b.hasTable || b.offering.termKey.localeCompare(a.offering.termKey));
+  found.sort((a, b) => isGraduate(a.offering.code) - isGraduate(b.offering.code) || a.hasTable - b.hasTable || b.offering.termKey.localeCompare(a.offering.termKey));
   // One file can cover several courses or professors.
   return [...new Map(found.map(({ offering }) => [offering.fileId, offering])).values()];
 }
