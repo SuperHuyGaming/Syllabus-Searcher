@@ -266,6 +266,7 @@ SEEDS = [
 ]
 # Course websites of GMU instructors outside gmu.edu, with the courses and term each is for (checked by hand 2026-12-23).
 # They often name only their prerequisites, or say the term in a menu, so neither can be read from the text.
+# "" is a file that names no term.
 COURSE_SITES = {
     "https://gmu-gd.github.io/history20-spring/syllabus/": ("AVT318", "Spring 2020"),
     "https://gmu-gd.github.io/junior24-spring/": ("AVT303", "Spring 2024"),
@@ -288,6 +289,19 @@ COURSE_SITES = {
     "https://lincolnmullen.com/courses/christianity.2026/": ("RELI384", "Fall 2026"),
     "https://lincolnmullen.com/courses/scriptures.2026/": ("RELI334", "Spring 2026"),
     "https://lincolnmullen.com/courses/data.2025/": ("HIST697", "Spring 2025"),
+    "https://robertmatz.com/english-324/": ("ENGH324", "Spring 2026"),
+    "https://robertmatz.com/mason/3441-2/": ("ENGH321", "Spring 2025"),
+    "https://robertmatz.com/mason/english-421-renaissance-maker-spaces/": ("ENGH421", "Spring 2017"),
+    "https://alexandermonea.github.io/documents/Monea_ENGH470.pdf": ("ENGH470", ""),
+    "https://alexandermonea.github.io/documents/Monea_CULT860.pdf": ("CULT860", ""),
+    "https://scholarlydigitalstorytelling.org/wp-content/uploads/Schrum-Syllabus-Scholarly-Digital-Storytelling-F19.pdf": ("HE792", "Fall 2019"),
+    "https://jeffreykgrim.com/wp-content/uploads/2024/08/gmu-students-in-he.docx": ("HE706", "Spring 2024"),
+    "https://jeffreykgrim.com/wp-content/uploads/2024/08/gmu-policy.docx": ("HE711", "Fall 2023"),
+    "https://textvulture.github.io/syllabi/GLOA605_Syllabus.pdf": ("GLOA605", "Fall 2016"),
+    "https://textvulture.github.io/syllabi/GLOA615_Syllabus.pdf": ("GLOA615", "Spring 2022"),
+    "https://vadimsokolov.github.io/courses/600.html": ("AII600", "Fall 2026"),
+    "https://vadimsokolov.github.io/courses/610.html": ("OR610", "Spring 2022"),
+    "https://vadimsokolov.github.io/courses/664.html": ("SYST664 OR664", "Spring 2025"),
 }
 # Sites other sources already read; their files would only be read twice.
 SKIP_HOSTS = {
@@ -870,6 +884,19 @@ PEOPLE_PAGES = [
     "https://psychology.gmu.edu/people/all_faculty",
     "https://historyarthistory.gmu.edu/people/all_faculty",
     "https://soan.gmu.edu/people/all_faculty",
+    "https://english.gmu.edu/people/all_faculty",
+    "https://communication.gmu.edu/people/all_faculty",
+    "https://globalaffairs.gmu.edu/people/all_faculty",
+    "https://integrative.gmu.edu/people/all_faculty",
+    "https://cls.gmu.edu/people/all_faculty",
+    "https://mcl.gmu.edu/people/all_faculty",
+    "https://philosophy.gmu.edu/people/all_faculty",
+    "https://religiousstudies.gmu.edu/people/all_faculty",
+    "https://wmst.gmu.edu/people/all_faculty",
+    "https://linguistics.gmu.edu/people/all_faculty",
+    "https://culturalstudies.gmu.edu/people/all_faculty",
+    "https://mechanical.gmu.edu/people/faculty",
+    "https://civil.gmu.edu/people/faculty",
 ]
 NON_PERSONAL_HOSTS = {
     "facebook.com", "twitter.com", "x.com", "linkedin.com", "youtube.com", "youtu.be",
@@ -885,6 +912,10 @@ _PROFILE_CATEGORY_SLUGS = {
     "other-faculty", "awards-and-honors", "staff", "phd-students", "graduate_assistants", "contact",
 }
 _TEACHING_LINK_RE = re.compile(r"teach|course|syllab", re.I)
+# On a site outside gmu.edu, which is mostly about other things: "/english-324/", "Syllabus" -> "/files/f19.pdf".
+_COURSE_LINK_RE = re.compile(r"syll|teach|cours|class|(?<!\d)[1-9]\d\d(?!\d)", re.I)
+OFFSITE_LINKS = 40  # from one personal site
+_NAMES_GMU = re.compile(r"\bMason\b|gmu\.edu|\bGMU\b")
 _PERSONAL_TEXT_RE = re.compile(r"\b(personal|professional|faculty|home)\s*(web\s*site|page)|web\s*page|homepage\b", re.I)
 _ASSET_EXT_RE = re.compile(r"\.(jpg|jpeg|png|gif|svg|css|js|ico)$", re.I)
 _BINARY_SUBPAGE_RE = re.compile(r"\.(pdf|docx?|xlsx?|pptx?|zip|tar|gz)$", re.I)
@@ -940,6 +971,20 @@ def _is_personal_url(url, text="", from_profile=False):
     if _ASSET_EXT_RE.search(parts.path):
         return False
     return bool(from_profile or not parts.path.endswith((".xml", ".json")))
+
+
+def _is_home_page(url):
+    """True for the address of a site ("jdoe.org", "uni.edu/~jdoe/home.html"): most links of a profile lead to an
+    article, a book or a CV instead."""
+    parts = urlsplit(url)
+    segs = [seg for seg in parts.path.split("/") if seg]
+    if not re.fullmatch(r"[\w.-]+", parts.hostname or "") or parts.query or re.search(r"\.(pdf|docx?)$", parts.path, re.I):
+        return False
+    if segs and segs[0].startswith("~"):
+        return len(segs) <= 2
+    if parts.hostname == "sites.google.com":
+        return len(segs) <= 3
+    return not segs or (len(segs) == 1 and len(segs[0]) <= 25)
 
 
 def _netid_guess(name):
@@ -1062,7 +1107,10 @@ def _scrape_personal_page(fetcher, page_url, allow_offsite, subpages_limit, dead
     subpages, seen_sub = [], {_strip_fragment(base)}
 
     def collect(links):
-        for href, _ in links:
+        offsite = not _is_gmu_host(page_host)
+        for href, text in links:
+            if offsite and (len(found) >= OFFSITE_LINKS or not _COURSE_LINK_RE.search(f"{urlsplit(href).path} {text}")):
+                continue
             if href not in seen and _accept_faculty_link(href, page_host, allow_offsite=allow_offsite):
                 seen.add(href)
                 found.append(href)
@@ -1113,6 +1161,8 @@ def faculty_candidates(fetcher, cache=None, people_pages=None, pages_per_run=FAC
         if time.monotonic() >= deadline:
             break
         for page_url in _discover_from_people_page(fetcher, people_url, cache, memory, now, deadline):
+            if not _is_gmu_host(_host_of(page_url)) and not _is_home_page(page_url):
+                continue
             entries[_strip_fragment(page_url)] = True
 
     if cache is not None and hasattr(cache, "instructor_names"):
@@ -1274,8 +1324,10 @@ def _row_of(fetcher, url, href, res, data, known):
         return None
     if url in COURSE_SITES:
         codes, term = COURSE_SITES[url]
-        codes, term = [code for code in codes.split() if known(code)], parse_term(term)
+        codes, term = [code for code in codes.split() if known(code)], parse_term(term) or UNKNOWN_TERM
         return _syllabus_row(fetcher, codes, term, href, res, text) if codes else None
+    if not _is_gmu_host(_host_of(url)) and not _NAMES_GMU.search(text):
+        return None  # another university's
     code = course_in_text(text, known, url)
     # A course that left the catalog can only be told by its prerequisites, which are other courses.
     if not code or not (opens_with(text, code) or opens_with(urlsplit(url).path[-60:], code)):
