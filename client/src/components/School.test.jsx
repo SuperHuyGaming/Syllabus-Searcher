@@ -42,6 +42,9 @@ function schoolAt(address, picked) {
 // Links leave the school out when it is GMU, and Google and shared links bring people straight to them.
 test.each([
   '/professors/russell-k',
+  '/',
+  '/search',
+  '/search?q=python',
   '/professors',
   '/search?course=CS310',
   '/topics/Python',
@@ -50,9 +53,15 @@ test.each([
   expect(await screen.findByText('gmu')).toBeInTheDocument();
 });
 
-test.each(['/', '/search', '/upload', '/search?q=python', '/professors?school=nowhere'])('a first visit to %s assumes no school', async (address) => {
+test.each(['/upload', '/professors?school=nowhere'])('a first visit to %s assumes no school', async (address) => {
   schoolAt(address);
   expect(await screen.findByText('none')).toBeInTheDocument();
+});
+
+test('starting on GMU is not remembered as a choice, so the upload page still asks', async () => {
+  schoolAt('/');
+  expect(await screen.findByText('gmu')).toBeInTheDocument();
+  expect(localStorage.getItem('school')).toBeNull();
 });
 
 test.each(['/professors/russell-k', '/topics/Python'])('%s is GMU even after browsing another school', async (address) => {
@@ -60,7 +69,7 @@ test.each(['/professors/russell-k', '/topics/Python'])('%s is GMU even after bro
   expect(await screen.findByText('gmu')).toBeInTheDocument();
 });
 
-test.each(['/professors', '/search?q=python', '/professors/smith-a?school=unc', '/topics/Python?school=unc'])('%s stays at the school picked before', async (address) => {
+test.each(['/', '/professors', '/search?q=python', '/professors/smith-a?school=unc', '/topics/Python?school=unc'])('%s stays at the school picked before', async (address) => {
   schoolAt(address, 'unc');
   expect(await screen.findByText('unc')).toBeInTheDocument();
 });

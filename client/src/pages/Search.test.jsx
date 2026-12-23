@@ -82,9 +82,9 @@ describe('Search page special-topics formatting', () => {
     expect(screen.getByText('CS 580 · Fall 2025 · Section 002 · Grace Hopper')).toBeInTheDocument();
   });
 
-  test('redirects to landing when no school is chosen', () => {
-    renderSearch('AI', '/search?q=AI');
-    expect(screen.getByText('Landing stub')).toBeInTheDocument();
+  test('redirects to landing for a school the site does not know', async () => {
+    renderSearch('AI', '/search?school=nowhere&q=AI');
+    expect(await screen.findByText('Landing stub')).toBeInTheDocument();
   });
 
   test('the course filter says what it does and goes away with the keyboard', async () => {

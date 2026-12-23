@@ -1,0 +1,67 @@
+import { classifyKind, parsePercent } from '../components/GradingMix';
+import { likelySpellings } from './professors';
+import { compareTermKeys } from './terms';
+
+// Names that stand for "whoever teaches it".
+export const PLACEHOLDER = /^(staff|all|all instructors|all professors|tba)$/i;
+
+// Rule-made summaries sometimes catch the middle of a sentence, like "Since homework is: 15%".
+const SCRAP = /^(since|because|if|when|on|to|for|not|per|your|n\/a)(\s|$)|\bwill\b/i;
+const FINAL = /\bfinals?\b/i;
+// "Final exam", "final written exam", or a "final" that nothing else follows ("Final (in class)").
+const FINAL_EXAM = /\bfinals?\s+(?:[\w-]+\s+)?(exam|examination|test)s?\b/i;
+const FINAL_ALONE = /\bfinals?\b(?!\s+[a-z])/i;
+const FINAL_WORK = /\b(project|paper|presentation|essay|report|portfolio|draft|assignment|grade)s?\b/i;
+const COLUMN = { exam: 'exams', homework: 'homework', quiz: 'quizzes', project: 'projects', paper: 'projects', participation: 'participation' };
+
+function columnOf(item) {
+  if (!FINAL.test(item)) return COLUMN[classifyKind(item)] || 'other';
+  if (FINAL_EXAM.test(item) || (FINAL_ALONE.test(item) && !FINAL_WORK.test(item))) return 'final';
+  // "Final project" reads as an exam to classifyKind, because of "final".
+  return COLUMN[classifyKind(item.replace(/\bfinals?\b/gi, ''))] || 'other';
+}
+
+const addsUp = (parts) => {
+  const total = parts.reduce((sum, { pct }) => sum + pct, 0);
+  return total >= 95 && total <= 105;
+};
+
+// A syllabus's grading in the table's columns, or null when it isn't clear: it doesn't add up to about
+// 100%, or it counts the midterm and the final together.
+export function gradingColumns(grading) {
+  const all = (grading || []).map(({ item, weight }) => ({ item: item || '', pct: parsePercent(weight) })).filter(({ pct }) => pct);
+  const parts = addsUp(all) ? all : all.filter(({ item }) => !SCRAP.test(item));
+  if (!addsUp(parts) || parts.some(({ item }) => FINAL.test(item) && /\bmid[- ]?terms?\b/i.test(item))) return null;
+  const weights = { final: 0, exams: 0, homework: 0, quizzes: 0, projects: 0, participation: 0, other: 0 };
+  for (const { item, pct } of parts) weights[columnOf(item)] += pct;
+  return weights;
+}
+
+// Spelling -> the one person it stands for ("Zhu, Z" and "Zhu" -> "Zhu, Ziwei"), or null for a bare surname
+// that several professors here share.
+function peopleIn(offerings) {
+  const names = [...new Set(offerings.flatMap((o) => o.instructors || []))].filter((name) => !PLACEHOLDER.test(name));
+  const people = new Map(names.map((name) => [name, names.some((other) => other.startsWith(`${name},`)) ? null : name]));
+  for (const spellings of likelySpellings(names)) spellings.forEach((name) => people.set(name, spellings[0]));
+  return people;
+}
+
+/**
+ * How the professors of one course grade, newest syllabus first: one row for each, from their newest syllabus
+ * with a clear breakdown. `unclear` counts the professors who have none. No rows when there's nothing to compare.
+ */
+export function compareProfessors(offerings) {
+  const newestFirst = [...(offerings || [])].sort((a, b) => compareTermKeys(a.termKey, b.termKey));
+  const people = peopleIn(newestFirst);
+  const rows = [];
+  const seen = new Set();
+  for (const o of newestFirst) {
+    const instructors = (o.instructors || []).filter((name) => people.get(name) && !seen.has(people.get(name)));
+    const weights = instructors.length > 0 && gradingColumns(o.summary?.summary?.grading);
+    if (!weights) continue;
+    instructors.forEach((name) => seen.add(people.get(name)));
+    rows.push({ instructors, termKey: o.termKey, termLabel: o.termLabel, fileId: o.fileId, offering: o, weights });
+  }
+  if (rows.length < 2) return { rows: [], unclear: 0 };
+  return { rows, unclear: new Set([...people.values()].filter((person) => person && !seen.has(person))).size };
+}
