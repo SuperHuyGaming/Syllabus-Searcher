@@ -4,7 +4,7 @@ const { isAllowedLink, readFileBuffer } = require('../repos/files');
 const { normalizeCourse, displayCourse, schoolOf, deptOf, deptKey, withoutSchool, DEFAULT_SCHOOL } = require('../lib/terms');
 const { courseFromPath } = require('../lib/details');
 const { mergeCourses, mergeCourse } = require('../lib/courselist');
-const { groupByProfessor } = require('../lib/professors');
+const { groupByProfessor, professorSlug } = require('../lib/professors');
 const { buildSitemap, newerIso, resolveSiteUrl } = require('../lib/sitemap');
 
 // Browsers re-check every time (max-age=0), so an admin's approve or edit shows up
@@ -242,10 +242,14 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
         const offerings = (await catalog.listOfferings()).filter((o) => schoolOf(o.code) === school);
         const professors = groupByProfessor(offerings);
         // ?slug=: one professor's page. An exact slug wins; otherwise a slug that only one longer
-        // name extends ("smith-j" for "smith-john"), so older links keep working.
+        // name extends ("smith-j" for "Smith, John", "smith" for "smith-john"), so older links keep working.
         if (query.slug) {
           const slug = String(query.slug).toLowerCase();
-          const extended = professors.filter((p) => p.slug.startsWith(`${slug}-`));
+          const initial = (name) => {
+            const [last, first = ''] = name.split(',');
+            return professorSlug(`${last} ${first.trim().charAt(0)}`);
+          };
+          const extended = professors.filter((p) => p.slug.startsWith(`${slug}-`) || initial(p.name) === slug);
           const professor = professors.find((p) => p.slug === slug) || (extended.length === 1 ? extended[0] : null);
           if (!professor) throw new HttpError(404, 'No professor found. They may be listed under a slightly different name.');
           return json(200, { school, professor }, CATALOG_CACHE);
