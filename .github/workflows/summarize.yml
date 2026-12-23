@@ -1,11 +1,12 @@
-# Writes AI summaries for syllabi that don't have one yet (api/scripts/summarize.js),
-# then the course-level rollups whose syllabi changed, for both environments. Runs after the weekly scrape, and on demand for the first
-# backfill. Free AI tiers cap requests per day, so each run does a limited batch.
+# Writes AI summaries for syllabi that don't have one yet (api/scripts/summarize.js), reads a daily batch for the
+# compare tables on production, then rebuilds the course-level rollups whose syllabi changed. Also runs on demand
+# for a backfill. Free AI tiers cap requests per day, so each run does a limited batch.
 name: Summarize syllabi
 
 on:
   schedule:
-    - cron: '0 11 * * 1' # Mondays 11:00 UTC, two hours after the scrape
+    - cron: '0 11 * * *' # production, daily: a batch for the compare tables fits in the free quota
+    - cron: '30 13 * * 1' # staging, Mondays
   workflow_dispatch:
     inputs:
       environment:
@@ -16,6 +17,9 @@ on:
       limit:
         description: Most files to summarize in this run
         default: '40'
+      compare:
+        description: Most syllabi to read for the compare tables in this run (0 to skip)
+        default: '0'
       rollups:
         description: Most course rollups to rebuild in this run (0 to skip)
         default: '20'
@@ -33,7 +37,7 @@ jobs:
       # per-minute limit, so they take turns.
       max-parallel: 1
       matrix:
-        environment: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.environment)) || fromJSON('["production","staging"]') }}
+        environment: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.environment)) || fromJSON(github.event.schedule == '30 13 * * 1' && '["staging"]' || '["production"]') }}
     environment: ${{ matrix.environment }}
     steps:
       - name: Check secrets
@@ -55,6 +59,7 @@ jobs:
         working-directory: api
         env:
           LIMIT: ${{ inputs.limit || '40' }}
+          COMPARE: ${{ inputs.compare || (github.event.schedule == '0 11 * * *' && '100' || '0') }}
           ROLLUPS: ${{ inputs.rollups || '20' }}
           REDO: ${{ inputs.redo && '--redo' || '' }}
           # Same names the deploy workflow gives each environment's stack and database.
@@ -77,4 +82,4 @@ jobs:
           AI_FALLBACK_API_KEY: ${{ secrets.AI_FALLBACK_API_KEY }}
         run: |
           npm ci --omit=dev
-          node scripts/summarize.js --limit "$LIMIT" --rollups "$ROLLUPS" $REDO | tee -a "$GITHUB_STEP_SUMMARY"
+          node scripts/summarize.js --limit "$LIMIT" --compare "$COMPARE" --rollups "$ROLLUPS" $REDO | tee -a "$GITHUB_STEP_SUMMARY"
