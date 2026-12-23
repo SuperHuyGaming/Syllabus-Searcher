@@ -975,6 +975,18 @@ describe('admin fixes to published syllabi', () => {
     expect(deps.files.remove).not.toHaveBeenCalled();
   });
 
+  test('deleting keeps a shared file when search only knows the deleted course', async () => {
+    const deps = fakes();
+    const other = { ...OFFERING, PK: 'COURSE#SWE580', code: 'SWE580' };
+    deps.search.codesForFile.mockResolvedValue(['CS580']);
+    deps.catalog.listOfferings.mockResolvedValue([OFFERING, other]);
+    deps.catalog.offeringsForFile.mockImplementation(async (_file, codes) => (codes.includes('SWE580') ? [other] : []));
+    const res = await createApp(deps)(post('/api/admin/offerings/delete', { code: 'CS580', id: OFFERING.SK }));
+    expect(parse(res)).toEqual({ deleted: true, fileDeleted: false });
+    expect(deps.files.remove).not.toHaveBeenCalled();
+    expect(deps.catalog.deleteSummary).not.toHaveBeenCalled();
+  });
+
   test('a syllabus with an unknown term can be edited and keeps that term', async () => {
     const deps = fakes();
     const unknown = { ...OFFERING, termKey: '0000-0', termLabel: 'Unknown term' };

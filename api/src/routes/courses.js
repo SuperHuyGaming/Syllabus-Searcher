@@ -244,7 +244,7 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
         // ?slug=: one professor's page. An exact slug wins; otherwise a slug that only one longer
         // name extends ("smith-j" for "smith-john"), so older links keep working.
         if (query.slug) {
-          const slug = String(query.slug);
+          const slug = String(query.slug).toLowerCase();
           const extended = professors.filter((p) => p.slug.startsWith(`${slug}-`));
           const professor = professors.find((p) => p.slug === slug) || (extended.length === 1 ? extended[0] : null);
           if (!professor) throw new HttpError(404, 'No professor found. They may be listed under a slightly different name.');

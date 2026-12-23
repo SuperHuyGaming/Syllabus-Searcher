@@ -87,7 +87,12 @@ export default function Upload() {
     const refused = !isPdf(picked) && !isHtml(picked) ? 'Choose a PDF or HTML file.' : picked.size > MAX_BYTES ? 'File must be under 4 MB.' : '';
     // A refused file also drops the one picked before it, so that one can't be sent by mistake.
     setFile(refused ? null : picked);
-    if (refused) return setFileError(refused);
+    if (refused) {
+      // What was filled in from the file before it goes too; what the student typed stays.
+      const empty = emptyForm(initialCourse);
+      setForm((prev) => Object.fromEntries(Object.keys(empty).map((key) => [key, touchedRef.current[key] ? prev[key] : empty[key]])));
+      return setFileError(refused);
+    }
 
     try {
       const detected = await detect.mutateAsync({
@@ -138,6 +143,7 @@ export default function Upload() {
   }
 
   function startOver() {
+    latestPickRef.current += 1; // details still being read from the old file are for the old form
     setFile(null);
     setFileError('');
     setDetectNotice(null);

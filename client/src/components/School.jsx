@@ -37,8 +37,8 @@ export function SchoolProvider({ children }) {
   const { pathname } = useLocation();
   const course = pathname.match(/^\/courses\/([^/]+)/);
   const searched = pathname === '/search' && params.get('course');
-  // Links to a department or a professor name the school unless it is GMU (professorPath).
-  const unnamed = (pathname === '/' && params.get('dept')) || /^\/professors\/./.test(pathname) ? DEFAULT_SCHOOL : null;
+  // Links to a department, a professor or a topic name the school unless it is GMU (professorPath).
+  const unnamed = (pathname === '/' && params.get('dept')) || /^\/(professors|topics)\/./.test(pathname) ? DEFAULT_SCHOOL : null;
   const fromAddress = course
     ? schoolOf(decodeURIComponent(course[1]))
     : params.get('school')?.toLowerCase() || (searched ? schoolOf(searched) : unnamed);
