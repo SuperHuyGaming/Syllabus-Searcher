@@ -24,6 +24,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SummarizeIcon from '@mui/icons-material/Summarize';
 import { api } from '../api';
+import CompareProfessors from '../components/CompareProfessors';
 import OfferingRow from '../components/OfferingRow';
 import PdfPreviewDialog from '../components/PdfPreviewDialog';
 import PrereqText from '../components/PrereqText';
@@ -109,6 +110,11 @@ function CoursePage({ code }) {
   const latestTerm = terms[0] && isKnownTerm(terms[0].termKey) ? terms[0] : null;
   const stale = latestTerm ? isTermOlderThanYears(latestTerm.termKey, 3) : false;
   const schoolName = school?.name || 'George Mason';
+  const openPreview = ({ fileId, offering }) =>
+    setPreview({
+      fileId,
+      title: [course.display, offering.termLabel, offering.section && `Section ${offering.section}`].filter(Boolean).join(' · '),
+    });
 
   return (
     <>
@@ -166,6 +172,8 @@ function CoursePage({ code }) {
         </>
       )}
 
+      <CompareProfessors code={course.code} display={course.display} offerings={offerings} onPreview={openPreview} />
+
       {offerings.length === 0 ? (
         <Stack spacing={{ xs: 3, sm: 4 }}>
           <NoSyllabusYet course={course} />
@@ -184,12 +192,7 @@ function CoursePage({ code }) {
           setInstructor={setInstructor}
           instructors={instructors}
           visible={visible}
-          onPreview={({ fileId, offering }) =>
-            setPreview({
-              fileId,
-              title: [course.display, offering.termLabel, offering.section && `Section ${offering.section}`].filter(Boolean).join(' · '),
-            })
-          }
+          onPreview={openPreview}
         />
       )}
 

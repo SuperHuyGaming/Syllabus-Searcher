@@ -7,29 +7,22 @@ test.beforeEach(async ({ page }) => {
 
 const box = (page, school = 'GMU') => page.getByLabel(`Subject, course or professor at ${school}`);
 
-test('a first visit asks for the school, then searches courses there', async ({ page }) => {
+test('a first visit starts on GMU and searches its courses', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
   await expect(page.getByText('At a glance', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: /All .* courses/ })).toHaveCount(0);
 
-  await page.getByLabel('Your school').fill('mason');
-  await expect(page.getByRole('option')).toHaveText([/George Mason University.*Fairfax, VA/]);
-  await page.getByRole('option', { name: /George Mason University/ }).click();
-
-  await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
-  await expect(box(page)).toBeFocused();
   await box(page).fill('cs 310');
   await page.getByRole('option', { name: /CS 310/ }).click();
 
   await expect(page).toHaveURL(/\/courses\/CS310$/);
   await expect(page.getByRole('heading', { name: 'CS 310' })).toBeVisible();
 
-  // The school is remembered, so the next visit starts on the subject search.
-  // The logo always goes back to the landing, where you pick a school (like Rate My Professors).
+  // The logo goes back to the start.
   await page.getByRole('link', { name: 'findmysyllabus home' }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
 });
 
 test('search matches course titles too', async ({ page }) => {

@@ -20,7 +20,7 @@ const UNLISTED_SX = {
     'repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(128, 124, 114, 0.28) 3px, rgba(128, 124, 114, 0.28) 6px)',
 };
 
-function classifyKind(item = '') {
+export function classifyKind(item = '') {
   const s = String(item);
   if (/\b(exam|midterm|final|test)s?\b/i.test(s)) return 'exam';
   if (/\b(project|capstone|presentation|demo)s?\b/i.test(s)) return 'project';
@@ -33,7 +33,7 @@ function classifyKind(item = '') {
 }
 
 // Parses "40%" -> 40 or "30-40%" -> 35; returns null when no percentage is present.
-function parsePercent(weight) {
+export function parsePercent(weight) {
   const text = String(weight || '');
   const range = text.match(/(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)\s*%/);
   if (range) return (Number(range[1]) + Number(range[2])) / 2;

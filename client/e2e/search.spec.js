@@ -33,8 +33,8 @@ test('says when nothing matches', async ({ page }) => {
   await expect(page.getByText('No syllabi mention cobol')).toBeVisible();
 });
 
-test('visiting /search without a school sends the user to landing', async ({ page }) => {
+test('visiting /search without a school searches GMU', async ({ page }) => {
   await page.goto('/search?q=python');
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeVisible();
+  await expect(page).toHaveURL(/\/search\?q=python$/);
+  await expect(page.getByRole('heading', { name: 'Search inside syllabi' })).toBeVisible();
 });

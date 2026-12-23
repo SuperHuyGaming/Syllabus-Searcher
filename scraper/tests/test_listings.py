@@ -38,6 +38,35 @@ def test_choose_keeps_only_the_newest_syllabus_of_other_subjects():
         ("HEAL325", "Fall 2021", "002"), ("EDUC500", "Spring 2020", "001")]
 
 
+def test_the_biggest_courses_keep_the_newest_syllabus_of_five_professors():
+    term = lambda year: Term("Fall", year)  # noqa: E731
+    items = [listed("IT104", term(2024 - n), f"00{n}", names=(name,)) for n, name in enumerate(
+        ["Ada, A", "Bo, B", "Ada, A", "Cy, C", "Di, D", "Ed, E"])]
+    items += [listed("IT104", term(2015), "009", names=("Old, O",)), listed("IT105", term(2024)), listed("IT105", term(2023), "002", names=("Bo, B",))]
+    assert [(i.row.codes[0], i.row.term.year, i.row.instructors[0]) for i in listings.choose(items)] == [
+        ("IT104", 2024, "Ada, A"), ("IT104", 2023, "Bo, B"), ("IT104", 2021, "Cy, C"), ("IT104", 2020, "Di, D"),
+        ("IT104", 2019, "Ed, E"), ("IT105", 2024, "Smith")]
+    # A course with nothing recent still keeps its newest one, and only that.
+    old = [listed("IT104", term(2015), names=("Old, O",)), listed("IT104", term(2014), names=("Older, O",))]
+    assert [i.row.term.year for i in listings.choose(old)] == [2015]
+
+
+def test_saving_for_a_big_course_replaces_only_the_same_professors_older_syllabus(monkeypatch):
+    fake_fetch(monkeypatch)
+    have = lambda year, who, **more: {"termKey": f"{year}-3", "termLabel": f"Fall {year}", "instructors": [who],  # noqa: E731
+                                      "sourceUrl": f"https://example.edu/{who}{year}.pdf", **more}
+    offerings = [have(2022, "Ada, A"), have(2021, "Bo, B")]
+    store = FakeStore(offerings={"IT104": offerings})
+    # Another professor's older syllabus joins them; an older one of the same professor doesn't.
+    assert listings.save_one(store, None, listed("IT104", Term("Fall", 2020), names=("Cy, C",))) == "saved"
+    assert listings.save_one(store, None, listed("IT104", Term("Fall", 2019), names=("Ada, A",))) == "skipped"
+    assert store.removed == []
+    # A newer one of the same professor takes the place of the older one.
+    store.offerings["IT104"] = [have(2024, "Ada, A"), *offerings]
+    listings.remove_older(store, "IT104", Term("Fall", 2024))
+    assert store.removed == [offerings[0]]
+
+
 class FakeStore:
     def __init__(self, offerings=None, full=False):
         self.offerings = offerings or {}
