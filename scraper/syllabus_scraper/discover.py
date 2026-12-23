@@ -271,7 +271,7 @@ COURSE_SITES = {
     "https://gmu-gd.github.io/history20-spring/syllabus/": ("AVT318", "Spring 2020"),
     "https://gmu-gd.github.io/junior24-spring/": ("AVT303", "Spring 2024"),
     "https://gmu-gd.github.io/web26-fall/": ("AVT415", "Fall 2026"),
-    "https://gmu-gd.github.io/web22-spring/syllabus/": ("AVT420 AVT619", "Spring 2022"),
+    "https://gmu-gd.github.io/web22-spring/syllabus/": ("AVT415 AVT619", "Spring 2022"),
     "https://gmu-gd.github.io/package26-spring/syllabus/": ("AVT417", "Spring 2026"),
     "https://gmu-gd.github.io/poster21-fall/syllabus/": ("AVT419", "Fall 2021"),
     "https://gmu-gd.github.io/letterpress26-spring/": ("AVT347", "Spring 2026"),
@@ -1387,8 +1387,11 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
     for url, timestamp in queue:
         key = f"discover:file:{url}"
         doc = docs(key)
-        old = (doc is not None and doc.get("syllabus") is False
-               and (doc.get("rules", 1) < RULES or url in COURSE_SITES))
+        if doc is not None and doc.get("syllabus"):
+            # A course website whose entry in COURSE_SITES was corrected.
+            old = url in COURSE_SITES and not set(doc["codes"]) <= set(COURSE_SITES[url][0].split())
+        else:
+            old = doc is not None and doc.get("syllabus") is False and (doc.get("rules", 1) < RULES or url in COURSE_SITES)
         if old and url not in again:
             again.add(url)
             queue.append((url, timestamp))  # after the new files
@@ -1417,7 +1420,7 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
         if row.term.key < since.key and dept_of(row.codes[0]) in KEEP_ALL:
             continue
         syllabi += 1
-        yield Listed(row, timestamp)
+        yield Listed(row, timestamp, checked=url in COURSE_SITES)
     silent.finish()
     if silent.down:
         log.warning("discover: %d files in a row didn't answer; the rest waits for the next run", FAILURES_IN_A_ROW)
