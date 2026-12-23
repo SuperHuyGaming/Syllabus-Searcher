@@ -393,10 +393,13 @@ def course_in_text(text, known, url=""):
         return None
     # A file named after a whole catalog course ("HI-361_Syllabus.pdf") is that course when the text
     # names its number, even if a cross-listed twin (HAP 361) is named more often.
-    for m in FILE_CODE.finditer(name):
+    for m in FILE_CODE.finditer(name.upper()):
         code = f"{m.group(1).upper()}{m.group(2)}"
         if known(code) and any(c.endswith(m.group(2)) for c in scores):
             return code
+        # "ACCT 330 Syllabus.pdf", when ACCT 330 left the catalog: the text's ACCT 203 is its prerequisite.
+        if not known(code) and any((subject, number) == m.groups() for _, subject, number in matches):
+            return None
     # The file name settles it: "212syl.htm" is CHEM 212 even if CHEM 211 is named more often.
     pool = in_name or scores.keys()
     return max(pool, key=lambda c: (scores[c], -first[c]))
@@ -1328,14 +1331,19 @@ def _row_of(fetcher, url, href, res, data, known):
         return _syllabus_row(fetcher, codes, term, href, res, text) if codes else None
     if not _is_gmu_host(_host_of(url)) and not _NAMES_GMU.search(text):
         return None  # another university's
-    code = course_in_text(text, known, url)
-    # A course that left the catalog can only be told by its prerequisites, which are other courses.
-    if not code or not (opens_with(text, code) or opens_with(urlsplit(url).path[-60:], code)):
+    code = _course_of(text, known, url)
+    if not code:
         return None
     # A term in the file name ("HI-456-Syllabus_Spring_2026.pdf") is what the file is for; the text
     # can name other dates first (last revised, a prior term).
     term = url_term(url) or parse_term(text[:TEXT_HEAD]) or UNKNOWN_TERM
     return _syllabus_row(fetcher, [code], term, href, res, text)
+
+
+def _course_of(text, known, url):
+    code = course_in_text(text, known, url)
+    # A course that left the catalog can only be told by its prerequisites, which are other courses.
+    return code if code and (opens_with(text, code) or opens_with(urlsplit(url).path[-60:], code)) else None
 
 
 def _syllabus_row(fetcher, codes, term, href, res, text):
@@ -1420,7 +1428,17 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
         if row.term.key < since.key and dept_of(row.codes[0]) in KEEP_ALL:
             continue
         syllabi += 1
-        yield Listed(row, timestamp, checked=url in COURSE_SITES)
+
+        def accepts(text, url=url, key=key, codes=row.codes):
+            # Three parts of a syllabus are enough for one that never calls itself a syllabus.
+            fits = (not is_listing_page(url) and (looks_like_syllabus(text) or is_full_syllabus(without_form(text), 3))
+                    and _course_of(text, known, url) in codes)
+            if not fits and cache is not None:
+                cache.save_listing_page(key, _to_doc(None))
+            return fits
+
+        checked = url in COURSE_SITES
+        yield Listed(row, timestamp, checked=checked, accepts=None if checked else accepts)
     silent.finish()
     if silent.down:
         log.warning("discover: %d files in a row didn't answer; the rest waits for the next run", FAILURES_IN_A_ROW)
