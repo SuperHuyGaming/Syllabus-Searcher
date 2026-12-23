@@ -293,6 +293,28 @@ describe('catalog routes', () => {
     expect((await find(people('Lee, Jane', 'Lee, John'), 'lee-j')).statusCode).toBe(404);
   });
 
+  test('a surname alone finds its only professor, next to a longer surname that starts the same way', async () => {
+    const deps = fakes();
+    const names = ['Gonzalez', 'González, Ana', 'Gonzalez Samudio, David'];
+    deps.catalog.listOfferings.mockResolvedValue(names.map((name) => ({ ...OFFERING, instructors: [name] })));
+    const res = await createApp(deps)(event('GET', '/api/professors', { query: { slug: 'gonzalez' } }));
+    expect(parse(res).professor).toMatchObject({ name: 'González, Ana' });
+  });
+
+  test('course search finds a course the catalog no longer lists, if it has syllabi', async () => {
+    const deps = fakes();
+    deps.departments.search = jest.fn().mockResolvedValue([]);
+    deps.catalog.getCourseMeta = jest.fn(async (code) => (/^(KINE400|CS111)$/.test(code) ? { code, title: 'Old Course' } : null));
+    deps.catalog.coursesWithSyllabi = jest.fn(async (list) => new Set(list.filter((c) => c === 'KINE400')));
+    const find = async (q) => parse(await createApp(deps)(event('GET', '/api/courses', { query: { q } }))).courses;
+    const old = { code: 'KINE400', dept: 'KINE', display: 'KINE 400', title: 'Old Course', hasSyllabi: true };
+    expect(await find('kine 400')).toEqual([old]);
+    expect(await find('KINE400 fall 2015')).toEqual([old]);
+    // Neither in the catalog nor with a syllabus.
+    expect(await find('cs 111')).toEqual([]);
+    expect(await find('kine 999')).toEqual([]);
+  });
+
   test('returns one professor by slug, accepts a slug only one longer name extends, and 404s otherwise', async () => {
     const deps = fakes();
     deps.catalog.listOfferings = jest.fn().mockResolvedValue([

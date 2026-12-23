@@ -118,6 +118,39 @@ describe('matchCourses', () => {
   test('respects limit', () => {
     expect(matchCourses(courses, 'cs', 2).map((c) => c.code)).toEqual(['CS3100', 'CS310']);
   });
+
+  test('matches embedded course codes followed by term or title words', () => {
+    const list = [
+      ...courses,
+      { code: 'STAT344', display: 'STAT 344', title: 'Probability and Statistics for Engineers and Scientists I', hasSyllabi: true },
+    ];
+    expect(matchCourses(list, 'stat 344 fall 2024').map((c) => c.code)).toEqual(['STAT344']);
+    expect(matchCourses(list, 'fall 2024 stat 344').map((c) => c.code)).toEqual(['STAT344']);
+    expect(matchCourses(list, 'cs 310 data structures').map((c) => c.code)).toEqual(['CS310']);
+  });
+
+  test('matches Arabic numerals 1-4 against whole-word Roman numerals I-IV only', () => {
+    const calc = [
+      { code: 'MATH113', display: 'MATH 113', title: 'Analytic Geometry and Calculus I', hasSyllabi: true },
+      { code: 'MATH114', display: 'MATH 114', title: 'Analytic Geometry and Calculus II', hasSyllabi: true },
+      { code: 'MATH213', display: 'MATH 213', title: 'Analytic Geometry and Calculus III', hasSyllabi: true },
+      { code: 'CS112', display: 'CS 112', title: 'Introduction to Computer Programming', hasSyllabi: true },
+    ];
+    expect(matchCourses(calc, 'calc 1').map((c) => c.code)).toEqual(['MATH113']);
+    expect(matchCourses(calc, 'calculus 2').map((c) => c.code)).toEqual(['MATH114']);
+    expect(matchCourses(calc, 'calculus 3').map((c) => c.code)).toEqual(['MATH213']);
+    expect(matchCourses(calc, '1').map((c) => c.code)).toEqual(['MATH113']);
+  });
+
+  test("ignores straight and curly apostrophes in titles and queries", () => {
+    const list = [
+      { code: 'NEUR410', display: 'NEUR 410', title: "Biological Bases of Alzheimer's", hasSyllabi: false },
+      { code: 'NEUR411', display: 'NEUR 411', title: 'Alzheimer’s Research Seminar', hasSyllabi: false },
+    ];
+    for (const q of ['alzheimers', "alzheimer's", 'Alzheimer’s']) {
+      expect(matchCourses(list, q).map((c) => c.code)).toEqual(['NEUR410', 'NEUR411']);
+    }
+  });
 });
 
 describe('subjectSuggestions', () => {
@@ -175,5 +208,54 @@ describe('subjectSuggestions', () => {
   test('keys are unique across kinds', () => {
     const list = subjectSuggestions({ departments, courses, professors, text: 'cs' });
     expect(new Set(list.map((s) => s.key)).size).toBe(list.length);
+  });
+
+  test('offers course and subject for course code plus extra words', () => {
+    const statDept = { code: 'STAT', display: 'STAT', name: 'Statistics', withSyllabi: 10 };
+    const statCourse = { code: 'STAT344', display: 'STAT 344', title: 'Probability and Statistics I', hasSyllabi: true };
+    const statList = subjectSuggestions({
+      departments: [...departments, statDept],
+      courses: [...courses, statCourse],
+      professors,
+      text: 'stat 344 fall 2024',
+    });
+    expect(statList.map((s) => [s.kind, s.item.code])).toEqual([
+      ['Courses', 'STAT344'],
+      ['Subjects', 'STAT'],
+    ]);
+
+    const csList = subjectSuggestions({
+      departments,
+      courses,
+      professors,
+      text: 'cs 310 data structures',
+    });
+    expect(csList.map((s) => [s.kind, s.item.code])).toEqual([
+      ['Courses', 'CS310'],
+      ['Subjects', 'CS'],
+    ]);
+  });
+
+  test("finds apostrophe professor names with or without ' or ’", () => {
+    const profs = [
+      { name: "O'Brien, Kristen", slug: 'o-brien-kristen', courses: ['CS112'] },
+      { name: 'Brien, Oliver', slug: 'brien-oliver', courses: ['CS211'] },
+    ];
+    for (const q of ['obrien', "o'brien", 'O’Brien']) {
+      const list = subjectSuggestions({ departments, courses: [], professors: profs, text: q });
+      expect(list.map((s) => [s.kind, s.item.slug])).toEqual([['Professors', 'o-brien-kristen']]);
+    }
+  });
+
+  test('never hides courses returned by the API when trustedCourses is true', () => {
+    const apiCourses = [{ code: 'CHEM313', display: 'CHEM 313', title: 'Organic Chemistry', hasSyllabi: true }];
+    const list = subjectSuggestions({
+      departments,
+      courses: apiCourses,
+      professors,
+      text: 'orgo',
+      trustedCourses: true,
+    });
+    expect(list.map((s) => [s.kind, s.item.code])).toEqual([['Courses', 'CHEM313']]);
   });
 });

@@ -32,11 +32,11 @@ function formatTimestamp(iso) {
   return date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export default function CoverageTab({ token }) {
+export default function CoverageTab({ token, scope = token }) {
   const { school: picked } = useSchool();
   const school = picked || { key: DEFAULT_SCHOOL, name: 'George Mason University', short: 'GMU' };
   const { data, isPending, error } = useQuery({
-    queryKey: ['admin-coverage', school.key],
+    queryKey: ['admin-coverage', scope, school.key],
     queryFn: () => api.adminCoverage(token, school.key),
   });
   const [expanded, setExpanded] = useState({});

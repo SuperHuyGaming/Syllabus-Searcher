@@ -398,8 +398,9 @@ export default function HomeSearch({
   });
 
   const typedCourseCode = subjectMode && !typed.includes(':') ? normalizeCourse(typed, school.key) : null;
-  const courseSearchDone =
-    subjectMode && typed.length >= 2 && q === typed && !isFetching && !isPlaceholderData && !isError && Boolean(found);
+  const coursesForInput =
+    subjectMode && typed.length >= 2 && q === typed && !isPlaceholderData && !isError && Boolean(found);
+  const courseSearchDone = coursesForInput && !isFetching;
 
   const searchFailed = subjectMode && q === typed && isError && !isFetching;
 
@@ -421,6 +422,7 @@ export default function HomeSearch({
           courses: typed.length >= 2 ? found?.courses || [] : [],
           professors: people?.professors || [],
           text: input,
+          trustedCourses: coursesForInput,
         })
     : matchSchools(schools, input).map(toSchoolOption);
 

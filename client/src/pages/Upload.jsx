@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Alert, Box, Button, CircularProgress, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { api } from '../api';
-import { recentTerms } from '../lib/terms';
+import { compareTermKeys, currentTerm, parseUploadTerm, recentTerms } from '../lib/terms';
 import { DEFAULT_SCHOOL } from '../lib/courses';
 import { countLabel } from '../lib/plural';
 import { usePageMeta } from '../lib/seo';
@@ -17,14 +17,20 @@ const MAX_BYTES = 4 * 1024 * 1024;
 // Some professors post the syllabus as a web page; the site makes a PDF copy of those.
 const isHtml = (file) => file.type === 'text/html' || /\.html?$/i.test(file.name);
 const isPdf = (file) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-const TERMS = recentTerms();
-const emptyForm = (course) => ({ course, term: TERMS[0].label, section: '', instructor: '' });
+const emptyForm = (course, defaultTerm) => ({ course, term: defaultTerm, section: '', instructor: '' });
 const untouched = () => ({ course: false, term: false, section: false, instructor: false });
+
+function listWords(items) {
+  if (items.length <= 1) return items[0] || '';
+  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
 
 export default function Upload() {
   const [params, setParams] = useSearchParams();
   const { school, schools, chosen } = useSchool();
   const ready = Boolean(chosen && school);
+  const baseTerms = useMemo(() => recentTerms(), []);
+  const defaultTerm = useMemo(() => currentTerm().label, []);
   usePageMeta(
     ready
       ? {
@@ -40,7 +46,16 @@ export default function Upload() {
   );
   const initialCourse = params.get('course') || '';
   const [seenCourse, setSeenCourse] = useState(initialCourse);
-  const [form, setForm] = useState(() => emptyForm(initialCourse));
+  const [form, setForm] = useState(() => emptyForm(initialCourse, defaultTerm));
+  const [detectedTerm, setDetectedTerm] = useState(null);
+  const termOptions = useMemo(() => {
+    const extra = [detectedTerm, parseUploadTerm(form.term)].filter(
+      (t) => t && !baseTerms.some((b) => b.key === t.key)
+    );
+    if (extra.length === 0) return baseTerms;
+    const unique = [...new Map(extra.map((t) => [t.key, t])).values()];
+    return [...baseTerms, ...unique].sort((a, b) => compareTermKeys(a.key, b.key));
+  }, [baseTerms, detectedTerm, form.term]);
   if (initialCourse !== seenCourse) {
     setSeenCourse(initialCourse);
     if (initialCourse) {
@@ -57,7 +72,7 @@ export default function Upload() {
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState('');
   const [dragging, setDragging] = useState(false);
-  const [detectNotice, setDetectNotice] = useState(null); // 'prefilled' | 'fallback' | 'rate-limited' | null
+  const [detectNotice, setDetectNotice] = useState(null); // { kind: 'prefilled' | 'partial' | 'fallback' | 'rate-limited', text?: string } | null
   const inputRef = useRef(null);
   const latestPickRef = useRef(0);
   const touchedRef = useRef(untouched());
@@ -89,7 +104,8 @@ export default function Upload() {
     setFile(refused ? null : picked);
     if (refused) {
       // What was filled in from the file before it goes too; what the student typed stays.
-      const empty = emptyForm(initialCourse);
+      setDetectedTerm(null);
+      const empty = emptyForm(initialCourse, defaultTerm);
       setForm((prev) => Object.fromEntries(Object.keys(empty).map((key) => [key, touchedRef.current[key] ? prev[key] : empty[key]])));
       return setFileError(refused);
     }
@@ -102,24 +118,49 @@ export default function Upload() {
       });
       if (pickId !== latestPickRef.current) return;
 
-      const termMatch = detected?.term && TERMS.find((t) => t.label === detected.term);
+      const termMatch = parseUploadTerm(detected?.term);
+      setDetectedTerm(termMatch);
       const canFill = (key, prevVal) => !touchedRef.current[key] || !String(prevVal || '').trim();
-      const hasAny = Boolean(detected?.course || termMatch || detected?.section || detected?.instructor);
       setForm((prev) => ({
         course: detected?.course && canFill('course', prev.course) ? detected.course : prev.course,
-        term: termMatch && canFill('term', prev.term) ? termMatch.label : prev.term,
+        term: termMatch
+          ? canFill('term', prev.term)
+            ? termMatch.label
+            : prev.term
+          : touchedRef.current.term
+            ? prev.term
+            : defaultTerm,
         section: detected?.section && canFill('section', prev.section) ? detected.section : prev.section,
         instructor: detected?.instructor && canFill('instructor', prev.instructor) ? detected.instructor : prev.instructor,
       }));
-      setDetectNotice(hasAny ? 'prefilled' : 'fallback');
+      const filledOther = [
+        detected?.course && !touchedRef.current.course && 'course',
+        detected?.section && !touchedRef.current.section && 'section',
+        detected?.instructor && !touchedRef.current.instructor && 'professor',
+      ].filter(Boolean);
+      const hasAny = Boolean(detected?.course || termMatch || detected?.section || detected?.instructor);
+      if (!hasAny) {
+        setDetectNotice({ kind: 'fallback' });
+      } else if (termMatch) {
+        setDetectNotice({ kind: 'prefilled' });
+      } else if (filledOther.length > 0) {
+        const suffix = touchedRef.current.term ? '.' : ' and choose the term.';
+        setDetectNotice({
+          kind: 'partial',
+          text: `We filled in the ${listWords(filledOther)} from your file — check ${filledOther.length === 1 ? 'it' : 'them'}${suffix}`,
+        });
+      } else {
+        setDetectNotice({ kind: 'fallback' });
+      }
     } catch (err) {
       if (pickId !== latestPickRef.current) return;
       if (err?.status === 413 || err?.status === 415 || err?.status === 422) {
         setFile(null);
+        setDetectedTerm(null);
         setFileError(err.message);
         return;
       }
-      setDetectNotice(err?.status === 429 ? 'rate-limited' : 'fallback');
+      setDetectNotice({ kind: err?.status === 429 ? 'rate-limited' : 'fallback' });
     }
   }
 
@@ -147,7 +188,8 @@ export default function Upload() {
     setFile(null);
     setFileError('');
     setDetectNotice(null);
-    setForm(emptyForm(initialCourse));
+    setDetectedTerm(null);
+    setForm(emptyForm(initialCourse, defaultTerm));
     touchedRef.current = untouched();
     detect.reset();
     upload.reset();
@@ -249,17 +291,22 @@ export default function Upload() {
           </Box>
 
           {fileError && <Alert severity="warning">{fileError}</Alert>}
-          {detectNotice === 'prefilled' && (
+          {detectNotice?.kind === 'prefilled' && (
             <Alert severity="success" variant="outlined">
               We filled these in from your file — check them
             </Alert>
           )}
-          {detectNotice === 'fallback' && (
+          {detectNotice?.kind === 'partial' && (
+            <Alert severity="info" variant="outlined">
+              {detectNotice.text}
+            </Alert>
+          )}
+          {detectNotice?.kind === 'fallback' && (
             <Alert severity="info" variant="outlined">
               We couldn&apos;t read the details automatically — please fill them in below.
             </Alert>
           )}
-          {detectNotice === 'rate-limited' && (
+          {detectNotice?.kind === 'rate-limited' && (
             <Alert severity="info" variant="outlined">
               Too many files checked — fill in the details yourself
             </Alert>
@@ -272,7 +319,7 @@ export default function Upload() {
             required
           />
           <TextField select label="Term" value={form.term} onChange={set('term')} required>
-            {TERMS.map((t) => (
+            {termOptions.map((t) => (
               <MenuItem key={t.key} value={t.label}>
                 {t.label}
               </MenuItem>

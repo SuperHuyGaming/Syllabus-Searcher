@@ -1,7 +1,7 @@
 const config = require('../config');
 const { json, xml, binary, redirect, HttpError } = require('../lib/http');
 const { isAllowedLink, readFileBuffer } = require('../repos/files');
-const { normalizeCourse, displayCourse, schoolOf, deptOf, deptKey, withoutSchool, DEFAULT_SCHOOL } = require('../lib/terms');
+const { normalizeCourse, courseInText, displayCourse, schoolOf, deptOf, deptKey, withoutSchool, DEFAULT_SCHOOL } = require('../lib/terms');
 const { courseFromPath } = require('../lib/details');
 const { mergeCourses, mergeCourse } = require('../lib/courselist');
 const { groupByProfessor, professorSlug } = require('../lib/professors');
@@ -157,9 +157,16 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
           const q = String(query.q).trim();
           if (q.length < 2) throw new HttpError(400, 'Type at least 2 characters');
           if (q.length > 60) throw new HttpError(400, 'Search is limited to 60 characters');
-          const found = await departments.search(q, await schoolParam(query));
-          const withSyllabi = await catalog.coursesWithSyllabi(found.map((c) => c.code));
-          const courses = found.map((c) => ({ ...c, hasSyllabi: withSyllabi.has(c.code) }));
+          const school = await schoolParam(query);
+          const found = await departments.search(q, school);
+          // The catalog drops old courses, but their syllabi are still here ("KINE 400").
+          const named = courseInText(q, school);
+          const old = named && !found.some((c) => c.code === named) ? await catalog.getCourseMeta(named) : null;
+          const listed = old ? [{ code: named, dept: deptOf(named), display: displayCourse(named), title: old.title || '' }, ...found] : found;
+          const withSyllabi = await catalog.coursesWithSyllabi(listed.map((c) => c.code));
+          const courses = listed
+            .map((c) => ({ ...c, hasSyllabi: withSyllabi.has(c.code) }))
+            .filter((c) => c.hasSyllabi || !old || c.code !== named);
           return json(200, { query: q, courses }, CATALOG_CACHE);
         }
         const raw = String(query.dept || 'CS');
@@ -249,8 +256,12 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
             const [last, first = ''] = name.split(',');
             return professorSlug(`${last} ${first.trim().charAt(0)}`);
           };
-          const extended = professors.filter((p) => p.slug.startsWith(`${slug}-`) || initial(p.name) === slug);
-          const professor = professors.find((p) => p.slug === slug) || (extended.length === 1 ? extended[0] : null);
+          const only = (list) => (list.length === 1 ? list[0] : null);
+          const professor =
+            professors.find((p) => p.slug === slug) ||
+            // "gonzalez" is Ana Gonzalez, not David Gonzalez Samudio.
+            only(professors.filter((p) => professorSlug(p.name.split(',')[0]) === slug)) ||
+            only(professors.filter((p) => p.slug.startsWith(`${slug}-`) || initial(p.name) === slug));
           if (!professor) throw new HttpError(404, 'No professor found. They may be listed under a slightly different name.');
           return json(200, { school, professor }, CATALOG_CACHE);
         }

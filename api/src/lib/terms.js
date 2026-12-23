@@ -43,6 +43,12 @@ function normalizeCourse(input, school = DEFAULT_SCHOOL) {
   return key === DEFAULT_SCHOOL ? bare : `${key}:${bare}`;
 }
 
+// The first course code in a search: "stat 344 fall 2024" -> "STAT344". "fall 2024" isn't one.
+function courseInText(text, school = DEFAULT_SCHOOL) {
+  const match = String(text).match(/\b(?!fall[\s-]*\d)[a-z]{2,5}\s*-?\s*\d{3,4}[a-z]?\b/i);
+  return match && normalizeCourse(match[0], school);
+}
+
 // "unc:COMP110" -> "unc", "CS310" -> "gmu". Also works on departments ("unc:COMP").
 function schoolOf(code) {
   const match = String(code).match(/^([a-z]+):/);
@@ -81,6 +87,7 @@ module.exports = {
   compareCodes,
   parseTerm,
   normalizeCourse,
+  courseInText,
   displayCourse,
   schoolOf,
   deptOf,

@@ -21,10 +21,11 @@ const plain = (text) =>
   text
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
+    .replace(/['’]/g, '')
     .toLowerCase();
 
 // Splits "Gonzalez Samudio, David" into its words: gonzalez, samudio, david.
-const nameWords = (name) => plain(name).split(/[\s,.'’-]+/).filter(Boolean);
+const nameWords = (name) => plain(name).split(/[\s,.-]+/).filter(Boolean);
 
 // Professors whose first or last name starts with each typed word, the way
 // RateMyProfessors search works: "david", "samudio", "gonz dav" all find
@@ -78,15 +79,34 @@ export function sameFirstName(a, b) {
   return NICKNAMES.some(([short, full]) => (a === short && b === full) || (a === full && b === short));
 }
 
-// Groups stored spellings that may be one person, for the admin's merge tool: same first surname
-// word, ignoring accents ("Gonzalez Hernandez, A" and "González, Ana"), and first names that can
+const SURNAME_PARTICLES = new Set([
+  'o', 'd', 'da', 'de', 'del', 'della', 'den', 'der', 'des', 'di', 'do', 'dos', 'das', 'du',
+  'el', 'al', 'la', 'le', 'les', 'lo', 'las', 'los', 'mac', 'mc', 'san', 'santa', 'st', 'saint',
+  'ten', 'ter', 'van', 'von', 'ben', 'bin', 'ibn', 'abu',
+]);
+
+// Leading surname part used to bucket possible duplicates: keeps prefix particles attached
+// ("De La Cruz" -> "delacruz", "Van Dijk" -> "vandijk") while still grouping double surnames
+// where a second surname is omitted ("Gonzalez Hernandez, A" and "González, Ana").
+function surnameKey(name) {
+  const words = nameWords(name.split(',')[0]);
+  if (words.length === 0) return '';
+  let i = 0;
+  while (i < words.length - 1 && (words[i].length === 1 || SURNAME_PARTICLES.has(words[i]))) {
+    i += 1;
+  }
+  return words.slice(0, i + 1).join('');
+}
+
+// Groups stored spellings that may be one person, for the admin's merge tool: same leading surname
+// part, ignoring accents ("Gonzalez Hernandez, A" and "González, Ana"), and first names that can
 // be the same person. A bare surname ("Kamberi") joins only when one person has that surname.
 // The fullest name comes first as the one to keep.
 export function likelySpellings(names) {
   const bySurname = new Map();
   for (const name of names) {
     if (PLACEHOLDERS.test(name)) continue;
-    const [surname] = nameWords(name.split(',')[0]);
+    const surname = surnameKey(name);
     if (!surname) continue;
     if (!bySurname.has(surname)) bySurname.set(surname, []);
     bySurname.get(surname).push(name);

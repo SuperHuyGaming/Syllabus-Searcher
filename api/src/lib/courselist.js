@@ -15,14 +15,9 @@ function mergeCourses(listed, official, latestByCode = null) {
   if (latestByCode) {
     for (const [code, course] of byCode) {
       if (!course.hasSyllabi) continue;
-      const latestTermKey = latestByCode.get(code);
-      if (!latestTermKey) continue;
-      const parsed = parseTerm(latestTermKey);
-      byCode.set(code, {
-        ...course,
-        latestTermKey,
-        ...(parsed && { latestTermLabel: parsed.label }),
-      });
+      // An unknown term ("0000-0") isn't a latest one.
+      const latest = parseTerm(latestByCode.get(code));
+      if (latest) byCode.set(code, { ...course, latestTermKey: latest.key, latestTermLabel: latest.label });
     }
   }
   return [...byCode.values()].sort((a, b) => compareCodes(a.code, b.code));

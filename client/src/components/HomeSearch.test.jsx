@@ -343,3 +343,38 @@ test('links to the topics page, which phones have no header link for', async () 
   renderSearch();
   expect(await screen.findByRole('link', { name: 'Browse topics' })).toHaveAttribute('href', '/topics');
 });
+
+describe('HomeSearch flexible queries and trusting API course matches', () => {
+  test('never hides a course that the API returned for the current query', async () => {
+    api.findCourses.mockImplementation(async (q) => ({
+      courses:
+        q === 'orgo'
+          ? [{ code: 'CHEM313', display: 'CHEM 313', title: 'Organic Chemistry', hasSyllabi: true }]
+          : [],
+    }));
+    renderSearch();
+    const input = screen.getByLabelText('Subject, course or professor at GMU');
+    fireEvent.change(input, { target: { value: 'orgo' } });
+    expect(await screen.findByRole('option', { name: /CHEM 313 – Organic Chemistry/ })).toBeInTheDocument();
+  });
+
+  test('offers STAT 344 for "stat 344 fall 2024" and Calculus I for "calc 1"', async () => {
+    api.findCourses.mockImplementation(async (q) => {
+      if (q === 'stat 344 fall 2024') {
+        return { courses: [{ code: 'STAT344', display: 'STAT 344', title: 'Probability and Statistics I', hasSyllabi: true }] };
+      }
+      if (q === 'calc 1') {
+        return { courses: [{ code: 'MATH113', display: 'MATH 113', title: 'Analytic Geometry and Calculus I', hasSyllabi: true }] };
+      }
+      return { courses: [] };
+    });
+    renderSearch();
+    const input = screen.getByLabelText('Subject, course or professor at GMU');
+
+    fireEvent.change(input, { target: { value: 'stat 344 fall 2024' } });
+    expect(await screen.findByRole('option', { name: /STAT 344 – Probability and Statistics I/ })).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'calc 1' } });
+    expect(await screen.findByRole('option', { name: /MATH 113 – Analytic Geometry and Calculus I/ })).toBeInTheDocument();
+  });
+});

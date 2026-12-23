@@ -52,7 +52,7 @@ export default function Topic() {
         <Typography variant="h2" component="h1" sx={{ mb: 0.75 }}>
           {displayTag}
         </Typography>
-        {data && (
+        {data && !data.building && (
           <Typography color="text.secondary">{countLabel(data.count, 'course')} with this in their syllabi</Typography>
         )}
       </Box>

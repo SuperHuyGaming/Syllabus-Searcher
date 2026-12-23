@@ -35,7 +35,7 @@ import SyllabusSummary from '../components/SyllabusSummary';
 import ShortText from '../components/ShortText';
 import { campusOf } from '../lib/campus';
 import { hasRollup } from '../lib/summary';
-import { groupByTerm, instructorsOf, isTermOlderThanYears } from '../lib/terms';
+import { groupByTerm, instructorsOf, isKnownTerm, isTermOlderThanYears } from '../lib/terms';
 import { DEFAULT_SCHOOL, deptOf, deptPath, displayCourse, schoolOf, withoutSchool } from '../lib/courses';
 import { useSchool } from '../components/School';
 import { catalogCourseUrl } from '../lib/links';
@@ -106,7 +106,7 @@ function CoursePage({ code }) {
   // With our own summary of the syllabi, it leads the page and the catalog's description is
   // left to the official catalog link; the catalog's prerequisites follow the summary.
   const summarized = offerings.length > 0 && hasRollup(course.rollup?.rollup);
-  const latestTerm = terms[0] || null;
+  const latestTerm = terms[0] && isKnownTerm(terms[0].termKey) ? terms[0] : null;
   const stale = latestTerm ? isTermOlderThanYears(latestTerm.termKey, 3) : false;
   const schoolName = school?.name || 'George Mason';
 

@@ -23,7 +23,7 @@ import {
 } from '@mui/material';
 import { api, syllabusUrl } from '../api';
 import { supabase } from '../supabase';
-import { groupByTerm, recentTerms, termLabel } from '../lib/terms';
+import { compareTermKeys, groupByTerm, recentTerms, termLabel } from '../lib/terms';
 import { DEFAULT_SCHOOL, displayCourse, schoolOf } from '../lib/courses';
 import { useSchool } from '../components/School';
 import { countLabel, pluralize } from '../lib/plural';
@@ -45,6 +45,7 @@ const ADMIN_TERMS = recentTerms(new Date(), '2015-1');
 const PdfViewer = lazy(() => import('../components/PdfViewer'));
 
 export default function Admin() {
+  const queryClient = useQueryClient();
   const [session, setSession] = useState(null);
 
   useEffect(() => {
@@ -54,9 +55,17 @@ export default function Admin() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // Everything loaded here is kept under the signed-in person ("scope" in the query keys) and
+  // forgotten when they sign out, so the next person never sees it.
+  const scope = session && (session.user.id || session.user.email);
+  useEffect(() => {
+    if (!scope) return undefined;
+    return () => queryClient.removeQueries({ predicate: (query) => query.queryKey[1] === scope });
+  }, [queryClient, scope]);
+
   if (!supabase) return <Alert severity="warning">Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to use the admin page.</Alert>;
   if (!session) return <SignIn />;
-  return <Dashboard token={session.access_token} email={session.user.email} />;
+  return <Dashboard key={scope} token={session.access_token} email={session.user.email} scope={scope} />;
 }
 
 // Email + password signs in right here. The emailed link is a fallback for a forgotten password.
@@ -129,9 +138,9 @@ function SignIn() {
   );
 }
 
-function Dashboard({ token, email }) {
+function Dashboard({ token, email, scope }) {
   const [tab, setTab] = useState('pending');
-  const { data } = useQuery({ queryKey: ['pending'], queryFn: () => api.pendingUploads(token) });
+  const { data } = useQuery({ queryKey: ['pending', scope], queryFn: () => api.pendingUploads(token) });
   const count = data?.uploads?.length;
 
   return (
@@ -157,13 +166,13 @@ function Dashboard({ token, email }) {
         <Tab value="analytics" label="Analytics" />
         <Tab value="data" label="Site data" />
       </Tabs>
-      {tab === 'pending' && <ReviewQueue token={token} />}
-      {tab === 'published' && <Published token={token} />}
-      {tab === 'professors' && <Professors token={token} />}
-      {tab === 'coverage' && <CoverageTab token={token} />}
-      {tab === 'feedback' && <FeedbackTab token={token} />}
-      {tab === 'analytics' && <AnalyticsTab token={token} />}
-      {tab === 'data' && <SiteData token={token} />}
+      {tab === 'pending' && <ReviewQueue token={token} scope={scope} />}
+      {tab === 'published' && <Published token={token} scope={scope} />}
+      {tab === 'professors' && <Professors token={token} scope={scope} />}
+      {tab === 'coverage' && <CoverageTab token={token} scope={scope} />}
+      {tab === 'feedback' && <FeedbackTab token={token} scope={scope} />}
+      {tab === 'analytics' && <AnalyticsTab token={token} scope={scope} />}
+      {tab === 'data' && <SiteData token={token} scope={scope} />}
     </>
   );
 }
@@ -178,9 +187,9 @@ export function passedAllChecks(upload) {
   );
 }
 
-function ReviewQueue({ token }) {
+function ReviewQueue({ token, scope }) {
   const queryClient = useQueryClient();
-  const { data, isPending, error } = useQuery({ queryKey: ['pending'], queryFn: () => api.pendingUploads(token) });
+  const { data, isPending, error } = useQuery({ queryKey: ['pending', scope], queryFn: () => api.pendingUploads(token) });
   const uploads = useMemo(() => data?.uploads || [], [data]);
   const readyUploads = useMemo(() => uploads.filter(passedAllChecks), [uploads]);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -383,7 +392,7 @@ function ReviewQueue({ token }) {
 // Lists the term picker's options, keeping an older term the record already has.
 function termOptions(current) {
   if (!current || ADMIN_TERMS.some((t) => t.key === current)) return ADMIN_TERMS;
-  return [...ADMIN_TERMS, { key: current, label: termLabel(current) }].sort((a, b) => b.key.localeCompare(a.key));
+  return [...ADMIN_TERMS, { key: current, label: termLabel(current) }].sort((a, b) => compareTermKeys(a.key, b.key));
 }
 
 // Course, term, section and professor inputs, shared by the review and edit forms.
@@ -691,13 +700,13 @@ function AiCheck({ ai, running, error, onRun }) {
 }
 
 // Pick a course, then fix or remove any syllabus listed under it (scraped or uploaded).
-function Published({ token }) {
+function Published({ token, scope }) {
   const { school: picked } = useSchool();
   const school = picked || { key: DEFAULT_SCHOOL, name: 'George Mason University', short: 'GMU' };
   const [course, setCourse] = useState('');
   const { known } = useCourseLookup(course, school.key);
   const { data, isFetching, error } = useQuery({
-    queryKey: ['admin-course', known?.code],
+    queryKey: ['admin-course', scope, known?.code],
     queryFn: () => api.adminCourse(known.code, token),
     enabled: Boolean(known),
   });
@@ -742,12 +751,12 @@ function Published({ token }) {
 // on every syllabus at once. A preview comes first; nothing changes until "Merge".
 // "Refresh now": starts the Scrape syllabi workflow for this site through the API, then
 // checks on it every 15 seconds until it ends.
-function SiteData({ token }) {
+function SiteData({ token, scope }) {
   const queryClient = useQueryClient();
   const [startedAt, setStartedAt] = useState(null);
   const { data: status } = useQuery({ queryKey: ['status'], queryFn: api.status });
   const { data, error } = useQuery({
-    queryKey: ['scrape'],
+    queryKey: ['scrape', scope],
     queryFn: () => api.scrapeStatus(token),
     // GitHub takes a few seconds to list a new run, so keep checking right after a start too.
     refetchInterval: (query) =>
@@ -810,7 +819,7 @@ function SiteData({ token }) {
   );
 }
 
-function Professors({ token }) {
+function Professors({ token, scope }) {
   const queryClient = useQueryClient();
   const [from, setFrom] = useState(null);
   const [into, setInto] = useState('');
@@ -820,7 +829,7 @@ function Professors({ token }) {
   const { school: picked } = useSchool();
   const school = picked || { key: DEFAULT_SCHOOL, name: 'George Mason University', short: 'GMU' };
   const { data, error } = useQuery({
-    queryKey: ['admin-professors', school.key],
+    queryKey: ['admin-professors', scope, school.key],
     queryFn: () => api.adminProfessors(token, school.key),
   });
   const professors = useMemo(() => data?.professors || [], [data]);

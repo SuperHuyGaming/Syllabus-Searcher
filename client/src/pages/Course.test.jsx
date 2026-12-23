@@ -356,6 +356,69 @@ describe('Course page extras (freshness, share, prerequisites, PDF preview)', ()
     expect(uploadLink).toHaveAttribute('href', '/upload?course=CS+211');
   });
 
+  test('omits Latest chip when the only offering has an unknown term, and keeps unknown terms last', async () => {
+    api.course.mockResolvedValue({
+      code: 'CS211',
+      display: 'CS 211',
+      title: 'Object-Oriented Programming',
+      school: 'gmu',
+      dept: 'CS',
+      offerings: [
+        {
+          id: 'TERM#0000-0#SEC#001#a',
+          termKey: '0000-0',
+          termLabel: 'Unknown term',
+          section: '001',
+          instructors: ['Ada Lovelace'],
+          fileId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+
+    renderCourse('CS211');
+    expect(await screen.findByRole('heading', { name: 'Unknown term' })).toBeInTheDocument();
+    expect(screen.queryByText(/^Latest:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/undefined 0000/)).not.toBeInTheDocument();
+    cleanup();
+
+    api.course.mockResolvedValue({
+      code: 'CS211',
+      display: 'CS 211',
+      title: 'Object-Oriented Programming',
+      school: 'gmu',
+      dept: 'CS',
+      offerings: [
+        {
+          id: 'TERM#unknown#SEC#001#a',
+          termKey: 'unknown',
+          termLabel: 'Unknown term',
+          section: '001',
+          instructors: ['Ada Lovelace'],
+          fileId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+          contentType: 'application/pdf',
+        },
+        {
+          id: 'TERM#2024-3#SEC#002#b',
+          termKey: '2024-3',
+          termLabel: 'Fall 2024',
+          section: '002',
+          instructors: ['Grace Hopper'],
+          fileId: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+
+    renderCourse('CS211');
+    expect(await screen.findByText('Latest: Fall 2024')).toBeInTheDocument();
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(['Fall 2024', 'Unknown term']);
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Term' }));
+    const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    expect(options).toEqual(['All terms', 'Fall 2024', 'Unknown term']);
+  });
+
   test('renders clickable prerequisite course links and Share button', async () => {
     Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
     const writeText = vi.fn().mockResolvedValue(undefined);
