@@ -54,6 +54,7 @@ class Listed:
     row: Row
     timestamp: str = None  # archive capture of the listing, or None for a live listing
     checked: bool = False  # its course was checked by hand, so its page need not name it
+    accepts: object = None  # text -> bool, asked before saving: the file may have been judged by older rules
 
 
 def dept_of(code):
@@ -340,10 +341,14 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
         log.warning("Skipped %s (a web page that never mentions %s, likely a redirect)", url, ",".join(row.codes))
         return "unusable"
 
+    text = extract_text(data, content_type)
+    if item.accepts and not item.accepts(text):
+        log.warning("Skipped %s (not a syllabus of %s by today's rules)", url, ",".join(row.codes))
+        return "unusable"
+
     file_id = keep_file(store, data, url, content_type, link_only=link_only)
     if not file_id:
         return "full"
-    text = extract_text(data, content_type)
     catalog_title = store.course_title(row.codes[0])
     listing_title = row.title
     if not row.title:
