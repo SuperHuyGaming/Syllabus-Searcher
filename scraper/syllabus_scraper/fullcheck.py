@@ -33,7 +33,7 @@ log = logging.getLogger("scraper")
 READS_PER_RUN = 150
 TRIES_PER_COURSE = 4  # files read for one course in one run
 DRY_READS = 8  # without a database there are no missing courses to aim at, so only a few are read
-FAILURES_IN_A_ROW = 5  # then the site may be down (still_answers)
+FAILURES_IN_A_ROW = 5  # then the site may be down (outage)
 OUTAGE_WAITS = (60, 180, 300)  # seconds before asking a site again; after that, the rest waits for the next run
 GIVE_UP_AFTER = 3  # runs in which a file didn't answer; then it counts as gone
 TEXT_HEAD = 8000
@@ -200,15 +200,16 @@ def _from_doc(doc):
                href=doc["href"], term=term)
 
 
-def still_answers(fetcher, href):
-    """True once a file that was read before can be read again; False when it can't for several minutes."""
+def outage(fetcher, href):
+    """Asks for a file that was read before: "" when it answers, "over" when it does after a wait, "on" when it
+    doesn't for several minutes."""
     # The fragment isn't sent, but keeps the request from being answered by, or using up, the copy in fetcher.memo.
     for wait in (0, *OUTAGE_WAITS):
         if wait:
             time.sleep(wait)
         if fetcher.get(f"{href}#again", retries=1) is not None:
-            return True
-    return False
+            return "over" if wait else ""
+    return "on"
 
 
 def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN):
@@ -247,9 +248,13 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
                 if not answered:
                     failed[key] = unanswered + 1
                     if len(failed) >= FAILURES_IN_A_ROW:
-                        down = not (works and still_answers(fetcher, works))
-                        # With nothing that ever answered to ask for, count them, or they would stop every run.
-                        if not down or not works:
+                        # Without a file that ever answered there is nothing to ask for. Then they do count, or
+                        # the same five would stop every run.
+                        trouble = outage(fetcher, works) if works else "on"
+                        down = trouble == "on"
+                        if trouble and works:
+                            failed.clear()
+                        else:
                             count_failed()
                     continue
                 works = candidate.href
