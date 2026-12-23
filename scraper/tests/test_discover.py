@@ -346,6 +346,10 @@ def test_a_file_named_after_a_cross_listed_course_is_that_course():
     assert discover.course_in_text(text, known, "https://webdocs.gmu.edu/wp-content/uploads/HI-361_Syllabus.pdf") == "HI361"
     # Without the subject in the file name, the most-named code still wins.
     assert discover.course_in_text(text, known, "https://webdocs.gmu.edu/wp-content/uploads/361-syllabus.pdf") == "HAP361"
+    # Named after a course that left the catalog: the other course is its prerequisite.
+    text = "ACCT 330 Financial Accounting. Prerequisite: ACCT 203."
+    assert discover.course_in_text(text, {"ACCT203"}.__contains__, "https://x.gmu.edu/ACCT 330 Syllabus.pdf") is None
+    assert discover.course_in_text(text, {"ACCT203", "ACCT330"}.__contains__, "https://x.gmu.edu/ACCT 330 Syllabus.pdf") == "ACCT330"
 
 
 def test_a_blank_instructor_line_is_staff_not_the_next_label():
@@ -1014,3 +1018,21 @@ def test_outside_sites_give_only_links_that_look_like_courses():
     urls = discover.faculty_candidates(fetcher, cache=FakeCache(), people_pages=[people_url], pages_per_run=5)
     assert urls == ["https://pat-doe.org/english-324/", "https://pat-doe.org/files/f19.pdf"]
     assert not any("news.example.com" in url for url in fetcher.calls)
+
+
+def test_a_file_accepted_by_older_rules_is_judged_again_before_saving():
+    url = "http://mason.gmu.edu/~a/puad_syllabus.htm"
+    pages = {"showNumPages": b"1", "url=mason.gmu.edu": cdx(("20201001000000", url)), "/cdx/search/cdx": cdx()}
+    key = f"discover:file:{discover.canonical(url)}"
+    cache = FakeCache(catalog={"PUAD622"})
+    cache.pages[key] = {"syllabus": True, "codes": ["PUAD622"], "section": "All", "instructors": ["Staff"],
+                        "href": url, "season": "Fall", "year": 2006}
+    item, = discover.rows(FakeFetcher(pages), listings.SINCE, cache=cache, pages_per_run=100, sleep=lambda s: None)
+    parts = " Office hours: Monday. Grading: exam 50%, paper 50%. Required readings. Course schedule: Week 1, Week 2. "
+    assert item.accepts("PUAD 622 Program Evaluation Syllabus." + parts)
+    assert item.accepts("PUAD 622 Program Evaluation." + parts)  # never calls itself a syllabus
+    assert cache.pages[key]["syllabus"]
+    # PUAD 741 left the catalog; its syllabus names PUAD 622 further down.
+    assert not item.accepts("PUAD 741 Policy Analysis Syllabus." + parts + "x " * 900 + "Covered in PUAD 622.")
+    assert cache.pages[key]["syllabus"] is False
+    assert not item.accepts("Course Syllabi and Schedule. Skip to content. PUAD 622 Fall 2006")

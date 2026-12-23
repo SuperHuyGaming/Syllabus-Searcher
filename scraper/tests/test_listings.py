@@ -590,3 +590,15 @@ def test_a_file_found_on_the_web_never_removes_a_departments_copy(monkeypatch):
     store = FakeStore({"HEAL325": [official, found]})
     assert listings.save_one(store, None, item) == "saved"
     assert store.removed == [found]
+
+
+def test_a_file_is_judged_again_before_it_is_saved(monkeypatch):
+    monkeypatch.setattr(listings.sources, "fetch_file", lambda *a, **k: (PDF, None))
+    seen = []
+    item = listed("MATH113", FALL)
+    item.accepts = lambda text: seen.append(text) or False
+    store = FakeStore()
+    assert listings.save_one(store, None, item) == "unusable"
+    assert len(seen) == 1 and not store.saved and not store.saved_files
+    item.accepts = lambda text: True
+    assert listings.save_one(store, None, item) == "saved"
