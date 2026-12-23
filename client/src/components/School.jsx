@@ -50,8 +50,8 @@ export function SchoolProvider({ children }) {
     setSeen(fromAddress);
     if (fromAddress) setPicked(fromAddress);
   }
-  // Google and shared links open the professors and search pages without a school too.
-  const key = fromAddress || picked || (['/professors', '/search'].includes(pathname) ? DEFAULT_SCHOOL : null);
+  // Google and shared links open the professors page without a school too.
+  const key = fromAddress || picked || (pathname === '/professors' ? DEFAULT_SCHOOL : null);
 
   const { data } = useQuery({ queryKey: ['schools'], queryFn: api.schools, staleTime: 60 * 60 * 1000 });
   const schools = useMemo(() => (data?.schools?.length ? data.schools : [GMU]), [data]);

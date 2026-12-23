@@ -44,15 +44,13 @@ test.each([
   '/professors/russell-k',
   '/professors',
   '/search?course=CS310',
-  '/search',
-  '/search?q=python',
   '/topics/Python',
 ])('a first visit to %s opens it for GMU', async (address) => {
   schoolAt(address);
   expect(await screen.findByText('gmu')).toBeInTheDocument();
 });
 
-test.each(['/', '/upload', '/professors?school=nowhere'])('a first visit to %s assumes no school', async (address) => {
+test.each(['/', '/search', '/upload', '/search?q=python', '/professors?school=nowhere'])('a first visit to %s assumes no school', async (address) => {
   schoolAt(address);
   expect(await screen.findByText('none')).toBeInTheDocument();
 });
