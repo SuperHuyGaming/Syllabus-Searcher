@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from syllabus_scraper import seor, wayback
+from syllabus_scraper import seor, sources, wayback
 from syllabus_scraper.listings import SINCE, choose
 from syllabus_scraper.parse import Term
 
@@ -209,8 +209,6 @@ class TrickleResponse:
 
 
 def test_read_within_stops_a_trickling_answer():
-    from syllabus_scraper import sources
-
     ticks = iter([0, 1, 2, 500])
     res = TrickleResponse([b"a", b"b", b"c"])
     try:
@@ -225,9 +223,44 @@ def test_read_within_stops_a_trickling_answer():
     assert res._content == b"abc" and res.closed
 
 
-def test_fetcher_gives_up_on_a_slow_answer_and_retries(monkeypatch):
-    from syllabus_scraper import sources
+def test_a_fetcher_waits_as_long_as_a_busy_site_asks_but_not_after_the_last_try(monkeypatch):
+    slept = []
+    monkeypatch.setattr(sources.time, "sleep", slept.append)
 
+    class Busy:
+        status_code, headers = 503, {"Retry-After": "40"}
+
+        def close(self):
+            pass
+
+    class Session:
+        headers = {}
+
+        def get(self, url, **kwargs):
+            return Busy()
+
+    fetcher = sources.Fetcher(delay=1, session=Session())
+    assert fetcher.get("https://x.edu/a", retries=2) is None
+    assert slept == [1, 40, 1]
+    assert sources.retry_after(type("R", (), {"headers": {"Retry-After": "9999"}})) == sources.MAX_WAIT
+    assert sources.retry_after(type("R", (), {"headers": {"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"}}),
+                               now=lambda: 1445412470) == 10
+    assert sources.retry_after(None) == sources.retry_after(type("R", (), {"headers": {}})) == 0
+
+
+def test_files_kept_in_memory_have_a_limit(monkeypatch):
+    monkeypatch.setattr(sources, "MEMO_BYTES", 10)
+    fetcher = sources.Fetcher(delay=0)
+    for name in "abc":
+        fetcher.remember(name, type("R", (), {"content": b"12345"}))
+    assert list(fetcher.memo) == ["b", "c"]
+
+
+def test_two_digit_years():
+    assert [wayback.year_of(y) for y in ("99", "05", "26", "2014")] == [1999, 2005, 2026, 2014]
+
+
+def test_fetcher_gives_up_on_a_slow_answer_and_retries(monkeypatch):
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
 
     class Session:

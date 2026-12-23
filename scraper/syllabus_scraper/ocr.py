@@ -15,7 +15,7 @@ import logging
 import re
 import shutil
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
 
@@ -30,6 +30,7 @@ MAX_PAGES = 15  # grading, policies and the schedule are near the front
 DPI = 200
 MIN_OCR_CHARS = 500  # OCR text shorter than this isn't worth keeping
 ROOM_CHECK_EVERY = 25  # files between checks that the search-text database has room
+MISSING_DAYS = 30  # before trying a file again that didn't open, so that older ones get their turn
 
 
 def available():
@@ -41,6 +42,7 @@ def candidates(db, limit):
     """Text records too short to be a readable syllabus and not tried before, newest terms first."""
     query = {
         "ocr": {"$exists": False},
+        "ocrMissingAt": {"$not": {"$gt": _now() - timedelta(days=MISSING_DAYS)}},
         "$expr": {"$lt": [{"$strLenCP": {"$ifNull": ["$text", ""]}}, MIN_CHARS]},
     }
     cursor = db["syllabus_text"].find(query, {"text": 0}).sort("termKey", -1)
@@ -122,7 +124,9 @@ def run(store, fetcher, limit=50, preview=False, read=read_scan):
         if data is None:
             counts["missing"] += 1
             log.info("OCR: %s %s: file not found", file_id, label)
-            continue  # not marked: the file may be reachable next run
+            if not preview:
+                texts.update_one({"_id": file_id}, {"$set": {"ocrMissingAt": _now()}})
+            continue
         if not is_pdf(data):
             counts["not_pdf"] += 1
             if not preview:

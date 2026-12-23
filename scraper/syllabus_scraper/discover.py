@@ -36,11 +36,13 @@ import requests
 
 from . import docx
 from .listings import KEEP_ALL, Listed, dept_of
-from .parse import SEASONS, Row, Term, parse_term
-from .search import INSTRUCTOR_RE, SECTION_RE, UNKNOWN_TERM, is_listing_page, is_syllabus_text
+from .parse import SEASONS, Row, Term, parse_term, year_of
+from .names import instructor_in
+from .search import TEXT_HEAD, UNKNOWN_TERM, is_listing_page, is_syllabus_text, section_in
 from .sources import wayback_url
 from .store import detect_content_type
 from .text import extract_text
+from .unanswered import FAILURES_IN_A_ROW, GIVE_UP_AFTER, Unanswered
 from . import extra, schedule
 from .wayback import OLDEST, canonical, cdx_query
 
@@ -279,7 +281,11 @@ INDEX_PAGES_PER_RUN = 150
 # run moves on to reading the files found; the walk continues next run.
 INDEX_MINUTES = 20
 CLASSIFY_PER_RUN = 300
-TEXT_HEAD = 6000  # where a syllabus names its course and term
+CLASSIFY_MINUTES = 60  # reading files stops here, whatever the count
+# One more when files refused so far could pass, or were refused by mistake: they are then read once more, a few
+# each run. Files refused before 2 include those that only failed to download.
+RULES = 2
+REREAD_PER_RUN = 100
 CC_COLLINFO = "https://index.commoncrawl.org/collinfo.json"
 CC_DATA = "https://data.commoncrawl.org"
 CC_CRAWLS = 12  # newest crawls to read (about two years; each is ~11 gmu.edu blocks, read once)
@@ -317,13 +323,14 @@ assert set(SEASON_OF.values()) <= set(SEASONS)
 
 def url_term(url):
     """'syllabus-summer-2025.pdf' -> Summer 2025, '211syl_Fall2020.htm' -> Fall 2020, 'bio103_S19' -> Spring 2019."""
-    name = unquote(urlsplit(url).path)
-    for match in URL_TERM.finditer(name):
-        year = int(match.group(2))
-        year = year + 2000 if year < 100 else year
-        if 2000 <= year <= 2035:
-            return Term(SEASON_OF[match.group(1).lower()], year)
-    return None
+    best = None
+    for match in URL_TERM.finditer(unquote(urlsplit(url).path)):
+        season, year = match.groups()
+        # A written-out term before a short one: in "BIOL-103-F01-Spring-2026.pdf", F01 is the section.
+        clear = (len(year) == 4, len(season) > 1)
+        if 2000 <= year_of(year) <= 2035 and (best is None or clear > best[0]):
+            best = clear, Term(SEASON_OF[season.lower()], year_of(year))
+    return best and best[1]
 
 
 def course_in_text(text, known, url=""):
@@ -367,24 +374,12 @@ def looks_like_syllabus(text):
     return is_syllabus_text(text) or ("syllab" in head and is_syllabus_text(text + " grading"))
 
 
-# Words that follow "Instructor:" on a blank template ("Instructor:  Office Hours: ...") and aren't a name.
-NOT_A_NAME = {"office", "hours", "email", "e-mail", "phone", "tba", "tbd", "staff", "course", "class", "room",
-              "location", "section", "name", "contact", "information", "info", "website", "zoom", "virtual"}
-
-
 def instructor_in_text(text):
-    match = INSTRUCTOR_RE.search((text or "")[:TEXT_HEAD])
-    if not match:
-        return ["Staff"]
-    words = match.group(1).split()
-    if any(w.lower().strip(".") in NOT_A_NAME for w in words):
-        return ["Staff"]
-    return [f"{words[-1]}, {' '.join(words[:-1])}"]
+    return [instructor_in((text or "")[:TEXT_HEAD]) or "Staff"]
 
 
 def section_in_text(text):
-    match = SECTION_RE.search((text or "")[:TEXT_HEAD])
-    return match.group(1).upper() if match else "All"
+    return section_in(text) or "All"
 
 
 def wanted(original, allowlist=None):
@@ -413,6 +408,15 @@ def _age_ok(when, days, now):
 def _has_budget(budget):
     """budget = [index pages left, monotonic deadline (optional)]."""
     return budget[0] > 0 and (len(budget) < 2 or time.monotonic() < budget[1])
+
+
+def _saved_pages(cache, prefix):
+    """key -> saved page, for the many keys that start with `prefix`: one query instead of one for each."""
+    if cache is None:
+        return lambda key: None
+    if not hasattr(cache, "listing_pages"):
+        return cache.listing_page
+    return {doc["_id"]: doc for doc in cache.listing_pages(prefix)}.get
 
 
 def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=time.sleep,
@@ -463,8 +467,9 @@ def walk(fetcher, url, match, budget, cache=None, memory=None, now=None, sleep=t
         elif not state:
             return None
     found = []
+    pages = _saved_pages(cache, f"{key}:") if cache is not None else load
     for i in range(total or state.get("pages") or 0):
-        found.extend(tuple(r) for r in (load(f"{key}:{i}") or {}).get("rows", []))
+        found.extend(tuple(r) for r in (pages(f"{key}:{i}") or {}).get("rows", []))
     return found
 
 
@@ -1154,8 +1159,8 @@ def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_R
                faculty_hosts=None, seeds=None, cc_crawls=None, cc_blocks_per_run=CC_BLOCKS_PER_RUN,
                chhs_paths=None, people_pages=None, faculty_pages_per_run=FACULTY_PAGES_PER_RUN):
     """{canonical url: newest capture timestamp} for every syllabus-looking file found so far.
-    Common Crawl runs first under its own deadline, then known hosts and the whole gmu.edu index,
-    then faculty hosts by file name, then faculty personal pages under FACULTY_MINUTES.
+    Common Crawl runs first under its own deadline, then known hosts, faculty hosts by file name and
+    the whole gmu.edu index, then faculty personal pages under FACULTY_MINUTES.
     Common Crawl URLs, faculty-page links and seeds have no capture (None): they are read live only."""
     faculty_hosts = FACULTY_HOSTS if faculty_hosts is None else faculty_hosts
     seeds = SEEDS if seeds is None else seeds
@@ -1168,9 +1173,10 @@ def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_R
             found.setdefault(canonical(url), None)
     budget = [pages_per_run, time.monotonic() + INDEX_MINUTES * 60]
     targets = [(f"{host}/", "prefix", SYLLABUS_URL, "", None, None) for host in hosts]
-    targets += [("gmu.edu", "domain", SYLLABUS_URL, "", None, None)]
     targets += [(f"{host}/", "prefix", FILE_NAME_URL, "names", None, None) for host in faculty_hosts]
     targets += [(path, "prefix", FILE_NAME_URL, "2008-2015", 2008, 2015) for path in chhs_paths]
+    # Thousands of index pages: last, or it uses up every run's budget for months.
+    targets += [("gmu.edu", "domain", SYLLABUS_URL, "", None, None)]
     for url, match, pattern, name, from_year, to_year in targets:
         rows = walk(fetcher, url, match, budget, cache=cache, memory=memory, now=now, sleep=sleep,
                     pattern=pattern, name=name, from_year=from_year, to_year=to_year)
@@ -1219,13 +1225,16 @@ def _download(fetcher, url, timestamp):
 
 
 def classify(fetcher, url, timestamp, known):
-    """A Row for the file if it is a syllabus of a catalog course, else None. Keeps the download
-    in fetcher.memo so saving it doesn't download it again."""
+    """(href, Row or None): the address that answered, None when neither the site nor the archive did, and a Row
+    if the file is a syllabus of a catalog course. Keeps the download in fetcher.memo so saving it doesn't
+    download it again."""
     if is_listing_page(url):
-        return None
+        return url, None
     href, res, data = _download(fetcher, url, timestamp)
-    if data is None:
-        return None
+    return href, _row_of(fetcher, url, href, res, data, known) if data else None
+
+
+def _row_of(fetcher, url, href, res, data, known):
     readable = docx.to_html(data) if docx.is_docx(data) else data
     hdr_ct = (getattr(res, "headers", None) or {}).get("Content-Type")
     content_type = detect_content_type(readable or b"", url, header_content_type=hdr_ct) if readable else None
@@ -1248,7 +1257,7 @@ def classify(fetcher, url, timestamp, known):
 
 def _to_doc(row):
     if row is None:
-        return {"syllabus": False}
+        return {"syllabus": False, "rules": RULES}
     known_term = row.term is not UNKNOWN_TERM
     return {"syllabus": True, "codes": row.codes, "section": row.section, "instructors": row.instructors,
             "href": row.href, "season": row.term.season if known_term else None,
@@ -1276,18 +1285,37 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
         return known_codes[code]
 
     found = candidates(fetcher, cache=cache, pages_per_run=pages_per_run, sleep=sleep)
-    read, waiting, syllabi, not_syllabi = 0, 0, 0, 0
-    for url, timestamp in sorted(found.items(), key=lambda item: item[1] or "9", reverse=True):
+    read, reread, waiting, syllabi, not_syllabi = 0, 0, 0, 0, 0
+    docs = _saved_pages(cache, "discover:file:")
+    silent = Unanswered(fetcher, lambda key, times: cache is not None and cache.save_listing_page(key, {"unanswered": times}))
+    deadline = time.monotonic() + CLASSIFY_MINUTES * 60
+    queue = sorted(found.items(), key=lambda item: item[1] or "9", reverse=True)
+    # A file read in an earlier run tells an outage from a few dead links at the start of this one.
+    before = (docs(f"discover:file:{url}") or {} for url in found)
+    silent.works = next((doc["href"] for doc in before if "web.archive.org/" in (doc.get("href") or "")), None)
+    again = set()
+    for url, timestamp in queue:
         key = f"discover:file:{url}"
-        doc = cache.listing_page(key) if cache is not None else None
-        if doc is None:
-            if read >= classify_per_run:
+        doc = docs(key)
+        old = doc is not None and doc.get("syllabus") is False and doc.get("rules", 1) < RULES
+        if old and url not in again:
+            again.add(url)
+            queue.append((url, timestamp))  # after the new files
+            continue
+        unanswered = (doc or {}).get("unanswered", 0)
+        if doc is None or old or 0 < unanswered < GIVE_UP_AFTER:
+            if read >= classify_per_run or (old and reread >= REREAD_PER_RUN) or silent.down or time.monotonic() > deadline:
                 waiting += 1
                 continue
             read += 1
-            row = classify(fetcher, url, timestamp, known)
+            reread += old
+            href, row = classify(fetcher, url, timestamp, known)
+            if href is None:
+                silent.missed(key, unanswered + 1)
+                continue
             if cache is not None:
                 cache.save_listing_page(key, _to_doc(row))
+            silent.answered(href)
         else:
             row = _from_doc(doc)
         if row is None:
@@ -1299,5 +1327,8 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
             continue
         syllabi += 1
         yield Listed(row, timestamp)
+    silent.finish()
+    if silent.down:
+        log.warning("discover: %d files in a row didn't answer; the rest waits for the next run", FAILURES_IN_A_ROW)
     log.info("discover: %d candidate files, %d read this run, %d wait for the next run; %d syllabi, %d not syllabi",
              len(found), read, waiting, syllabi, not_syllabi)

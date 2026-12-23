@@ -11,6 +11,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+FALLBACK = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"  # a second copy of a text box
 
 
 def is_docx(data):
@@ -23,9 +24,26 @@ def is_docx(data):
         return False
 
 
+def _nodes(node):
+    for child in node:
+        if child.tag != FALLBACK:
+            yield child
+            yield from _nodes(child)
+
+
+def _blocks(parent, tag):
+    """The `tag` children of `parent`, and those inside its content controls (form fields of templates)."""
+    for child in parent:
+        if child.tag == f"{W}sdt":
+            content = child.find(f"{W}sdtContent")
+            yield from _blocks(content, tag) if content is not None else ()
+        elif child.tag in tag:
+            yield child
+
+
 def _paragraph(p):
     parts = []
-    for node in p.iter():
+    for node in _nodes(p):
         if node.tag == f"{W}t" and node.text:
             parts.append(html.escape(node.text))
         elif node.tag == f"{W}tab":
@@ -42,9 +60,9 @@ def _style(p):
 
 def _table(tbl):
     rows = []
-    for tr in tbl.findall(f"{W}tr"):
+    for tr in _blocks(tbl, {f"{W}tr"}):
         cells = []
-        for tc in tr.findall(f"{W}tc"):
+        for tc in _blocks(tr, {f"{W}tc"}):
             text = "<br>".join(t for t in (_paragraph(p) for p in tc.iter(f"{W}p")) if t)
             cells.append(f"<td>{text}</td>")
         rows.append(f"<tr>{''.join(cells)}</tr>")
@@ -56,13 +74,17 @@ def to_html(data, title="Syllabus"):
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             root = ET.fromstring(zf.read("word/document.xml"))
+            headers = [ET.fromstring(zf.read(name)) for name in sorted(zf.namelist())
+                       if name.startswith("word/header") and name.endswith(".xml")]
     except (zipfile.BadZipFile, KeyError, ET.ParseError):
         return None
     body = root.find(f"{W}body")
     if body is None:
         return None
-    out = []
-    for child in body:
+    # The page header often names the course and the term. Pages can have several alike.
+    top = dict.fromkeys(_paragraph(p) for header in headers for p in header.iter(f"{W}p"))
+    out = [f"<p>{text}</p>" for text in top if text]
+    for child in _blocks(body, {f"{W}p", f"{W}tbl"}):
         if child.tag == f"{W}p":
             text = _paragraph(child)
             if not text:

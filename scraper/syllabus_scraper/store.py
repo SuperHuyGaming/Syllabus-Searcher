@@ -18,8 +18,7 @@ from boto3.dynamodb.conditions import Attr, Key
 from pymongo import MongoClient, ReplaceOne, UpdateOne
 
 from . import doc
-from .names import full_name, needs_full_name
-from .search import INSTRUCTOR_RE
+from .names import full_name, instructor_in, needs_full_name
 from .pdf import PdfMaker
 from .pool import Pool, pool_uris, text_full
 from .schools import DEFAULT_SCHOOL, school_code
@@ -37,11 +36,8 @@ def named_instructors(offering, listed, text):
     and for a source that only says "Staff", the "Instructor: Becky James" line of the syllabus
     ("James, Becky"). Keeps the listed names when the syllabus doesn't say."""
     if listed == ["Staff"] and offering.get("source") in NAMELESS_SOURCES:
-        match = INSTRUCTOR_RE.search((text or "")[:NAME_HEAD])
-        if match:
-            words = match.group(1).split()
-            return [f"{words[-1]}, {' '.join(words[:-1])}"]
-        return listed
+        name = instructor_in((text or "")[:NAME_HEAD])
+        return [name] if name else listed
     return [(full_name(n, text) if needs_full_name(n) else None) or n for n in listed]
 
 
@@ -310,6 +306,10 @@ class Store:
     def listing_page(self, url):
         """Rows read earlier from an archived listing page that never changes (syllabus_scraper/cehd.py)."""
         return self.db["listing_pages"].find_one({"_id": url})
+
+    def listing_pages(self, prefix):
+        """Every page saved under a key that starts with `prefix`."""
+        return self.db["listing_pages"].find({"_id": {"$gte": prefix, "$lt": prefix + "\U0010ffff"}})
 
     def save_listing_page(self, url, doc):
         self.db["listing_pages"].replace_one({"_id": url}, {"_id": url, **doc}, upsert=True)

@@ -172,6 +172,9 @@ def test_url_term():
     assert discover.url_term("https://mason.gmu.edu/~alaemmer/bio103/syllabus-summer-2025.pdf") == Term("Summer", 2025)
     assert discover.url_term("https://mason.gmu.edu/~grobert1/211syl_Fall2020.htm") == Term("Fall", 2020)
     assert discover.url_term("https://mason.gmu.edu/~x/bio103_S19.pdf") == Term("Spring", 2019)
+    # F01 and S02 are sections when the term is written out.
+    assert discover.url_term("https://mason.gmu.edu/~x/BIOL-103-F01-Spring-2026.pdf") == Term("Spring", 2026)
+    assert discover.url_term("https://x.gmu.edu/2025/08/MUSI-100-S02-Fall-2025.pdf") == Term("Fall", 2025)
     assert discover.url_term("https://mason.gmu.edu/~kdavies/211SYL-07.html") is None
 
 
@@ -189,7 +192,7 @@ def test_wanted_skips_other_sources_and_non_documents():
 def test_classify_reads_the_file_and_keeps_it_for_saving():
     url = "https://mason.gmu.edu/~grobert1/211syl_Fall2020.htm"
     fetcher = FakeFetcher({url: SYLLABUS_HTML})
-    row = discover.classify(fetcher, url, "20201001000000", lambda c: c in {"CHEM211", "MATH105"})
+    _, row = discover.classify(fetcher, url, "20201001000000", lambda c: c in {"CHEM211", "MATH105"})
     assert row.codes == ["CHEM211"] and row.term == Term("Fall", 2020) and row.section == "002"
     assert row.href == url and row.source == "gmu-discover"
     # Saving gets the same response without a second download.
@@ -200,13 +203,13 @@ def test_classify_falls_back_to_the_archive_and_rejects_non_syllabi():
     url = "https://mason.gmu.edu/~x/bio103.pdf"
     archived = "https://web.archive.org/web/20190101000000id_/" + url
     fetcher = FakeFetcher({archived: SYLLABUS_HTML.replace(b"Fall 2020", b"")})
-    row = discover.classify(fetcher, url, "20190101000000", lambda c: c == "CHEM211")
+    _, row = discover.classify(fetcher, url, "20190101000000", lambda c: c == "CHEM211")
     assert row.href == archived and row.term is UNKNOWN_TERM
 
     news = b"<html><body>CHEM 211 students win award. Read more news.</body></html>"
-    assert discover.classify(FakeFetcher({url: news}), url, "2019", lambda c: True) is None
+    assert discover.classify(FakeFetcher({url: news}), url, "2019", lambda c: True)[1] is None
     not_catalog = FakeFetcher({url: SYLLABUS_HTML})
-    assert discover.classify(not_catalog, url, "2019", lambda c: False) is None
+    assert discover.classify(not_catalog, url, "2019", lambda c: False)[1] is None
 
 
 # ---------- candidates and the run ----------
@@ -233,7 +236,7 @@ def test_rows_reads_each_file_once_and_caps_a_run():
     first = list(discover.rows(fetcher, listings.SINCE, cache=cache, classify_per_run=2, pages_per_run=100))
     # Newest captures first: c and b read this run, a waits.
     assert [i.row.term.label for i in first] == ["Spring 2021"]
-    assert cache.pages[f"discover:file:{b}"] == {"_id": f"discover:file:{b}", "syllabus": False}
+    assert cache.pages[f"discover:file:{b}"] == {"_id": f"discover:file:{b}", "syllabus": False, "rules": discover.RULES}
 
     fetcher = FakeFetcher(pages)
     second = list(discover.rows(fetcher, listings.SINCE, cache=cache, classify_per_run=2, pages_per_run=100))
@@ -332,7 +335,7 @@ def test_faculty_hosts_get_their_own_walk_and_seeds_are_read_live_only(monkeypat
     assert "discover:index:prefix:people.cs.gmu.edu/" not in cache.pages
 
     fetcher = FakeFetcher({})
-    assert discover.classify(fetcher, seed, None, lambda c: True) is None
+    assert discover.classify(fetcher, seed, None, lambda c: True)[1] is None
     assert fetcher.calls == [seed]  # no archive copy to fall back to
 
 
@@ -353,7 +356,7 @@ def test_a_term_in_the_file_name_beats_a_date_in_the_text():
     # The text's first date is an old revision; the file is for Spring 2026.
     html = SYLLABUS_HTML.replace(b"Fall 2020", b"revised Fall 2025")
     url = "https://webdocs.gmu.edu/wp-content/uploads/CHEM-211-Syllabus_Spring_2026.pdf"
-    row = discover.classify(FakeFetcher({url: html}), url, "20260101000000", lambda c: c in {"CHEM211", "MATH105"})
+    _, row = discover.classify(FakeFetcher({url: html}), url, "20260101000000", lambda c: c in {"CHEM211", "MATH105"})
     assert row.codes == ["CHEM211"] and row.term == Term("Spring", 2026)
 
 
@@ -660,7 +663,7 @@ def test_rejects_catalog_and_cehd_course_description_pages():
         assert not discover.wanted(url)
         assert search.is_listing_page(url)
         fetcher = FakeFetcher({url: SYLLABUS_HTML})
-        assert discover.classify(fetcher, url, "20240101000000", lambda _: True) is None
+        assert discover.classify(fetcher, url, "20240101000000", lambda _: True)[1] is None
         assert fetcher.calls == []
 
 
@@ -849,3 +852,66 @@ def test_biology_in_hosts_and_chhs_paths_walked_2008_to_2015():
                                 chhs_paths=["chhs.gmu.edu/nursing/"], sleep=lambda _: None)
     assert found == {"https://chhs.gmu.edu/nursing/nurs310.pdf": "20120101000000"}
     assert any("from=2008" in c and "to=2015" in c for c in fetcher.calls)
+
+
+def test_a_file_that_only_failed_to_download_is_read_in_a_later_run(monkeypatch):
+    monkeypatch.setattr(discover.time, "sleep", lambda _: None)
+    url = "https://mason.gmu.edu/~a/chem211_syllabus.htm"
+    old = "https://mason.gmu.edu/~b/chem211_syllabus.htm"
+    monkeypatch.setattr(discover, "candidates", lambda *args, **kwargs: {url: "20201001000000", old: "20190101000000"})
+    cache = FakeCache(catalog={"CHEM211"})
+    # Saved before refusals said by which rules: it may only have failed to download.
+    cache.save_listing_page(f"discover:file:{old}", {"syllabus": False})
+    assert list(discover.rows(FakeFetcher({}), listings.SINCE, cache=cache)) == []
+    assert cache.pages[f"discover:file:{url}"]["unanswered"] == 1
+    found = list(discover.rows(FakeFetcher({url: SYLLABUS_HTML, old: SYLLABUS_HTML}), listings.SINCE, cache=cache))
+    assert len(found) == 2
+    again = FakeFetcher({})
+    assert len(list(discover.rows(again, listings.SINCE, cache=cache))) == 2 and again.calls == []
+
+
+def test_a_file_that_never_answers_is_given_up(monkeypatch):
+    url = "https://mason.gmu.edu/~a/chem211_syllabus.htm"
+    monkeypatch.setattr(discover, "candidates", lambda *args, **kwargs: {url: None})
+    cache, fetcher = FakeCache(catalog={"CHEM211"}), FakeFetcher({})
+    for _ in range(5):
+        assert list(discover.rows(fetcher, listings.SINCE, cache=cache)) == []
+    assert fetcher.calls == [url] * discover.GIVE_UP_AFTER
+
+
+def test_docx_form_fields_headers_and_text_boxes_are_read():
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+    par = lambda text: f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"  # noqa: E731
+    field = lambda inner: f"<w:sdt><w:sdtPr/><w:sdtContent>{inner}</w:sdtContent></w:sdt>"  # noqa: E731
+    box = f"<w:p><mc:AlternateContent><mc:Choice><w:r><w:t>Box</w:t></w:r></mc:Choice><mc:Fallback><w:r><w:t>Box</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p>"
+    row = "<w:tbl>" + field("<w:tr><w:tc>" + par("Week 1") + "</w:tc></w:tr>") + "</w:tbl>"
+    body = field(par("Instructor: Jane Smith")) + box + row
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        zf.writestr("word/document.xml", f"<w:document {w} {mc}><w:body>{body}</w:body></w:document>")
+        zf.writestr("word/header1.xml", f"<w:hdr {w}>{par('BIOL 580 Fall 2024')}</w:hdr>")
+        zf.writestr("word/header2.xml", f"<w:hdr {w}>{par('BIOL 580 Fall 2024')}</w:hdr>")
+    page = docx.to_html(buffer.getvalue()).decode()
+    assert page.count("BIOL 580 Fall 2024") == 1 and page.count("Box") == 1
+    assert "Instructor: Jane Smith" in page and "<td>Week 1</td>" in page
+
+
+def test_dead_links_at_the_start_do_not_stop_the_run(monkeypatch):
+    monkeypatch.setattr("syllabus_scraper.unanswered.time.sleep", lambda _: None)
+    old, new = "https://mason.gmu.edu/~b/chem211_syllabus.htm", "https://mason.gmu.edu/~c/chem211_syllabus.htm"
+    dead = [f"https://mason.gmu.edu/~a{i}/chem211_syllabus.htm" for i in range(6)]
+    found = {**dict.fromkeys(dead), new: "20190101000000", old: "20180101000000"}
+    monkeypatch.setattr(discover, "candidates", lambda *args, **kwargs: found)
+    cache = FakeCache(catalog={"CHEM211"})
+    saved = discover.wayback_url("20180101000000", old)
+    cache.save_listing_page(f"discover:file:{old}", {
+        "syllabus": True, "codes": ["CHEM211"], "section": "All", "instructors": ["Staff"], "href": saved,
+        "season": "Fall", "year": 2018})
+
+    class Archive(FakeFetcher):
+        def get(self, url, retries=3):
+            return super().get(url.removesuffix("#again"), retries)
+
+    assert len(list(discover.rows(Archive({saved: SYLLABUS_HTML, new: SYLLABUS_HTML}), listings.SINCE, cache=cache))) == 2
+    assert cache.pages[f"discover:file:{dead[0]}"]["unanswered"] == 1

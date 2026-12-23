@@ -35,3 +35,26 @@ def test_web_pages_must_mention_their_course():
     assert mentions_course(syllabus, "text/html; charset=utf-8", ["CS405"])
     assert not mentions_course(redirect, "text/html; charset=utf-8", ["CS405"])
     assert mentions_course(b"%PDF-1.7 scanned", "application/pdf", ["CS405"])
+
+
+def test_joined_letters_are_split_and_a_utf8_page_is_read_as_one():
+    assert extract_text("<p>o\ufb03ce hours, \ufb01nal</p>".encode(), "text/html") == "office hours, final"
+    page = '<meta http-equiv="Content-Type" content="text/html; charset=windows-1252"><p>Miércoles</p>'
+    assert extract_text(page.encode("utf-8"), "text/html") == "Miércoles"
+    assert extract_text(page.encode("windows-1252"), "text/html") == "Miércoles"
+
+
+def test_one_bad_page_does_not_lose_the_others(monkeypatch):
+    from syllabus_scraper import text
+
+    class Page:
+        def __init__(self, words):
+            self.words = words
+
+        def extract_text(self):
+            if self.words is None:
+                raise ValueError("broken font")
+            return self.words
+
+    monkeypatch.setattr(text, "PdfReader", lambda data: type("R", (), {"pages": [Page("Week 1"), Page(None), Page("Week 3")]}))
+    assert extract_text(b"%PDF", "application/pdf") == "Week 1 Week 3"

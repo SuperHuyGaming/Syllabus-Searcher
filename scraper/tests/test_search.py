@@ -156,6 +156,12 @@ class FakeResponse:
     def json(self):
         return self._json
 
+    def iter_content(self, size):
+        yield self.content
+
+    def close(self):
+        pass
+
 
 class FakeSession:
     def __init__(self, search_responses=None, downloads=None):
@@ -165,7 +171,7 @@ class FakeSession:
         self.search_calls = []
         self.download_calls = []
 
-    def get(self, url, params=None, timeout=30):
+    def get(self, url, params=None, timeout=30, stream=False):
         if url == search.CUSTOM_SEARCH_URL:
             q = params["q"]
             self.search_calls.append(dict(params))
@@ -300,7 +306,7 @@ class ErrorSession(FakeSession):
         self.status = status
         self.body = {"error": {"code": status, "message": message, "errors": [{"reason": reason}]}}
 
-    def get(self, url, params=None, timeout=30):
+    def get(self, url, params=None, timeout=30, stream=False):
         if url == search.CUSTOM_SEARCH_URL:
             self.search_calls.append(dict(params))
             return FakeResponse(self.status, json_data=self.body)
@@ -482,7 +488,7 @@ def test_run_search_host_policies_hints_wayback_dedupe_and_politeness(monkeypatc
     assert by_url[gmu_url].source == "gmu-search"
     assert by_url[gmu_url].term.label == "Fall 2024"
     assert by_url[gmu_url].section == "002"
-    assert by_url[gmu_url].instructors == ["Jane Doe"]
+    assert by_url[gmu_url].instructors == ["Doe, Jane"]
     # CS 321 DOCX had no term in text -> picked up "Spring 2024" from snippet!
     assert by_url[github_url].term.label == "Spring 2024"
     assert by_url[github_url].source == "gmu-search"
@@ -750,11 +756,14 @@ def test_a_redirect_to_another_site_is_not_downloaded():
         headers = {"Content-Type": "application/pdf"}
         url = "https://www.studocu.com/document/1"
 
+        def close(self):
+            pass
+
     class Session:
-        def get(self, url, timeout=30):
+        def get(self, url, timeout=30, stream=False):
             return Res()
 
-    assert search._download(Session(), "https://cs.gmu.edu/a.pdf", 0, lambda _: None) == (None, None)
+    assert search._download(Session(), "https://cs.gmu.edu/a.pdf", 0, lambda _: None) == (None, None, 404)
 
 
 def test_the_subject_and_number_must_appear_together():
@@ -792,7 +801,7 @@ class GeminiSession(TavilySession):
                   for query, found in self.gemini_sources.items() if query in prompt for uri, title in found]
         return FakeResponse(200, json_data={"candidates": [{"groundingMetadata": {"groundingChunks": chunks}}]})
 
-    def get(self, url, params=None, timeout=30, allow_redirects=True):
+    def get(self, url, params=None, timeout=30, allow_redirects=True, stream=False):
         if url in self.redirects:
             assert allow_redirects is False  # the redirect itself is never opened
             return FakeResponse(302, headers={"Location": self.redirects[url]})
@@ -883,7 +892,7 @@ class EngineSession(FakeSession):
             search.KEENABLE_URL: {"results": [{"url": hit["u"], "title": hit["t"], "snippet": "s"}]},
         }[url])
 
-    def get(self, url, params=None, timeout=30, headers=None):
+    def get(self, url, params=None, timeout=30, headers=None, stream=False):
         if url in (search.SERPAPI_URL, search.JINA_URL):
             return self._answer(url, params["q"], headers or {"api_key": params.get("api_key")})
         return super().get(url, params=params, timeout=timeout)
@@ -1535,3 +1544,63 @@ def test_engine_out_of_quota_does_not_stop_the_others(monkeypatch, caplog):
                           session=FakeSession(), sleep=lambda s: None, now=now)
     assert "search: Tavily quota used up until 2027-01-01" in caplog.text
     assert len(asked) == 1
+
+
+@pytest.mark.parametrize("status, remembered", [(503, False), (429, False), (404, True)])
+def test_a_download_that_failed_for_now_is_tried_again_later(status, remembered):
+    class Session(FakeSession):
+        def get(self, url, **kwargs):
+            return FakeResponse(status)
+
+    class Rejects(dict):
+        def find_one(self, query):
+            return self.get(query["_id"])
+
+        def replace_one(self, query, doc, upsert=False):
+            self[query["_id"]] = doc
+
+        def create_index(self, *args, **kwargs):
+            pass
+
+    class Store:
+        db = {"search_rejects": Rejects()}
+
+        def is_curated(self, url):
+            return False
+
+        def file_for(self, url):
+            return None
+
+    Store.db["search_rejects"].clear()
+    url = "https://mason.gmu.edu/~a/CS310.pdf"
+    assert search._download(Session(), url, 0, lambda _: None) == (None, None, status)
+    search._process_result(Store(), Session(), {"link": url, "title": "", "snippet": ""}, school="gmu", display_code="CS 310",
+                           compact_code="CS310", delay=0, sleep=lambda _: None, now=None, seen_urls=set(),
+                           seen_hashes=set(), reasons={})
+    assert bool(Store.db["search_rejects"]) is remembered
+
+
+def test_one_assignment_is_not_a_syllabus():
+    rest = "Grading: correctness 60%, style 20%, tests 20%. See the textbook, chapter 5. Late work loses 10% a day."
+    assert not search.is_syllabus_text("CS 310 Data Structures - Homework 3. " + rest)
+    assert not search.is_syllabus_text("CS 310 Study Guide for the midterm. " + rest)
+    assert search.is_syllabus_text("CS 310 Data Structures. Homework 30%, exams 70%. " + rest)
+    assert search.is_syllabus_text("CS 310 Syllabus. Homework 1 is due in week 2. " + rest)
+
+
+def test_catalog_pages_of_departments_are_listings_but_old_course_pages_are_not():
+    assert search.is_listing_page("https://economics.gmu.edu/courses/econ306")
+    assert search.is_listing_page("https://history.gmu.edu/courses/hist-615/course_sections/57437")
+    assert not search.is_listing_page("https://ece.gmu.edu/courses/ECE545/index.html")
+
+
+@pytest.mark.parametrize("text, section", [
+    ("NURS 701-001: Health Policy. In compliance with Section 504 of the Rehabilitation Act", "001"),
+    ("LAW 625-002 Antitrust. Sec. 102 of the Clayton Act", "002"),
+    ("CS 310 Section 003. Section 508 applies", "003"),
+    ("CHEM 211 Section DL1", "DL1"),
+    ("Section 504 of the Rehabilitation Act", None),
+    ("Read CS 330-331 first", None),
+])
+def test_the_section_is_not_a_law(text, section):
+    assert search.section_in(text) == section

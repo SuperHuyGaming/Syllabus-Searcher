@@ -29,7 +29,7 @@ import requests
 
 from .cos import parse_name
 from .listings import KEEP_ALL, Listed, dept_of
-from .parse import Row, Term
+from .parse import Row, Term, year_of
 from .sources import CDX, wayback_url
 
 log = logging.getLogger("scraper")
@@ -62,11 +62,6 @@ SEASON_WORDS = {
 
 def season_of(text):
     return SEASON_WORDS.get((text or "").lower())
-
-
-def year_of(text):
-    year = int(text)
-    return 2000 + year if year < 100 else year
 
 
 def path_of(url):
@@ -196,7 +191,7 @@ def cdx_query(fetcher, params, label, tries=CDX_TRIES, sleep=time.sleep):
     url = requests.Request("GET", CDX, params=params).prepare().url
     pause = OFFLINE_PAUSE
     for attempt in range(tries):
-        res = fetcher.get(url)
+        res = fetcher.get(url, retries=1)  # the longer waits here are the retries
         try:
             answer = res.json() if res is not None else None
         except ValueError:  # the "Temporarily Offline" HTML page, sent with status 200
