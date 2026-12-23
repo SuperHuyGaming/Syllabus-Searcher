@@ -27,6 +27,7 @@ from .parse import Row, Term, parse_term
 from .search import UNKNOWN_TERM, _should_skip_course
 from .store import detect_content_type
 from .text import extract_text
+from .unanswered import FAILURES_IN_A_ROW, GIVE_UP_AFTER, Unanswered
 from .wayback import OLDEST
 
 log = logging.getLogger("scraper")
@@ -34,9 +35,6 @@ log = logging.getLogger("scraper")
 READS_PER_RUN = 400  # under two hours when the archive takes 15 seconds a file
 TRIES_PER_COURSE = 4  # files read for one course in one run
 DRY_READS = 8  # without a database there are no missing courses to aim at, so only a few are read
-FAILURES_IN_A_ROW = 5  # then the site may be down (outage)
-OUTAGE_WAITS = (60, 180, 300)  # seconds before asking a site again; after that, the rest waits for the next run
-GIVE_UP_AFTER = 3  # runs in which a file didn't answer; then it counts as gone
 TEXT_HEAD = 8000
 # One more when files refused so far could pass: each is then read once more.
 RULES = 3
@@ -236,20 +234,6 @@ def _from_doc(doc):
                href=doc["href"], term=term)
 
 
-def outage(fetcher, href, waits):
-    """Asks for a file that was read before: "" when it answers, "over" when it does after a wait, "on" when it
-    never does. Uses up `waits`, so all the waiting in one run has an end."""
-    # The fragment isn't sent, but keeps the request from being answered by, or using up, the copy in fetcher.memo.
-    again = f"{href}#again"
-    if fetcher.get(again, retries=1) is not None:
-        return ""
-    while waits:
-        time.sleep(waits.pop(0))
-        if fetcher.get(again, retries=1) is not None:
-            return "over"
-    return "on"
-
-
 def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN):
     """Listed rows, at most one per course: the best-ranked file of each that passes both checks.
     Courses with the best files come first, so a run's budget goes to real syllabi before proposals."""
@@ -259,15 +243,7 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
     budget = reads_per_run if cache is not None else min(reads_per_run, DRY_READS)
     read = found = 0
     waiting = set()
-    # Files that didn't answer since one last did. They count as "unanswered" only once the site is known to be
-    # up, so an outage never counts against them.
-    failed, works, down, waits = {}, None, False, list(OUTAGE_WAITS)
-
-    def count_failed():
-        for key, times in failed.items():
-            if cache is not None:
-                cache.save_listing_page(key, {"unanswered": times})
-        failed.clear()
+    silent = Unanswered(fetcher, lambda key, times: cache is not None and cache.save_listing_page(key, {"unanswered": times}))
 
     for code, files in sorted(by_course.items(), key=lambda kv: max(c.rank for c in kv[1]), reverse=True):
         title = cache.course_title(code) if cache is not None and hasattr(cache, "course_title") else ""
@@ -280,26 +256,16 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
                 doc = None
             unanswered = (doc or {}).get("unanswered", 0)
             if doc is None or 0 < unanswered < GIVE_UP_AFTER:
-                if read >= budget or tries >= TRIES_PER_COURSE or down:
+                if read >= budget or tries >= TRIES_PER_COURSE or silent.down:
                     waiting.add(code)
                     break
                 read += 1
                 tries += 1
                 answered, row = check(fetcher, candidate, title, changes_topic)
                 if not answered:
-                    failed[key] = unanswered + 1
-                    if len(failed) >= FAILURES_IN_A_ROW:
-                        # Without a file that ever answered there is nothing to ask for. Then they do count, or
-                        # the same five would stop every run.
-                        trouble = outage(fetcher, works, waits) if works else "on"
-                        down = trouble == "on"
-                        if trouble and works:
-                            failed.clear()
-                        else:
-                            count_failed()
+                    silent.missed(key, unanswered + 1)
                     continue
-                works = candidate.href
-                count_failed()
+                silent.answered(candidate.href)
                 if cache is not None:
                     cache.save_listing_page(key, _to_doc(row))
             else:
@@ -310,9 +276,8 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
             found += 1
             yield Listed(row, candidate.timestamp)
             break
-    if failed and not down and (not works or not outage(fetcher, works, [])):
-        count_failed()
-    if down:
+    silent.finish()
+    if silent.down:
         log.warning("%s: %d files in a row didn't answer; the rest waits for the next run", name, FAILURES_IN_A_ROW)
     log.info("%s: %d courses have files, %d files read this run, %d full syllabi, %d courses wait for the next run",
              name, len(by_course), read, found, len(waiting))

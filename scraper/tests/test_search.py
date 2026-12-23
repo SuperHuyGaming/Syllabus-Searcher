@@ -156,6 +156,12 @@ class FakeResponse:
     def json(self):
         return self._json
 
+    def iter_content(self, size):
+        yield self.content
+
+    def close(self):
+        pass
+
 
 class FakeSession:
     def __init__(self, search_responses=None, downloads=None):
@@ -165,7 +171,7 @@ class FakeSession:
         self.search_calls = []
         self.download_calls = []
 
-    def get(self, url, params=None, timeout=30):
+    def get(self, url, params=None, timeout=30, stream=False):
         if url == search.CUSTOM_SEARCH_URL:
             q = params["q"]
             self.search_calls.append(dict(params))
@@ -300,7 +306,7 @@ class ErrorSession(FakeSession):
         self.status = status
         self.body = {"error": {"code": status, "message": message, "errors": [{"reason": reason}]}}
 
-    def get(self, url, params=None, timeout=30):
+    def get(self, url, params=None, timeout=30, stream=False):
         if url == search.CUSTOM_SEARCH_URL:
             self.search_calls.append(dict(params))
             return FakeResponse(self.status, json_data=self.body)
@@ -750,11 +756,14 @@ def test_a_redirect_to_another_site_is_not_downloaded():
         headers = {"Content-Type": "application/pdf"}
         url = "https://www.studocu.com/document/1"
 
+        def close(self):
+            pass
+
     class Session:
-        def get(self, url, timeout=30):
+        def get(self, url, timeout=30, stream=False):
             return Res()
 
-    assert search._download(Session(), "https://cs.gmu.edu/a.pdf", 0, lambda _: None) == (None, None)
+    assert search._download(Session(), "https://cs.gmu.edu/a.pdf", 0, lambda _: None) == (None, None, 404)
 
 
 def test_the_subject_and_number_must_appear_together():
@@ -792,7 +801,7 @@ class GeminiSession(TavilySession):
                   for query, found in self.gemini_sources.items() if query in prompt for uri, title in found]
         return FakeResponse(200, json_data={"candidates": [{"groundingMetadata": {"groundingChunks": chunks}}]})
 
-    def get(self, url, params=None, timeout=30, allow_redirects=True):
+    def get(self, url, params=None, timeout=30, allow_redirects=True, stream=False):
         if url in self.redirects:
             assert allow_redirects is False  # the redirect itself is never opened
             return FakeResponse(302, headers={"Location": self.redirects[url]})
@@ -883,7 +892,7 @@ class EngineSession(FakeSession):
             search.KEENABLE_URL: {"results": [{"url": hit["u"], "title": hit["t"], "snippet": "s"}]},
         }[url])
 
-    def get(self, url, params=None, timeout=30, headers=None):
+    def get(self, url, params=None, timeout=30, headers=None, stream=False):
         if url in (search.SERPAPI_URL, search.JINA_URL):
             return self._answer(url, params["q"], headers or {"api_key": params.get("api_key")})
         return super().get(url, params=params, timeout=timeout)
@@ -1535,3 +1544,37 @@ def test_engine_out_of_quota_does_not_stop_the_others(monkeypatch, caplog):
                           session=FakeSession(), sleep=lambda s: None, now=now)
     assert "search: Tavily quota used up until 2027-01-01" in caplog.text
     assert len(asked) == 1
+
+
+@pytest.mark.parametrize("status, remembered", [(503, False), (429, False), (404, True)])
+def test_a_download_that_failed_for_now_is_tried_again_later(status, remembered):
+    class Session(FakeSession):
+        def get(self, url, **kwargs):
+            return FakeResponse(status)
+
+    class Rejects(dict):
+        def find_one(self, query):
+            return self.get(query["_id"])
+
+        def replace_one(self, query, doc, upsert=False):
+            self[query["_id"]] = doc
+
+        def create_index(self, *args, **kwargs):
+            pass
+
+    class Store:
+        db = {"search_rejects": Rejects()}
+
+        def is_curated(self, url):
+            return False
+
+        def file_for(self, url):
+            return None
+
+    Store.db["search_rejects"].clear()
+    url = "https://mason.gmu.edu/~a/CS310.pdf"
+    assert search._download(Session(), url, 0, lambda _: None) == (None, None, status)
+    search._process_result(Store(), Session(), {"link": url, "title": "", "snippet": ""}, school="gmu", display_code="CS 310",
+                           compact_code="CS310", delay=0, sleep=lambda _: None, now=None, seen_urls=set(),
+                           seen_hashes=set(), reasons={})
+    assert bool(Store.db["search_rejects"]) is remembered

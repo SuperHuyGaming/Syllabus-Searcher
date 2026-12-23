@@ -140,8 +140,8 @@ def test_discover_refuses_a_bare_form_and_keeps_one_with_a_syllabus():
         def get(self, href, retries=1):
             return type("Res", (), {"content": html(self.text), "headers": {"Content-Type": "text/html"}})()
 
-    assert discover.classify(Fetcher(COUNCIL), url, None, lambda code: True) is None
-    assert discover.classify(Fetcher(COUNCIL + BRIEF), url, None, lambda code: True).codes == ["MUSI625"]
+    assert discover.classify(Fetcher(COUNCIL), url, None, lambda code: True)[1] is None
+    assert discover.classify(Fetcher(COUNCIL + BRIEF), url, None, lambda code: True)[1].codes == ["MUSI625"]
 
 
 # ---------- the report ----------

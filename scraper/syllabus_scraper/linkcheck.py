@@ -21,8 +21,8 @@ _HEAD_RETRY_STATUSES = {400, 403, 405, 501}
 
 def is_broken_status(status):
     """True when an HTTP status represents an unreachable or error response."""
-    # 403/429 mostly mean the server blocks bots or rate-limits us, not that the page is gone.
-    return status is None or status == 0 or (status >= 400 and status not in (401, 403, 429))
+    # 403/429/503 mostly mean the server blocks bots, rate-limits us or is busy, not that the page is gone.
+    return status is None or status == 0 or (status >= 400 and status not in (401, 403, 429, 503))
 
 
 def check_url(session, url, timeout=(10, 15)):
@@ -34,7 +34,7 @@ def check_url(session, url, timeout=(10, 15)):
         res = session.head(url, allow_redirects=True, timeout=timeout)
         status = int(res.status_code)
         res.close()
-        if status not in _HEAD_RETRY_STATUSES and status < 500:
+        if status not in _HEAD_RETRY_STATUSES and (status < 500 or status == 503):
             return status
     except requests.RequestException:
         pass
@@ -129,7 +129,13 @@ def run(store, fetcher, limit, *, now=None, sleep=time.sleep):
     for i, (url, file_ids) in enumerate(links):
         if i > 0 and delay > 0:
             sleep(delay)
-        status = check_url(fetcher.session, url)
+        robots = getattr(fetcher, "robots", None)
+        if robots and not robots.allowed(url):
+            status = 403  # not ours to ask; recorded, so that the other links get their turn
+        else:
+            if robots:
+                robots.wait(url)
+            status = check_url(fetcher.session, url)
         broken = is_broken_status(status)
         prev = store.db["link_checks"].find_one({"_id": url}) or {}
         prev_failures = int(prev.get("failures", 0) or 0)

@@ -146,3 +146,16 @@ def test_run_marks_offering_only_after_two_consecutive_failures_and_clears_on_re
     check_doc = db["link_checks"].find_one({"_id": "https://gmu.edu/broken.pdf"})
     assert check_doc["failures"] == 0
     assert "brokenLink" not in table.items[0]
+
+
+def test_a_busy_site_is_not_a_broken_link_and_is_asked_once():
+    class Session:
+        asked = []
+
+        def head(self, url, **kwargs):
+            self.asked.append("HEAD")
+            return type("Res", (), {"status_code": 503, "close": lambda self: None})()
+
+    assert linkcheck.check_url(Session(), "https://x.edu/a.pdf") == 503
+    assert Session.asked == ["HEAD"]
+    assert not linkcheck.is_broken_status(503) and linkcheck.is_broken_status(500)

@@ -6,6 +6,7 @@
 """
 
 import time
+from email.utils import parsedate_to_datetime
 from urllib.parse import unquote, urlsplit
 
 import requests
@@ -20,27 +21,48 @@ class SlowResponse(requests.RequestException):
     """The body did not arrive within the fetcher's deadline."""
 
 
+class TooBig(requests.RequestException):
+    """The body is larger than we would keep."""
+
+
 # requests' timeout only limits each wait between bytes, so a server that trickles a response
 # (the Internet Archive does when overloaded) can hold one request for hours. Every request
 # also gets a deadline for the whole body.
 DEADLINE = 180  # seconds
 LIST_WAIT = 120  # seconds the archive may take to start sending a list of files
 CHUNK = 64 * 1024
+MAX_WAIT = 300  # seconds; the longest Retry-After we wait
+MEMO_BYTES = 64 * 1024 * 1024  # files kept in memory between reading and saving them
 
 
-def read_within(res, deadline, clock=time.monotonic):
-    """Reads a streamed response's body into res._content, or raises SlowResponse past the deadline."""
-    start, chunks = clock(), []
+def read_within(res, deadline, clock=time.monotonic, max_bytes=None):
+    """Reads a streamed response's body into res._content, or raises SlowResponse past the deadline
+    and TooBig past `max_bytes`."""
+    start, chunks, size = clock(), [], 0
     try:
         for chunk in res.iter_content(CHUNK):
             chunks.append(chunk)
+            size += len(chunk)
             if clock() - start > deadline:
                 raise SlowResponse(f"no complete answer within {deadline}s")
+            if max_bytes and size > max_bytes:
+                raise TooBig(f"more than {max_bytes} bytes")
     finally:
         res.close()
     res._content = b"".join(chunks)
     res._content_consumed = True
     return res
+
+
+def retry_after(res, now=time.time):
+    """Seconds a busy site asks us to wait (a number or a date), at most MAX_WAIT; 0 when it doesn't say."""
+    value = str((getattr(res, "headers", None) or {}).get("Retry-After") or "").strip()
+    if value.isdigit():
+        return min(int(value), MAX_WAIT)
+    try:
+        return min(max(parsedate_to_datetime(value).timestamp() - now(), 0), MAX_WAIT)
+    except (TypeError, ValueError):
+        return 0
 
 
 class Fetcher:
@@ -56,6 +78,8 @@ class Fetcher:
 
     def remember(self, url, res):
         self.memo[url] = res
+        while len(self.memo) > 1 and sum(len(r.content or b"") for r in self.memo.values()) > MEMO_BYTES:
+            del self.memo[next(iter(self.memo))]  # the oldest; it is downloaded again if it is needed
 
     def get(self, url, retries=3):
         """Returns a Response for a 200, None for anything else, or when robots.txt forbids it. Backs off on 429/5xx and slow answers."""
@@ -69,6 +93,9 @@ class Fetcher:
                 self.robots.wait(url)
             try:
                 res = self.session.get(url, timeout=(15, LIST_WAIT if url.startswith(CDX) else 30), stream=True)
+                if res.status_code == 200 and not self._may_read(url, res):
+                    res.close()
+                    return None
                 if res.status_code == 200:
                     read_within(res, self.deadline)
                 else:
@@ -79,8 +106,14 @@ class Fetcher:
                 return res
             if res is not None and res.status_code not in (429, 500, 502, 503, 504):
                 return None
-            time.sleep(self.delay * 5 * (attempt + 1))
+            if attempt + 1 < retries:
+                time.sleep(max(self.delay * 5 * (attempt + 1), retry_after(res)))
         return None
+
+    def _may_read(self, url, res):
+        """False when the address led to one that its site's robots.txt forbids."""
+        final = getattr(res, "url", None) or url
+        return not self.robots or final == url or self.robots.allowed(final)
 
 
 def wayback_url(timestamp, url):

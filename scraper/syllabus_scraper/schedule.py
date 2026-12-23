@@ -62,7 +62,12 @@ def parse_sections(html):
 
 
 def _post(fetcher, url, body):
+    robots = getattr(fetcher, "robots", None)
+    if robots and not robots.allowed(url):
+        return None
     time.sleep(getattr(fetcher, "delay", 0))
+    if robots:
+        robots.wait(url)
     try:
         res = fetcher.session.post(url, data=body, timeout=(15, 60),
                                    headers={"Content-Type": "application/x-www-form-urlencoded",

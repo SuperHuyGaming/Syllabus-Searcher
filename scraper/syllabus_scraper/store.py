@@ -311,6 +311,10 @@ class Store:
         """Rows read earlier from an archived listing page that never changes (syllabus_scraper/cehd.py)."""
         return self.db["listing_pages"].find_one({"_id": url})
 
+    def listing_pages(self, prefix):
+        """Every page saved under a key that starts with `prefix`."""
+        return self.db["listing_pages"].find({"_id": {"$gte": prefix, "$lt": prefix + "\U0010ffff"}})
+
     def save_listing_page(self, url, doc):
         self.db["listing_pages"].replace_one({"_id": url}, {"_id": url, **doc}, upsert=True)
 

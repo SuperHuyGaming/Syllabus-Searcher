@@ -73,6 +73,7 @@ SEARCH_COOLDOWN_DAYS = 90
 SEARCH_LOG_TTL_DAYS = 120
 SEARCH_REJECT_TTL_DAYS = 180
 MIN_DOWNLOAD_DELAY = 1.0
+DOWNLOAD_DEADLINE = 60  # seconds for one whole file
 SOURCE_NAME = "gmu-search"
 
 # Courses that almost never have a public syllabus (skipped in select_targets unless requested).
@@ -988,20 +989,27 @@ def gemini_search(session, query, api_key, model=GEMINI_MODEL, num=10):
 
 
 def _download(session, url, delay, sleep, robots=None):
-    """Politely downloads a single candidate URL. Returns (bytes, content_type_header) or (None, None)."""
+    """Politely downloads a single candidate URL. Returns (bytes, content_type_header, status); no bytes when it
+    failed, with status 0 when there was no complete answer."""
     sleep(max(MIN_DOWNLOAD_DELAY, delay))
     if robots:
         robots.wait(url)
     try:
-        res = session.get(url, timeout=30)
+        res = session.get(url, timeout=30, stream=True)
+        final = getattr(res, "url", None) or url
+        if res.status_code == 200 and final != url and (
+                classify_host(final) in (None, "hint") or (robots and not robots.allowed(final))):
+            res.close()
+            return None, None, 404  # moved to a page we don't read
+        if res.status_code != 200:
+            res.close()
+            return None, None, res.status_code
+        sources.read_within(res, DOWNLOAD_DEADLINE, max_bytes=MAX_FILE_BYTES)
+        return res.content, (res.headers or {}).get("Content-Type"), 200
+    except sources.TooBig:
+        return None, None, 413
     except requests.RequestException:
-        return None, None
-    if res is None or res.status_code != 200:
-        return None, None
-    final = getattr(res, "url", None)
-    if isinstance(final, str) and final and final != url and classify_host(final) in (None, "hint"):
-        return None, None
-    return res.content, (res.headers or {}).get("Content-Type")
+        return None, None, 0
 
 
 def _reject_id(url, course):
@@ -1291,9 +1299,10 @@ def _process_result(
     if robots and not robots.allowed(target_url):
         return _skip(reasons, "robots.txt")
 
-    data, hdr_ct = _download(session, target_url, delay=delay, sleep=sleep, robots=robots)
+    data, hdr_ct, status = _download(session, target_url, delay=delay, sleep=sleep, robots=robots)
     if not data:
-        _record_reject(store.db, canonical_url, display_code, now)
+        if status in (200, 404, 410, 413):  # it isn't there, or never will be a file we keep; anything else can pass
+            _record_reject(store.db, canonical_url, display_code, now)
         return _skip(reasons, "download failed")
 
     verified = verify_syllabus(data, target_url, compact_code, header_content_type=hdr_ct)
