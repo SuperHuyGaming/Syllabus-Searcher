@@ -101,7 +101,6 @@ SEEDS = [
     "https://jqub.ece.gmu.edu/2024/01/01/24SECE448",
     "https://mason.gmu.edu/~alaemmer/bio214/main.html",
     "https://mason.gmu.edu/~alaemmer/bio214/syllabus-214-fall-2026.pdf",
-    "https://musi215.meganlavengood.com/syllabus/",
     "https://people-ece.vse.gmu.edu/~bmark/syllabi/ECE465_Syllabus_Fall2022_001.pdf",
     "https://people-ece.vse.gmu.edu/~gbeale/ece_521/syl_521_s13.html",
     "https://people-ece.vse.gmu.edu/~kgaj/syllabi/ECE699_Syllabus_Spring2024_001_DL1.pdf",
@@ -265,6 +264,31 @@ SEEDS = [
     "https://mason.gmu.edu/~rpolyak/Courses/OR784.pdf",
     "http://physics.gmu.edu/~dmaria/phys260spring2011/syllabusphys260.html",
 ]
+# Course websites of GMU instructors outside gmu.edu, with the courses and term each is for (checked by hand 2026-12-23).
+# They often name only their prerequisites, or say the term in a menu, so neither can be read from the text.
+COURSE_SITES = {
+    "https://gmu-gd.github.io/history20-spring/syllabus/": ("AVT318", "Spring 2020"),
+    "https://gmu-gd.github.io/junior24-spring/": ("AVT303", "Spring 2024"),
+    "https://gmu-gd.github.io/web26-fall/": ("AVT415", "Fall 2026"),
+    "https://gmu-gd.github.io/web22-spring/syllabus/": ("AVT420 AVT619", "Spring 2022"),
+    "https://gmu-gd.github.io/package26-spring/syllabus/": ("AVT417", "Spring 2026"),
+    "https://gmu-gd.github.io/poster21-fall/syllabus/": ("AVT419", "Fall 2021"),
+    "https://gmu-gd.github.io/letterpress26-spring/": ("AVT347", "Spring 2026"),
+    "https://gmu-gd.github.io/web26-fall-intro/": ("AVT217", "Fall 2026"),
+    "https://gmu-gd.github.io/motion26-fall/": ("AVT411", "Fall 2026"),
+    "https://gmu-gd.github.io/type24-summer/syllabus/": ("AVT215", "Summer 2024"),
+    "https://gmu-gd.github.io/map25-fall/files/AVT311-Syllabus-Fall2025.pdf": ("AVT311", "Fall 2025"),
+    "https://gmu-gd.github.io/publication26-spring/files/AVT313-Syllabus-Spring2026.pdf": ("AVT313", "Spring 2026"),
+    "https://musi215.meganlavengood.com/syllabus/": ("MUSI215", "Spring 2024"),
+    "https://musi216.meganlavengood.com/syllabus/": ("MUSI216", "Fall 2024"),
+    "https://instruments.meganlavengood.com/syllabus/": ("MUSI810", "Fall 2025"),
+    "https://textvulture.github.io/syllabi/GLOA610.html": ("GLOA610", "Spring 2025"),
+    "https://textvulture.github.io/syllabi/GLOA720.html": ("GLOA720", "Spring 2025"),
+    "https://jasonheppler.org/courses/dph.2025/": ("HIST694", "Spring 2025"),
+    "https://lincolnmullen.com/courses/christianity.2026/": ("RELI384", "Fall 2026"),
+    "https://lincolnmullen.com/courses/scriptures.2026/": ("RELI334", "Spring 2026"),
+    "https://lincolnmullen.com/courses/data.2025/": ("HIST697", "Spring 2025"),
+}
 # Sites other sources already read; their files would only be read twice.
 SKIP_HOSTS = {
     "cs.gmu.edu", "cehd.gmu.edu", "education.gmu.edu", "science.gmu.edu", "math.gmu.edu", "binf.gmu.edu",
@@ -1210,6 +1234,7 @@ def candidates(fetcher, cache=None, hosts=HOSTS, pages_per_run=INDEX_PAGES_PER_R
     for seed in seeds:
         if wanted(seed):
             found.setdefault(canonical(seed), None)
+    found.update(dict.fromkeys(COURSE_SITES))
     if offline:
         log.warning("discover: the Internet Archive didn't answer for %d indexes; they wait for the next run", offline)
     return found
@@ -1247,6 +1272,10 @@ def _row_of(fetcher, url, href, res, data, known):
     text = extract_text(readable, content_type)
     if not looks_like_syllabus(text):
         return None
+    if url in COURSE_SITES:
+        codes, term = COURSE_SITES[url]
+        codes, term = [code for code in codes.split() if known(code)], parse_term(term)
+        return _syllabus_row(fetcher, codes, term, href, res, text) if codes else None
     code = course_in_text(text, known, url)
     # A course that left the catalog can only be told by its prerequisites, which are other courses.
     if not code or not (opens_with(text, code) or opens_with(urlsplit(url).path[-60:], code)):
@@ -1254,9 +1283,13 @@ def _row_of(fetcher, url, href, res, data, known):
     # A term in the file name ("HI-456-Syllabus_Spring_2026.pdf") is what the file is for; the text
     # can name other dates first (last revised, a prior term).
     term = url_term(url) or parse_term(text[:TEXT_HEAD]) or UNKNOWN_TERM
+    return _syllabus_row(fetcher, [code], term, href, res, text)
+
+
+def _syllabus_row(fetcher, codes, term, href, res, text):
     if hasattr(fetcher, "remember"):
         fetcher.remember(href, res)
-    return Row(codes=[code], section=section_in_text(text), title="", instructors=instructor_in_text(text),
+    return Row(codes=codes, section=section_in_text(text), title="", instructors=instructor_in_text(text),
                href=href, term=term, source="gmu-discover")
 
 
@@ -1302,7 +1335,8 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
     for url, timestamp in queue:
         key = f"discover:file:{url}"
         doc = docs(key)
-        old = doc is not None and doc.get("syllabus") is False and doc.get("rules", 1) < RULES
+        old = (doc is not None and doc.get("syllabus") is False
+               and (doc.get("rules", 1) < RULES or url in COURSE_SITES))
         if old and url not in again:
             again.add(url)
             queue.append((url, timestamp))  # after the new files
