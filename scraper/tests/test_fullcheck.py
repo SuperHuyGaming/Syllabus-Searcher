@@ -346,6 +346,12 @@ def test_personal_pages_need_as_many_syllabus_parts_as_a_proposal():
             [file] = oldsites.candidates_in(folder, [("20070102030405", f"http://{folder.prefix}a/NURS-305-F06.pdf")])
             parts[folder.prefix] = file.parts
     assert parts == {"classweb.gmu.edu/cnhs/": 2, "classweb.gmu.edu/": 3, "mason.gmu.edu/": 3, "osf1.gmu.edu/": 3}
+    assert all(folder.personal for folder in oldsites.FOLDERS if "~" in folder.prefix)
+
+
+def test_no_folder_is_listed_twice():
+    prefixes = [folder.prefix for folder in oldsites.FOLDERS]
+    assert len(set(prefixes)) == len(prefixes)
 
 
 def test_parts_of_a_course_site_and_student_work_are_not_read():
