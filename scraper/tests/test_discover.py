@@ -885,7 +885,7 @@ def test_docx_form_fields_headers_and_text_boxes_are_read():
     par = lambda text: f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"  # noqa: E731
     field = lambda inner: f"<w:sdt><w:sdtPr/><w:sdtContent>{inner}</w:sdtContent></w:sdt>"  # noqa: E731
     box = f"<w:p><mc:AlternateContent><mc:Choice><w:r><w:t>Box</w:t></w:r></mc:Choice><mc:Fallback><w:r><w:t>Box</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p>"
-    row = f"<w:tbl>{field(f'<w:tr><w:tc>{par("Week 1")}</w:tc></w:tr>')}</w:tbl>"
+    row = "<w:tbl>" + field("<w:tr><w:tc>" + par("Week 1") + "</w:tc></w:tr>") + "</w:tbl>"
     body = field(par("Instructor: Jane Smith")) + box + row
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zf:
@@ -895,3 +895,23 @@ def test_docx_form_fields_headers_and_text_boxes_are_read():
     page = docx.to_html(buffer.getvalue()).decode()
     assert page.count("BIOL 580 Fall 2024") == 1 and page.count("Box") == 1
     assert "Instructor: Jane Smith" in page and "<td>Week 1</td>" in page
+
+
+def test_dead_links_at_the_start_do_not_stop_the_run(monkeypatch):
+    monkeypatch.setattr("syllabus_scraper.unanswered.time.sleep", lambda _: None)
+    old, new = "https://mason.gmu.edu/~b/chem211_syllabus.htm", "https://mason.gmu.edu/~c/chem211_syllabus.htm"
+    dead = [f"https://mason.gmu.edu/~a{i}/chem211_syllabus.htm" for i in range(6)]
+    found = {**dict.fromkeys(dead), new: "20190101000000", old: "20180101000000"}
+    monkeypatch.setattr(discover, "candidates", lambda *args, **kwargs: found)
+    cache = FakeCache(catalog={"CHEM211"})
+    saved = discover.wayback_url("20180101000000", old)
+    cache.save_listing_page(f"discover:file:{old}", {
+        "syllabus": True, "codes": ["CHEM211"], "section": "All", "instructors": ["Staff"], "href": saved,
+        "season": "Fall", "year": 2018})
+
+    class Archive(FakeFetcher):
+        def get(self, url, retries=3):
+            return super().get(url.removesuffix("#again"), retries)
+
+    assert len(list(discover.rows(Archive({saved: SYLLABUS_HTML, new: SYLLABUS_HTML}), listings.SINCE, cache=cache))) == 2
+    assert cache.pages[f"discover:file:{dead[0]}"]["unanswered"] == 1

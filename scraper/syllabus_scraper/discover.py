@@ -1290,6 +1290,9 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
     silent = Unanswered(fetcher, lambda key, times: cache is not None and cache.save_listing_page(key, {"unanswered": times}))
     deadline = time.monotonic() + CLASSIFY_MINUTES * 60
     queue = sorted(found.items(), key=lambda item: item[1] or "9", reverse=True)
+    # A file read in an earlier run tells an outage from a few dead links at the start of this one.
+    before = (docs(f"discover:file:{url}") or {} for url in found)
+    silent.works = next((doc["href"] for doc in before if "web.archive.org/" in (doc.get("href") or "")), None)
     again = set()
     for url, timestamp in queue:
         key = f"discover:file:{url}"
