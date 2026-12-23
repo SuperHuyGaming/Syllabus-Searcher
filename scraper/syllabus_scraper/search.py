@@ -32,7 +32,7 @@ import zipfile
 import requests
 
 from . import coverage, doc, docx, listings, rules, schedule, sources
-from .forms import form_course, is_bare_form
+from .forms import form_course, is_bare_form, is_full_syllabus, without_form
 from .listings import MAX_FILE_BYTES, dept_of
 from .names import instructor_in
 from .parse import Row, parse_term
@@ -335,6 +335,11 @@ def build_engine_queries(code, *, engine="Google", title="", school=DEFAULT_SCHO
     return (primary, fallback) if engine == "Google" else (primary,)
 
 
+OPENING = 1500  # characters
+SEARCH_PARTS = 2  # of forms.PARTS
+CUT_SHORT = re.compile(r"%(?:23|3f)", re.I)
+
+
 def detect_file_type(data, url, header_content_type=None):
     """Detects PDF, DOCX, DOC, or HTML within MAX_FILE_BYTES. Returns content-type string or None."""
     if not data or len(data) > MAX_FILE_BYTES:
@@ -408,6 +413,14 @@ def verify_syllabus(data, url, compact_code, header_content_type=None):
         return None  # an approval form for another course, which only lists this one
 
     if not is_syllabus_text(text):
+        return None
+
+    # A syllabus opens with its course and says how it runs. Committee minutes, program sheets, a CV or the
+    # syllabus of a course that needs this one name it further down.
+    own = without_form(text)
+    number = re.search(r"\d+", compact_code).group()
+    opens_with_it = form_course(text) == compact_code or re.search(rf"(?<!\d){number}(?!\d)", own[:OPENING])
+    if not opens_with_it or not is_full_syllabus(own, SEARCH_PARTS):
         return None
 
     if courses_named(text) > MAX_COURSES_NAMED:
@@ -1267,17 +1280,12 @@ def _process_result(
         save_hint(store.db, school, display_code, raw_url, title, snippet, host, now=now)
         return "hint"
 
-    if kind == "wayback":
-        target_url = normalize_wayback_url(raw_url)
-        if not target_url:
-            return _skip(reasons, "bad archive link")
-        link_only = True
-    elif kind == "link":
-        target_url = raw_url
-        link_only = True
-    else:
-        target_url = raw_url
-        link_only = False
+    target_url = normalize_wayback_url(raw_url) if kind == "wayback" else raw_url
+    if not target_url:
+        return _skip(reasons, "bad archive link")
+    # The site only sends visitors to https addresses, and the saved address is unquoted: an escaped
+    # "#" or "?" would cut it short. Those files are copied.
+    link_only = kind in ("wayback", "link") and target_url.startswith("https://") and not CUT_SHORT.search(target_url)
 
     if is_listing_page(target_url):
         return _skip(reasons, "listing page")

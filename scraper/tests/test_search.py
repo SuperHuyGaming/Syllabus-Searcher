@@ -369,7 +369,7 @@ def test_verify_syllabus_handles_html_pdf_docx_and_rejects_invalid(monkeypatch):
     assert res_pdf is not None and res_pdf[0] == "application/pdf"
 
     # Valid DOCX
-    docx_bytes = make_docx_bytes("CS 310 Syllabus Fall 2024 Grading: 100% Exams Textbook: CLRS")
+    docx_bytes = make_docx_bytes("CS 310 Syllabus Fall 2024 Grading policy: 100% Exams Textbook: CLRS")
     res_docx = search.verify_syllabus(docx_bytes, "https://github.com/u/r/cs310.docx", "CS310")
     assert res_docx is not None and res_docx[0] == search.DOCX_CONTENT_TYPE
 
@@ -380,6 +380,14 @@ def test_verify_syllabus_handles_html_pdf_docx_and_rejects_invalid(monkeypatch):
     # Rejects fewer than 2 syllabus keywords
     one_kw = b"<html><body>CS 310 page mentioning grading only.</body></html>"
     assert search.verify_syllabus(one_kw, "https://cs.gmu.edu/page.html", "CS310") is None
+
+    # Rejects pages that aren't about the course: another course that needs it, minutes, a program sheet
+    rules = b" Grading policy: exams 100%. Office hours: Mon. Attendance is required. Textbook: none."
+    needs_it = b"<html><body>CS 483 Algorithms." + rules + b" Weekly topics." * 100 + b" Prerequisite: CS 310.</body></html>"
+    assert search.verify_syllabus(needs_it, "https://cs.gmu.edu/cs483.html", "CS483")
+    assert search.verify_syllabus(needs_it, "https://cs.gmu.edu/cs483.html", "CS310") is None
+    sheet = b"<html><body>BS degree: CS 310 (3 credits). See the grading and attendance rules in the catalog.</body></html>"
+    assert search.verify_syllabus(sheet, "https://cs.gmu.edu/bs.html", "CS310") is None
 
     # Rejects oversized file
     oversized = b"%PDF-1.4 CS 310 grading office hours " + b"x" * MAX_FILE_BYTES
@@ -508,7 +516,7 @@ def test_unknown_term_fallback_when_no_term_found(monkeypatch):
     }
     store = FakeStore(coverage_doc=cov)
     url = "https://cs.gmu.edu/syllabus.html"
-    no_term_html = b"<html><body>CS 310 Grading: 100% exams. Attendance required.</body></html>"
+    no_term_html = b"<html><body>CS 310 Grading policy: 100% exams. Attendance required.</body></html>"
     session = FakeSession(
         search_responses={'"CS 310" syllabus "George Mason"': [{"link": url, "title": "CS 310", "snippet": "Syllabus"}]},
         downloads={url: (no_term_html, "text/html")},
@@ -1604,3 +1612,18 @@ def test_catalog_pages_of_departments_are_listings_but_old_course_pages_are_not(
 ])
 def test_the_section_is_not_a_law(text, section):
     assert search.section_in(text) == section
+
+
+@pytest.mark.parametrize("url, saved", [
+    ("https://physics.gmu.edu/a.pdf", "linked"),
+    ("http://physics.gmu.edu/a.pdf", "copied"),  # the site only sends visitors to https addresses
+    ("https://physics.gmu.edu/Syllabus%20%231.pdf", "copied"),  # "#" would cut the address short
+])
+def test_only_addresses_the_site_can_open_are_saved_as_links(monkeypatch, url, saved):
+    monkeypatch.setattr(search, "extract_text", lambda data, ct: data.decode("latin-1"))
+    pdf = b"%PDF-1.4 CS 310 Spring 2025 Grading policy: exams 100%. Office hours: Mon 1-3pm. Attendance required."
+    result = search._process_result(FakeStore(), FakeSession(downloads={url: (pdf, "application/pdf")}),
+                                    {"link": url, "title": "", "snippet": ""}, school="gmu", display_code="CS 310",
+                                    compact_code="CS310", delay=0, sleep=lambda _: None, now=None, seen_urls=set(),
+                                    seen_hashes=set(), reasons={})
+    assert result == saved
