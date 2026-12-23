@@ -6,7 +6,7 @@ const { normalizeCourse, displayCourse, parseTerm, DEFAULT_SCHOOL } = require('.
 const COURSE_RE = /(?<![A-Za-z0-9])([A-Za-z]{2,5})\s*-?\s*(\d{3,4}[A-Za-z]?)(?![A-Za-z0-9])/g;
 
 // Matches "Fall 2024", "Spring 2025", "Summer 2024", "Winter 2025" (with optional separator).
-const TERM_RE = /(?:^|[^A-Za-z0-9])(Fall|Spring|Summer|Winter)\s*[-_,]?\s*(20\d{2})(?=$|[^A-Za-z0-9])/gi;
+const TERM_RE = /(?:^|[^A-Za-z0-9])(Fall|Spring|Summer|Winter)(?:\s+Semester)?\s*[-_,]?\s*(20\d{2})(?=$|[^A-Za-z0-9])/gi;
 
 // Matches "Section 001", "Sec. DL1", "Section: 001, 002", or "CS 310-001" / "CS310_DL1".
 const SECTION_LABEL_RE = /(?:^|[^A-Za-z0-9])(?:Section|Sec\.?)\s*(?:#|:|-)?\s*([A-Za-z]{0,3}\d{1,4}[A-Za-z]?)(?=$|[^A-Za-z0-9])/i;
@@ -14,7 +14,7 @@ const SECTION_SUFFIX_RE = /(?:^|[^A-Za-z0-9])[A-Za-z]{2,5}\s*-?\s*\d{3,4}[A-Za-z
 
 // Matches "Instructor: ...", "Professor: ...", "Dr. ...".
 const INSTRUCTOR_LABEL_RE = /(?:^|\n)\s*(?:Instructor|Professor|Lecturer|Faculty|Taught\s+by)\s*:\s*([^\n;()[\]]{2,80})/i;
-const DR_NAME_RE = /\bDr\.?\s+([A-Z][a-zA-Z'-]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-zA-Z'-]+){1,2})\b/;
+const DR_NAME_RE = /\bDr\.?\s+(\p{Lu}[\p{L}'-]+(?:\s+\p{Lu}\.?)?(?:\s+\p{Lu}[\p{L}'-]+){1,2})(?!\p{L})/u;
 
 // A syllabus names its own course near the top. Each code found is looked up, so a long list of
 // courses (a catalog page, say) is cut short.
@@ -103,15 +103,12 @@ function extractTerm(text, filename) {
     TERM_RE.lastIndex = 0;
     const match = TERM_RE.exec(src);
     if (!match) continue;
-    const season = match[1][0].toUpperCase() + match[1].slice(1).toLowerCase();
+    // The site has three terms a year; a winter one counts as Spring.
+    const season = match[1].replace(/winter/i, 'Spring');
     const year = Number(match[2]);
     const thisYear = new Date().getFullYear();
     if (year < 2000 || year > thisYear + 1) continue;
-    // Winter maps to Spring in the site's 3-term model (Spring=1, Summer=2, Fall=3) if needed,
-    // or is returned as "Winter YYYY" if parseTerm doesn't support it.
-    const parsed = parseTerm(`${season} ${year}`);
-    if (parsed) return parsed.label;
-    return `${season} ${year}`;
+    return parseTerm(`${season} ${year}`).label;
   }
   return null;
 }
@@ -128,7 +125,7 @@ function extractSection(text, filename) {
 }
 
 function extractInstructor(text) {
-  const head = String(text || '').slice(0, 4000);
+  const head = String(text || '').slice(0, 4000).replace(/[‘’]/g, "'");
   const labelMatch = head.match(INSTRUCTOR_LABEL_RE);
   if (labelMatch) {
     const cleaned = cleanInstructor(labelMatch[1]);

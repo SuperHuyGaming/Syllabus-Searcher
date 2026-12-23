@@ -74,6 +74,7 @@ test('a page seen before is checked again, not answered "not modified" from the 
 	const send = async (path, type) => {
 		let sent;
 		globalThis.fetch = async (url, init) => {
+			if (String(url).includes('/api/topics/')) return answer(404, { error: 'No such topic' });
 			sent = init.headers;
 			return new Response('<html><head></head></html>', { headers: { 'content-type': type, etag: 'W/"app"', 'last-modified': conditional['if-modified-since'] } });
 		};
@@ -81,15 +82,18 @@ test('a page seen before is checked again, not answered "not modified" from the 
 		return { sent, res };
 	};
 
-	const page = await send('/no-such-page', 'text/html');
-	assert.equal(page.sent.get('if-none-match'), null);
-	assert.equal(page.sent.get('if-modified-since'), null);
-	assert.equal(page.res.status, 404);
-	assert.equal(page.res.headers.get('etag'), null);
-	assert.equal(page.res.headers.get('last-modified'), null);
+	// CloudFront answers all of these with the app's HTML file, a dot in the name or not.
+	for (const path of ['/no-such-page', '/index.php', '/topics/Gone.js']) {
+		const page = await send(path, 'text/html');
+		assert.equal(page.sent.get('if-none-match'), null, path);
+		assert.equal(page.sent.get('if-modified-since'), null, path);
+		assert.equal(page.res.headers.get('etag'), null, path);
+		assert.equal(page.res.headers.get('last-modified'), null, path);
+		assert.equal(page.res.status, 404, path);
+	}
 
 	// Files and API answers don't depend on anything else, so they may still be "not modified".
-	for (const path of ['/assets/index-abc.js', '/api/courses/CS310']) {
+	for (const path of ['/assets/index-abc.js', '/favicon.svg', '/api/courses/CS310']) {
 		const file = await send(path, 'text/javascript');
 		assert.equal(file.sent.get('if-none-match'), 'W/"app"', path);
 		assert.equal(file.res.headers.get('etag'), 'W/"app"', path);

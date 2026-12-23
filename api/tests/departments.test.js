@@ -57,6 +57,51 @@ describe('course search over the catalog', () => {
   });
 });
 
+describe('the way people type a course', () => {
+  const repo = createDepartments({
+    db: fakeDb({
+      courses: [
+        { _id: 'STAT344', dept: 'STAT', title: 'Probability and Statistics for Engineers and Scientists I' },
+        { _id: 'CS310', dept: 'CS', title: 'Data Structures' },
+        { _id: 'MATH113', dept: 'MATH', title: 'Analytic Geometry and Calculus I' },
+        { _id: 'MATH114', dept: 'MATH', title: 'Analytic Geometry and Calculus II' },
+        { _id: 'MATH203', dept: 'MATH', title: 'Linear Algebra' },
+        { _id: 'PHYS262', dept: 'PHYS', title: 'University Physics II' },
+        { _id: 'NEUR461', dept: 'NEUR', title: "Biology of Alzheimer's Disease" },
+        { _id: 'ENGH340', dept: 'ENGH', title: 'O’Neill and American Drama' },
+      ],
+    }),
+  });
+  const found = async (query) => codes(await repo.search(query));
+
+  test('a course code with a term or its title after it', async () => {
+    expect(await found('stat 344 fall 2024')).toEqual(['STAT344']);
+    expect(await found('fall 2024 stat 344')).toEqual(['STAT344']);
+    expect(await found('cs 310 data structures')).toEqual(['CS310']);
+    expect(await found('CS310 syllabus')).toEqual(['CS310']);
+  });
+
+  test('a title with a term after it', async () => {
+    expect(await found('linear algebra spring 2025')).toEqual(['MATH203']);
+    expect(await found('fall 2024')).toEqual([]);
+  });
+
+  test('a digit also means its Roman numeral, as a whole word', async () => {
+    expect(await found('calc 1')).toEqual(['MATH113']);
+    expect(await found('calculus 2')).toEqual(['MATH114']);
+  });
+
+  test('a digit after a department is the start of a code, not a Roman numeral', async () => {
+    expect(await found('math 2')).toEqual(['MATH203']);
+    expect(await found('cs 3')).toEqual(['CS310']);
+  });
+
+  test('apostrophes may be left out, straight or curly', async () => {
+    for (const query of ['alzheimers', "alzheimer's", 'alzheimer’s']) expect(await found(query)).toEqual(['NEUR461']);
+    for (const query of ['oneill', "o'neill", 'O’Neill']) expect(await found(query)).toEqual(['ENGH340']);
+  });
+});
+
 describe('departments', () => {
   test('CS is always covered, others once the catalog has them', async () => {
     expect(await departments.exists('CS')).toBe(true);
