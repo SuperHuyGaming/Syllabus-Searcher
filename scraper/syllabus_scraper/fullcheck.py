@@ -38,6 +38,8 @@ FAILURES_IN_A_ROW = 5  # then the site may be down (outage)
 OUTAGE_WAITS = (60, 180, 300)  # seconds before asking a site again; after that, the rest waits for the next run
 GIVE_UP_AFTER = 3  # runs in which a file didn't answer; then it counts as gone
 TEXT_HEAD = 8000
+# One more when files refused so far could pass: each is then read once more.
+RULES = 2
 
 TITLE_STOP = {"with", "from", "into", "introduction", "intro", "advanced", "topics", "special", "selected",
               "seminar", "course"}
@@ -129,9 +131,9 @@ def fits_form(code, text):
     return _cross_listed(after_form(text)[:TEXT_HEAD], owner, code)
 
 
-def fits_title(code, title, text, need_subject=True):
+def fits_title(code, title, text, need_subject=True, changes_topic=False):
     """True when the text names the course's number with most of the words of its current title nearby.
-    When the title says "Topics" or has no usable words, the subject must appear with the number
+    When the course has another topic each term or its title has no usable words, the subject must appear with the number
     (except in single-subject folders like oldsites Folder.subject, where the number is enough)."""
     text = (text or "")[:TEXT_HEAD].lower()
     number = re.search(r"\d+", code).group()
@@ -140,7 +142,7 @@ def fits_title(code, title, text, need_subject=True):
         return False
     spanish = code.startswith("SPAN")
     words = {w[:5] for w in re.findall(r"[a-z]{4,}", (title or "").lower()) if w not in TITLE_STOP}
-    if not words or re.search(r"\btopics\b", title or "", re.I):
+    if changes_topic or not words or re.search(r"\btopics\b", title or "", re.I):
         return True if not need_subject else _names_course(code, text)
     need = math.ceil(len(words) * 0.6)
     # The title often stands alone at the top, with the number further down.
@@ -176,7 +178,7 @@ def instructors_in(text):
     return names or ["Staff"]
 
 
-def refusal(candidate, title, text):
+def refusal(candidate, title, text, changes_topic=False):
     """Why `text` is not the full syllabus of the candidate's course, in a few words; "" when it is."""
     if not text.strip():
         return "no text"
@@ -185,12 +187,12 @@ def refusal(candidate, title, text):
         return f"{len(found)} of {candidate.parts} syllabus parts" + (f" ({', '.join(found)})" if found else "")
     if not fits_form(candidate.code, text):
         return f"a form for {form_course(text)}"
-    if not fits_title(candidate.code, title, text, need_subject=candidate.need_subject):
+    if not fits_title(candidate.code, title, text, need_subject=candidate.need_subject, changes_topic=changes_topic):
         return "not about today's course"
     return ""
 
 
-def check(fetcher, candidate, title):
+def check(fetcher, candidate, title, changes_topic=False):
     """(answered, Row or None) for one file. The download is kept in fetcher.memo for saving it."""
     res = fetcher.get(candidate.href, retries=2)
     if res is None or not res.content:
@@ -199,7 +201,7 @@ def check(fetcher, candidate, title):
     header = (getattr(res, "headers", None) or {}).get("Content-Type")
     content_type = detect_content_type(data, candidate.url, header_content_type=header)
     text = extract_text(data, content_type) if content_type else ""
-    why_not = refusal(candidate, title, text)
+    why_not = refusal(candidate, title, text, changes_topic)
     if why_not:
         log.info("Not kept %s %s: %s", candidate.code, candidate.url, why_not)
         return True, None
@@ -215,7 +217,7 @@ def check(fetcher, candidate, title):
 
 def _to_doc(row):
     if row is None:
-        return {"syllabus": False}
+        return {"syllabus": False, "rules": RULES}
     known = row.term is not UNKNOWN_TERM
     return {"syllabus": True, "codes": row.codes, "section": row.section, "instructors": row.instructors,
             "href": row.href, "season": row.term.season if known else None, "year": row.term.year if known else None}
@@ -264,10 +266,13 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
 
     for code, files in sorted(by_course.items(), key=lambda kv: max(c.rank for c in kv[1]), reverse=True):
         title = cache.course_title(code) if cache is not None and hasattr(cache, "course_title") else ""
+        changes_topic = bool(cache is not None and hasattr(cache, "is_special_topics") and cache.is_special_topics(code))
         tries = 0
         for candidate in sorted(files, key=lambda c: c.rank, reverse=True):
             key = f"{name}:file:{candidate.url}#{code}"
             doc = cache.listing_page(key) if cache is not None else None
+            if doc is not None and doc.get("syllabus") is False and doc.get("rules", 1) < RULES:
+                doc = None
             unanswered = (doc or {}).get("unanswered", 0)
             if doc is None or 0 < unanswered < GIVE_UP_AFTER:
                 if read >= budget or tries >= TRIES_PER_COURSE or down:
@@ -275,7 +280,7 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
                     break
                 read += 1
                 tries += 1
-                answered, row = check(fetcher, candidate, title)
+                answered, row = check(fetcher, candidate, title, changes_topic)
                 if not answered:
                     failed[key] = unanswered + 1
                     if len(failed) >= FAILURES_IN_A_ROW:
