@@ -341,8 +341,9 @@ def _default_name(text):
     return text
 
 
-def _pick_syllabus_pdf(cell, base):
-    """Returns the absolute PDF URL for a Syllabus cell, skipping non-PDFs and First Assignments."""
+def _pick_syllabus_pdf(cell, base, labelled=False):
+    """Returns the absolute PDF URL for a Syllabus cell, skipping non-PDFs and First Assignments.
+    labelled: only a link that says "Syllabus" counts (columns that also hold readings)."""
     candidates = []
     for link in cell.find_all("a", href=True):
         href = normalize_url(link["href"], base)
@@ -355,6 +356,8 @@ def _pick_syllabus_pdf(cell, base):
             continue
         label = clean(link.get_text(" ")).lower()
         if "first assignment" in label or "first_assignment" in parts.path.lower():
+            continue
+        if labelled and "syllabus" not in label:
             continue
         candidates.append((0 if "syllabus" in label else 1, href))
     if not candidates:
@@ -375,6 +378,11 @@ def _column_map(header_row):
             cols["inst"] = idx
         elif ("syllabus" in head or "learning portal" in head) and "syl" not in cols:
             cols["syl"] = idx
+        elif "additional info" in head and "info" not in cols:
+            cols["info"] = idx  # where pages before 2019 link the syllabus, among other files
+    cols.setdefault("syl", cols.get("info", -1))
+    if cols["syl"] < 0:
+        return None
     return cols if "num" in cols and "syl" in cols else None
 
 
@@ -403,7 +411,7 @@ def parse_term_page(html, term=None, url=INDEX, resolve=None):
             cells = tr.find_all(["th", "td"])
             if len(cells) <= required:
                 continue
-            pdf_href = _pick_syllabus_pdf(cells[cols["syl"]], url)
+            pdf_href = _pick_syllabus_pdf(cells[cols["syl"]], url, labelled=cols["syl"] == cols.get("info"))
             if not pdf_href:
                 continue
             num_text = clean(cells[cols["num"]].get_text(" "))
