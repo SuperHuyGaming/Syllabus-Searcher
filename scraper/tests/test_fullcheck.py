@@ -213,6 +213,57 @@ def test_verified_leaves_a_site_that_is_down_for_the_next_run():
     assert len(list(verified(up, "t", files, cache=cache))) == len(titles) - fullcheck.FAILURES_IN_A_ROW
 
 
+def outage(gone, total=12):
+    """Files of `total` courses, read in the order BIOL300, BIOL301, ...; the first answers, those in `gone` don't."""
+    codes = [f"BIOL{300 + i}" for i in range(total)]
+    files = [Candidate(c, f"https://x/{c}", f"https://x/{c}", rank=(-i,)) for i, c in enumerate(codes)]
+    pages = {c: page(f"{c} Animal Physiology {SYLLABUS}") for i, c in enumerate(codes) if i not in gone}
+    return FakeCache({c: "Animal Physiology" for c in codes}), files, pages
+
+
+def counted(cache):
+    return [key for key, doc in cache.pages.items() if doc.get("unanswered")]
+
+
+def test_files_that_are_gone_do_not_stop_a_run_while_the_site_answers(monkeypatch):
+    monkeypatch.setattr(fullcheck.time, "sleep", lambda seconds: pytest.fail("the site is up"))
+    cache, files, pages = outage(gone=range(1, 8))
+    assert len(list(verified(FakeFetcher(pages), "t", files, cache=cache))) == 5
+    assert len(counted(cache)) == 7
+
+
+def test_an_outage_is_waited_out_and_never_counts_against_a_file(monkeypatch):
+    cache, files, pages = outage(gone=())
+    fetcher = FakeFetcher({"BIOL300": pages["BIOL300"]})
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 2:
+            fetcher.answers.update({code: [text] for code, text in pages.items()})
+
+    monkeypatch.setattr(fullcheck.time, "sleep", sleep)
+    real = fetcher.get
+    monkeypatch.setattr(fetcher, "get", lambda url, **kw: None if "BIOL300" in url and len(waits) < 2 and fetcher.calls else real(url, **kw))
+    rows = list(verified(fetcher, "t", files, cache=cache))
+    assert len(waits) == 2
+    assert len(rows) == 7, "the five that failed wait for the next run"
+    assert counted(cache) == []
+    assert len(list(verified(FakeFetcher(pages), "t", files, cache=cache))) == 12
+
+
+def test_a_long_outage_ends_the_run(monkeypatch):
+    waits = []
+    monkeypatch.setattr(fullcheck.time, "sleep", waits.append)
+    cache, files, pages = outage(gone=())
+    fetcher = FakeFetcher({"BIOL300": pages["BIOL300"]})
+    real = fetcher.get
+    monkeypatch.setattr(fetcher, "get", lambda url, **kw: None if fetcher.calls else real(url, **kw))
+    assert len(list(verified(fetcher, "t", files, cache=cache))) == 1
+    assert waits == list(fullcheck.OUTAGE_WAITS)
+    assert counted(cache) == []
+
+
 def test_a_job_title_is_not_an_instructor():
     cache = FakeCache({"FRSC620": "Face and Biometric Pattern Analysis"})
     fetcher = FakeFetcher({"FRSC620": page(
