@@ -44,7 +44,7 @@ TITLE_STOP = {"with", "from", "into", "introduction", "intro", "advanced", "topi
 # Titles are in English, but some Spanish courses have their syllabus in Spanish. The first letters of the words
 # that differ, without accents; most others start the same ("literature", "literatura").
 IN_SPANISH = {"analy": "analis", "spani": "espan", "spain": "espan|peninsular", "hispa": "hispan", "early": "barroco|renacimiento",
-              "prose": "prosa|narrativa|novela", "drama": "drama|teatro", "medie": "medie|medio"}
+              "prose": "prosa|narrativa|novela", "drama": "drama|teatro", "medie": "medioev"}
 NEAR = 250  # characters around the course number where its title should be
 # "Instructor: Adjunct Professor" on a proposal is a job, not a person.
 NOT_A_PERSON = re.compile(r"\b(?:professor|adjunct|faculty|instructor|lecturer|varies|various|multiple)\b", re.I)
@@ -79,8 +79,9 @@ def _names_course(code, text):
     if not match:
         return False
     subj, num = match.groups()
+    subj = "(?:span|español|espanol)" if subj == "SPAN" else re.escape(subj.lower())
     pattern = (
-        rf"(?<![a-z]){re.escape(subj.lower())}"
+        rf"(?<![a-z]){subj}"
         rf"(?:\s*/\s*[a-z]{{2,5}})*"
         rf"[\s\-]*"
         rf"(?:\d{{3}}(?:-[a-z0-9]{{1,4}})?\s*/\s*)*"
@@ -193,7 +194,9 @@ def check(fetcher, candidate, title):
     if hasattr(fetcher, "remember"):
         fetcher.remember(candidate.href, res)
     # A form names the term the course starts, which isn't always the one its syllabus is for.
-    term = candidate.term or parse_term(after_form(text)[:TEXT_HEAD]) or parse_term(text[:TEXT_HEAD]) or UNKNOWN_TERM
+    spanish = candidate.code.startswith("SPAN")
+    term = (candidate.term or parse_term(after_form(text)[:TEXT_HEAD], spanish) or parse_term(text[:TEXT_HEAD], spanish)
+            or UNKNOWN_TERM)
     return True, Row(codes=[candidate.code], section=section_in_text(text), title="",
                      instructors=instructors_in(text), href=candidate.href, term=term)
 
@@ -214,15 +217,17 @@ def _from_doc(doc):
                href=doc["href"], term=term)
 
 
-def outage(fetcher, href):
+def outage(fetcher, href, waits):
     """Asks for a file that was read before: "" when it answers, "over" when it does after a wait, "on" when it
-    doesn't for several minutes."""
+    never does. Uses up `waits`, so all the waiting in one run has an end."""
     # The fragment isn't sent, but keeps the request from being answered by, or using up, the copy in fetcher.memo.
-    for wait in (0, *OUTAGE_WAITS):
-        if wait:
-            time.sleep(wait)
-        if fetcher.get(f"{href}#again", retries=1) is not None:
-            return "over" if wait else ""
+    again = f"{href}#again"
+    if fetcher.get(again, retries=1) is not None:
+        return ""
+    while waits:
+        time.sleep(waits.pop(0))
+        if fetcher.get(again, retries=1) is not None:
+            return "over"
     return "on"
 
 
@@ -237,7 +242,7 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
     waiting = set()
     # Files that didn't answer since one last did. They count as "unanswered" only once the site is known to be
     # up, so an outage never counts against them.
-    failed, works, down = {}, None, False
+    failed, works, down, waits = {}, None, False, list(OUTAGE_WAITS)
 
     def count_failed():
         for key, times in failed.items():
@@ -264,7 +269,7 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
                     if len(failed) >= FAILURES_IN_A_ROW:
                         # Without a file that ever answered there is nothing to ask for. Then they do count, or
                         # the same five would stop every run.
-                        trouble = outage(fetcher, works) if works else "on"
+                        trouble = outage(fetcher, works, waits) if works else "on"
                         down = trouble == "on"
                         if trouble and works:
                             failed.clear()
@@ -276,8 +281,6 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
                 if cache is not None:
                     cache.save_listing_page(key, _to_doc(row))
             else:
-                if "syllabus" in doc:
-                    works = works or candidate.href
                 row = _from_doc(doc)
             if row is None or (row.term is not UNKNOWN_TERM and row.term.key < OLDEST.key):
                 continue
@@ -285,6 +288,8 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
             found += 1
             yield Listed(row, candidate.timestamp)
             break
+    if failed and not down and (not works or not outage(fetcher, works, [])):
+        count_failed()
     if down:
         log.warning("%s: %d files in a row didn't answer; the rest waits for the next run", name, FAILURES_IN_A_ROW)
     log.info("%s: %d courses have files, %d files read this run, %d full syllabi, %d courses wait for the next run",

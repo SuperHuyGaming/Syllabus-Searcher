@@ -8,7 +8,7 @@ import scrape
 from syllabus_scraper import coscc, forms, fullcheck, oldsites
 from syllabus_scraper.fullcheck import Candidate, fits_title, is_full_syllabus, verified
 from syllabus_scraper.listings import SINCE
-from syllabus_scraper.parse import Term
+from syllabus_scraper.parse import Term, parse_term
 from syllabus_scraper.search import UNKNOWN_TERM
 from tests.test_wayback import OFFLINE, FakeFetcher
 
@@ -264,6 +264,43 @@ def test_a_long_outage_ends_the_run(monkeypatch):
     assert counted(cache) == []
 
 
+def test_a_dead_file_that_once_answered_does_not_stop_every_run(monkeypatch):
+    monkeypatch.setattr(fullcheck.time, "sleep", lambda seconds: None)
+    cache, files, pages = outage(gone=range(0, 6))
+    cache.save_listing_page(f"t:file:{files[0].url}#BIOL300", {"syllabus": False})
+    saved = [len(list(verified(FakeFetcher(pages), "t", files, cache=cache))) for _ in range(4)]
+    assert saved[-1] == 6
+
+
+def test_one_run_waits_only_once_for_a_site_that_comes_and_goes(monkeypatch):
+    waits = []
+    monkeypatch.setattr(fullcheck.time, "sleep", waits.append)
+    cache, files, pages = outage(gone=(), total=60)
+    fetcher = FakeFetcher({"BIOL300": pages["BIOL300"]})
+    real = fetcher.get
+
+    def get(url, **kw):
+        asked_again = "#again" in url and fetcher.calls[-1] == url
+        return real(url, **kw) if not fetcher.calls or asked_again else fetcher.calls.append(url)
+
+    monkeypatch.setattr(fetcher, "get", get)
+    list(verified(fetcher, "t", files, cache=cache))
+    assert sum(waits) <= sum(fullcheck.OUTAGE_WAITS)
+
+
+def test_the_last_files_are_given_up_too_when_they_never_answer():
+    cache, files, pages = outage(gone=range(1, 5), total=5)
+    list(verified(FakeFetcher(pages), "t", files, cache=cache))
+    assert len(counted(cache)) == 4
+
+
+def test_a_faculty_page_wins_over_a_proposal():
+    [proposal] = oldsites.candidates_in(oldsites.Folder("x/", proposals=True), [("20060101000000", "http://x/ECON306_new.pdf")])
+    [faculty] = oldsites.candidates_in(oldsites.Folder("y/", personal=True), [("20080101000000", "http://y/ECON306_Fall_2007.html")])
+    [department] = oldsites.candidates_in(oldsites.Folder("z/"), [("20030101000000", "http://z/ECON306.html")])
+    assert proposal.rank < faculty.rank < department.rank
+
+
 def test_a_job_title_is_not_an_instructor():
     cache = FakeCache({"FRSC620": "Face and Biometric Pattern Analysis"})
     fetcher = FakeFetcher({"FRSC620": page(
@@ -296,12 +333,16 @@ def test_personal_pages_need_as_many_syllabus_parts_as_a_proposal():
 
 
 def test_parts_of_a_course_site_and_student_work_are_not_read():
-    skipped = ["~mfrances/SPAN486Spring2001des_policies.html", "~mfrances/SPAN329bdes_textbooks.html",
+    skipped = ["~prof/CHEM211_midterm.html", "~prof/CHEM211%20final%20exam.pdf", "~prof/NURS305_notes.html",
+               "~mfrances/SPAN486Spring2001des_policies.html", "~mfrances/SPAN329bdes_textbooks.html",
                "~bcarissi/CSI709/CSI709_2001_PROBLEM_SET_1.doc", "~bbishop1/CHEM%20891%20Lec-1.pdf",
                "~rcozzens/Chem332-PChem-slide%20set%205-spring07.pdf", "~tstorey/ECE516/Chap1hw_ECE516.htm",
                "~massaf/portfolio/PDFfiles/EDUC%20994%20Internship%20Reflection%20Paper.pdf",
                "cwright5/401/Study%20Guide%20exam%201%20COMM%20401.doc"]
     read = ["~mfrances/SPAN486.html", "~pmasters/Fall_2004/Soci_302/Soci_302.htm", "cnhs/nurs468/NURS-468-S08.pdf",
+            "~hwang/ECON306.html", "~prof/ECON306_Hwang_Fall08.pdf", "~prof/CONF300_Conflict_Resolution.pdf",
+            "~prof/BIOL308%20Lecture%20Syllabus_Summer2014.doc", "~prof/CHEM211_Lab_2009.pdf", "~prof/policy/PUAD502.pdf",
+            "~prof/SOCI301_Social_Problems.html", "~prof/AVT340_Papermaking.pdf", "~prof/GEOL309_Landslides.pdf",
             "~dhackler/Hackler-GOVT-491-F07-Final.doc", "~psmith5/CULT%20320.html", "~rlecount/BIOL345_syllabus.html"]
     folder = oldsites.Folder("mason.gmu.edu/", personal=True)
     urls = [("20100102030405", f"http://mason.gmu.edu/{path}") for path in skipped + read]
@@ -324,6 +365,10 @@ def test_a_syllabus_in_spanish_is_one_too():
     assert item.row.term == Term("Fall", 2007)
     assert not fits_title("SPAN483", "Spanish Phonetics and Phonology", SPANISH)
     assert not fits_title("HIST483", title, SPANISH), "a Spanish number is a Spanish course"
+    assert not fits_title("SPAN483", title, "ESPAÑOL 483: LITERATURA CONTEMPORÁNEA. La novela por medio de artículos.")
+    assert fits_title("SPAN480", "Special Topics in Spanish", "ESPAÑOL 480: TEMAS ESPECIALES")
+    # In English these are a painting and a program.
+    assert parse_term("Botticelli, Primavera 1482") is None and parse_term("Software: Primavera 2010") is None
     analysis = "ESPAÑOL 390: INTRODUCCIÓN AL ANÁLISIS DEL TEXTO LITERARIO"
     assert fits_title("SPAN390", "Introduction to Literary and Cultural Analysis", analysis)
 

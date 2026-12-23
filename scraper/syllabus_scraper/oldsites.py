@@ -120,11 +120,13 @@ NUMBER_ONLY = re.compile(r"^(?P<yy>\d{2})(?P<season>FA|SP|SU)_(?P<num>\d{3})(?!\
 NUMBERED_TERM = re.compile(r"/(?P<year>20\d{2})_(?P<n>[123])/")  # policy.gmu.edu/syllabi/2007_3/ is Fall 2007
 YEAR_FIRST = re.compile(r"(?<!\d)(?P<year>20\d{2})[-_ ](?P<season>Fall|Spring|Summer)(?![a-z])", re.I)
 REMOVED = re.compile(r"(?<![a-z])(del|delete[sd]?|deletion|inact\w*)(?![a-z])", re.I)
-# On personal pages: one page of a course's site, class material and student work.
+# One page of a course's site, class material and student work.
 NOT_SYLLABUS = re.compile(
-    r"polic(?:y|ies)|text ?books?|objectives|slide|lecture|(?<![a-z])lec[-_ ]?\d|chap(?:ter)?[-_ ]?\d|homework|(?<![a-z])hw"
-    r"|problem|solution|proposal|contract|(?<![a-z])paper|essay|reflection|study[-_ ]?guide|(?<![a-z])(?:exam|quiz|lab)[-_ ]?\d"
-    r"|/(?:portfolio|documentation)/", re.I)
+    r"(?<![a-z])(?:policies|text ?books?|objectives|slides?|lectures?|lec[-_ ]?\d+|chap(?:ter)?[-_ ]?\d+|home ?works?"
+    r"|hws?|problem[-_ ]?sets?|solutions?|proposal|contract[-_ ]?draft|papers?|essays?|reflections?|study[-_ ]?guide"
+    r"|mid-?terms?|exams?|quiz(?:zes)?|lab[-_ ]?\d\d?(?!\d)|assignments?|handouts?|worksheets?|notes)(?![a-z])", re.I)
+SAYS_SYLLABUS = re.compile(r"s[yi]ll?[ae]b", re.I)
+STUDENT_WORK = re.compile(r"/(?:portfolio|documentation)/", re.I)
 NEW = re.compile(r"(?<![a-z])new(?![a-z])", re.I)
 
 
@@ -159,7 +161,9 @@ def candidates_in(folder, urls, wanted=None):
         name = path.rsplit("/", 1)[-1]
         if not DOCUMENT.search(name) or (folder.proposals and REMOVED.search(name)):
             continue
-        if folder.personal and NOT_SYLLABUS.search(path):
+        if NOT_SYLLABUS.search(name) and not SAYS_SYLLABUS.search(name) and not folder.proposals:
+            continue
+        if folder.personal and STUDENT_WORK.search(path):
             continue
         term = None if folder.proposals else term_of(path)
         # "CONF801FA21.pdf", archived in 2003, isn't Fall 2021: the syllabus itself says which term it is.
@@ -170,7 +174,7 @@ def candidates_in(folder, urls, wanted=None):
                 continue
             url = canonical(original)
             yield Candidate(code, unquote(url), wayback_url(timestamp, url), timestamp, term,
-                            rank=(not (folder.proposals or folder.personal), bool(NEW.search(name)), term.key if term else "", timestamp),
+                            rank=(0 if folder.proposals else 1 if folder.personal else 2, bool(NEW.search(name)), term.key if term else "", timestamp),
                             parts=MIN_PARTS if folder.proposals or folder.personal else FOLDER_PARTS,
                             need_subject=not folder.subject)
 

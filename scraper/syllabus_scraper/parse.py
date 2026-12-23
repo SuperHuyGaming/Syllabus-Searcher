@@ -43,8 +43,9 @@ class Row:
 IN_SPANISH = {"primavera": "spring", "verano": "summer", "otoño": "fall", "otono": "fall"}
 
 
-def parse_term(text):
-    match = re.search(r"\b(spring|summer|fall|primavera|verano|oto[nñ]o)\s*(\d{4})\b", text or "", re.I)
+def parse_term(text, spanish=False):
+    seasons = "|".join(["spring", "summer", "fall", *(IN_SPANISH if spanish else ())])
+    match = re.search(rf"\b({seasons})\s*(\d{{4}})\b", text or "", re.I)
     if not match:
         return None
     season = match.group(1).lower()
