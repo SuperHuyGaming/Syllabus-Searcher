@@ -98,6 +98,23 @@ def test_fits_title_wants_todays_title_near_the_course_number():
     assert fits_title("PUBP550", "Topics in Public Policy", "PUBP 550: The Economics of Sport")
 
 
+def test_fits_title_knows_labs_and_syllabi_in_the_language_they_teach():
+    assert fits_title("PHYS161", "University Physics I Laboratory", "PHYS 161: Physics I Lab, Fall 2019")
+    assert not fits_title("PHYS161", "University Physics I Laboratory", "PHYS 161: Physics I, no other part")
+    french = "FREN 309 : Lecture et rédaction avancées. " + "Les étudiants doivent préparer les textes avant chaque cours. " * 9
+    assert fits_title("FREN309", "Reading and Writing Skills", french)
+    assert not fits_title("FREN329", "Reading and Writing Skills", french)
+    english = "FREN 309: French Cinema. " + "The students will prepare the texts before each class of the term. " * 9
+    assert not fits_title("FREN309", "Reading and Writing Skills", english)
+
+
+def test_file_names_of_cross_listed_courses_give_every_course():
+    assert set(oldsites.codes_of("GEOL_CHEM_658.pdf")) == {"GEOL658", "CHEM658"}
+    assert set(oldsites.codes_of("BIOL_465_565.pdf")) == {"BIOL465", "BIOL565"}
+    assert oldsites.codes_of("CS_112_211.pdf") == ["CS112"]  # a section
+    assert oldsites.codes_of("PUBP-504-003-Fall-20.pdf") == ["PUBP504"]
+
+
 def test_fits_title_requires_subject_for_topics_or_empty_word_titles():
     for title in ("Topics in Art", "Special Topics", "Art I", "Advanced Seminar", ""):
         assert not fits_title("ART101", title, "Room 101, grading 101 points")

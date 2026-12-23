@@ -63,6 +63,48 @@ def test_form_wording_is_found_when_the_pdf_lost_its_ligatures():
     assert forms.looks_like_form("In Work ow 1. BIOL Representative Approval Path")
 
 
+@pytest.mark.parametrize("extra", [
+    "Instructional Mode: 50% synchronous online, 25% asynchronous online, 25% in person. Required textbook: none.",
+    "Justification: student attendance is tracked for accreditation. Contact the disability office.",
+])
+def test_what_the_form_itself_says_is_not_a_syllabus(extra):
+    form = f"Course Change Request In Workflow Viewing: CHEM 446 : Chemistry {extra} Attach Syllabus Key: 4821"
+    assert forms.is_bare_form(form)
+    assert not forms.is_bare_form(form + SYLLABUS)
+
+
+def test_the_old_council_form_names_its_course():
+    assert forms.form_course(COUNCIL) == "MUSI625"
+    assert forms.is_full_syllabus(forms.without_form(COUNCIL + BRIEF))
+
+
+@pytest.mark.parametrize("part, text", [
+    ("schedule", "Module 1 Cells Module 2 Tissue Module 3 Organs"),
+    ("schedule", "August 26, 2024 Intro. September 2, 2024 Lines. September 9, 2024 Tone. September 16, 2024 Form. "
+                 "September 23, 2024 Color. September 30, 2024 Critique"),
+    ("schedule", "1/22/2025 Intro 1/29/2025 Torts 2/5/2025 Duty 2/12/2025 Breach 2/19/2025 Harm 2/26/2025 Review"),
+    ("grading", "Midterm 40%, Final 60%"),
+    ("grading", "80% paper and 20% class participation"),
+    ("grading", "Evaluación: participación, tarea, dos exámenes"),
+    ("readings", "Casebook: Dukeminier, Property"),
+    ("readings", "Materials list: charcoal, newsprint"),
+    ("office hours", "Student hours: Mondays at noon"),
+])
+def test_other_ways_real_syllabi_say_it(part, text):
+    assert part in forms.parts_in(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Approved Feb 7, 2019 by A. Lee, Feb 9, 2019 by B. Kim, Mar 1, 2019 by C. Diaz, Mar 4, 2019 by D. Roy, "
+    "Apr 2, 2019 by E. Fox, Apr 9, 2019 by F. Ito",
+    "Edited 10/05/2020 2:48 pm, 10/06/2020 1:00 pm, 10/07/2020 9:10 am, 10/08/2020 9:11 am, 10/09/2020 8:00 am, "
+    "10/12/2020 at 9:30 am",
+    "Delivery: 50% synchronous online, 50% asynchronous online",
+])
+def test_an_approval_log_is_not_a_schedule_or_a_grade(text):
+    assert forms.parts_in(text) == []
+
+
 def test_search_refuses_a_bare_form_and_keeps_one_with_a_syllabus():
     url = "https://coscc.science.gmu.edu/wp-content/uploads/BIOL326.html"
     assert search.verify_syllabus(html(FORM), url, "BIOL326") is None

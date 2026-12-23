@@ -132,6 +132,9 @@ FOLDERS = [
 
 DOCUMENT = re.compile(r"\.(pdf|docx?|html?)$", re.I)
 CODE = re.compile(r"(?<![A-Za-z])([A-Za-z]{2,4})[-_ ]{0,3}(\d{3})(?!\d)")
+# Cross-listed: "GEOL_CHEM_658.pdf", "BIOL_465_565.pdf" (the graduate twin has the same last two digits).
+TWO_SUBJECTS = re.compile(r"(?<![A-Za-z])([A-Za-z]{2,4})[-_ ]([A-Za-z]{2,4})[-_ ]{0,3}(\d{3})(?!\d)")
+TWO_NUMBERS = re.compile(r"(?<![A-Za-z])([A-Za-z]{2,4})[-_ ]{0,3}\d(\d\d)[-_ ](\d\2)(?!\d)")
 # "08FA_300-2.pdf": the subject comes from the folder.
 NUMBER_ONLY = re.compile(r"^(?P<yy>\d{2})(?P<season>FA|SP|SU)_(?P<num>\d{3})(?!\d)", re.I)
 NUMBERED_TERM = re.compile(r"/(?P<year>20\d{2})_(?P<n>[123])/")  # policy.gmu.edu/syllabi/2007_3/ is Fall 2007
@@ -163,6 +166,7 @@ def term_of(path):
 
 def codes_of(name, subject=""):
     codes = [f"{m.group(1).upper()}{m.group(2)}" for m in CODE.finditer(name)]
+    codes += [f"{m.group(1).upper()}{m.group(3)}" for pattern in (TWO_SUBJECTS, TWO_NUMBERS) for m in pattern.finditer(name)]
     short = NUMBER_ONLY.match(name)
     if short and subject:
         codes.append(f"{subject}{short.group('num')}")
