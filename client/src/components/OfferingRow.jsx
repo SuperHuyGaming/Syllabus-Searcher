@@ -12,12 +12,11 @@ import SyllabusSummary from './SyllabusSummary';
 import { syllabusUrl } from '../api';
 import { useSchool } from './School';
 import { campusOf } from '../lib/campus';
+import { PLACEHOLDER } from '../lib/compare';
 import { formatOfferingLabel, schoolOf } from '../lib/courses';
 import { rateMyProfessorsUrl, removalRequestUrl } from '../lib/links';
 import { professorPath, professorSlug } from '../lib/professors';
 import { hasSummary } from '../lib/summary';
-
-const PLACEHOLDER = /^(staff|all|all instructors|all professors|tba)$/i;
 
 // One syllabus as one row: who taught it, the section, and actions with an optional
 // expandable AI summary. Reused on the Course page and in the landing preview slice.

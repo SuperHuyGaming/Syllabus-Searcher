@@ -37,9 +37,9 @@ const SchoolContext = createContext(null);
 
 // The school being browsed, read from the address when it says: a course page's code
 // names its school ("/courses/unc:COMP110"), other pages may carry "?school=unc" (shared
-// links). Otherwise it's the school this browser picked last, or null until one is chosen.
-// `chosen` says whether the visitor named a valid school (picked it, or followed a link with it);
-// until then no school is assumed and the home page asks for the school first.
+// links). Otherwise it's the school this browser picked last, or GMU, which has nearly all the syllabi.
+// Only the upload page asks for the school first.
+// `chosen` says whether there is a valid school; a made-up one in a link leads to the landing that asks for it.
 export function SchoolProvider({ children }) {
   const [params] = useSearchParams();
   const { pathname } = useLocation();
@@ -58,8 +58,8 @@ export function SchoolProvider({ children }) {
     setSeen(fromAddress);
     if (fromAddress) setPicked(fromAddress);
   }
-  // Google and shared links open the professors page without a school too.
-  const key = fromAddress || picked || (pathname === '/professors' ? DEFAULT_SCHOOL : null);
+  const named = fromAddress || picked;
+  const key = named || (pathname === '/upload' ? null : DEFAULT_SCHOOL);
 
   const { data } = useQuery({ queryKey: ['schools'], queryFn: api.schools, staleTime: 60 * 60 * 1000 });
   const schools = useMemo(() => (data?.schools?.length ? data.schools : [GMU]), [data]);
@@ -74,8 +74,9 @@ export function SchoolProvider({ children }) {
   const chosen = Boolean(school);
 
   useEffect(() => {
-    if (chosen && data && matched) remember(matched.key);
-  }, [chosen, data, matched]);
+    // The GMU everyone starts with is not a choice, so the upload page still asks.
+    if (named && chosen && data && matched) remember(matched.key);
+  }, [named, chosen, data, matched]);
 
   const value = useMemo(() => {
     const setSchool = (next) => {
@@ -91,8 +92,8 @@ export function useSchool() {
   return useContext(SchoolContext);
 }
 
-// The address of a school's home page ("/?school=gmu"). Plain "/" is the landing that asks
-// for the school, like Rate My Professors' front page.
+// The address of a school's home page ("/?school=gmu"). Plain "/" is the school
+// picked last, or GMU.
 export const schoolHome = (key) => (key ? `/?school=${key}` : '/');
 
 const HEADER_PICKER_SX = {

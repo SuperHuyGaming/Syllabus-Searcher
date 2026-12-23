@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mockApi } from './mockApi';
 
 const PAGES = [
-  { path: '/', heading: 'Find a syllabus at your school' },
+  { path: '/', heading: 'Find a syllabus at George Mason University' },
   { path: '/?school=gmu', heading: 'Find a syllabus at George Mason University' },
   { path: '/?school=gmu&dept=CS', heading: 'At a glance: Computer Science' },
   { path: '/courses/CS310', heading: 'CS 310' },
@@ -86,7 +86,7 @@ test('unknown routes show Page not found with a working link home', async ({ pag
 
   await page.getByRole('main').getByRole('link', { name: 'Search syllabi' }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Find a syllabus at George Mason University' })).toBeVisible();
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

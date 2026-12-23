@@ -59,10 +59,9 @@ function matchesLevel(course, level) {
 export default function Home() {
   const [params, setParams] = useSearchParams();
   const { school, chosen } = useSchool();
-  // Plain "/" is always the landing that asks for the school (the logo goes there);
-  // a school's page is "/?school=gmu", and "/?dept=CS" still means GMU's CS for old links.
-  const onLanding = !params.get('school') && !params.get('dept');
-  const ready = Boolean(chosen && school) && !onLanding;
+  // Plain "/" is the school picked last, or GMU; a school's own address is "/?school=unc". The landing that
+  // asks for a school shows only for one the site doesn't know.
+  const ready = Boolean(chosen && school);
   const { data: deptData, error: deptError } = useQuery({
     queryKey: ['departments', school?.key],
     queryFn: () => api.departments(school.key),

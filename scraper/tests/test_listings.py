@@ -38,6 +38,63 @@ def test_choose_keeps_only_the_newest_syllabus_of_other_subjects():
         ("HEAL325", "Fall 2021", "002"), ("EDUC500", "Spring 2020", "001")]
 
 
+def test_the_biggest_courses_keep_the_newest_syllabus_of_five_professors():
+    term = lambda year: Term("Fall", year)  # noqa: E731
+    items = [listed("IT104", term(2024 - n), f"00{n}", names=(name,)) for n, name in enumerate(
+        ["Ada, A", "Bo, B", "Ada, A", "Cy, C", "Di, D", "Ed, E"])]
+    items += [listed("IT104", term(2015), "009", names=("Old, O",)), listed("IT105", term(2024)), listed("IT105", term(2023), "002", names=("Bo, B",))]
+    assert [(i.row.codes[0], i.row.term.year, i.row.instructors[0]) for i in listings.choose(items)] == [
+        ("IT104", 2024, "Ada, A"), ("IT104", 2023, "Bo, B"), ("IT104", 2021, "Cy, C"), ("IT104", 2020, "Di, D"),
+        ("IT104", 2019, "Ed, E"), ("IT105", 2024, "Smith")]
+    # A course with nothing recent still keeps its newest one, and only that.
+    old = [listed("IT104", term(2015), names=("Old, O",)), listed("IT104", term(2014), names=("Older, O",))]
+    assert [i.row.term.year for i in listings.choose(old)] == [2015]
+
+
+def test_one_professor_spelled_three_ways_takes_one_place_and_staff_none():
+    names = ["Zhu, Ziwei", "Zhu, Z", "Zhu", "Staff", "Bo, B", "Cy, C", "Di, D", "Ed, E", "Flo, F"]
+    items = [listed("IT104", Term("Fall", 2026 - n), f"00{n}", names=(name,)) for n, name in enumerate(names)]
+    kept = lambda items: [i.row.instructors[0] for i in listings.choose(items)]  # noqa: E731
+    assert kept(items) == ["Zhu, Ziwei", "Bo, B", "Cy, C", "Di, D", "Ed, E"]
+    # The newest syllabus always stays, whoever it is by.
+    assert kept(items[3:6]) == ["Staff", "Bo, B", "Cy, C"]
+
+
+def test_a_big_course_with_nothing_yet_gets_the_newest_file_from_a_fill_only_source():
+    items = [listed("ACCT203", Term("Fall", 2019), names=("Ada, A",)), listed("ACCT203", Term("Fall", 2024), names=("Bo, B",))]
+    assert [i.row.term.year for i in listings.choose(items, share=True)] == [2024]
+
+
+def test_a_dead_file_of_a_big_course_is_replaced_by_the_same_professors_older_one(monkeypatch):
+    dead = listed("IT104", Term("Fall", 2024), names=("Ada, A",))
+    bo = listed("IT104", Term("Fall", 2023), names=("Bo, B",))
+    older = listed("IT104", Term("Fall", 2022), names=("Ada, A",))
+    fake_fetch(monkeypatch)
+    monkeypatch.setattr(listings.sources, "fetch_file",
+                        lambda fetcher, href, timestamp=None: (None if href == dead.row.href else PDF, href))
+    store = FakeStore()
+    store.files[bo.row.href] = ("bo", "application/pdf")
+    counts = listings.save_all(store, None, [dead, bo, older])
+    assert (counts["saved"], counts["exists"]) == (1, 1)
+    assert older.row.href in store.files
+
+
+def test_saving_for_a_big_course_replaces_only_the_same_professors_older_syllabus(monkeypatch):
+    fake_fetch(monkeypatch)
+    have = lambda year, who, **more: {"termKey": f"{year}-3", "termLabel": f"Fall {year}", "instructors": [who],  # noqa: E731
+                                      "sourceUrl": f"https://example.edu/{who}{year}.pdf", **more}
+    offerings = [have(2022, "Ada, A"), have(2021, "Bo, B")]
+    store = FakeStore(offerings={"IT104": offerings})
+    # Another professor's older syllabus joins them; an older one of the same professor doesn't.
+    assert listings.save_one(store, None, listed("IT104", Term("Fall", 2020), names=("Cy, C",))) == "saved"
+    assert listings.save_one(store, None, listed("IT104", Term("Fall", 2019), names=("Ada, A",))) == "skipped"
+    assert store.removed == []
+    # A newer one of the same professor takes the place of the older one.
+    store.offerings["IT104"] = [have(2024, "Ada, A"), *offerings]
+    listings.remove_older(store, "IT104", Term("Fall", 2024))
+    assert store.removed == [offerings[0]]
+
+
 class FakeStore:
     def __init__(self, offerings=None, full=False):
         self.offerings = offerings or {}

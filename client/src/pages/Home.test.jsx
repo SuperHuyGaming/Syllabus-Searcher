@@ -104,9 +104,16 @@ afterEach(() => {
 });
 
 describe('Home landing state', () => {
-  test('renders the focused landing with "Your school" field, no course preview, and no catalog when no school is selected', async () => {
+  test('a first visit opens on GMU', async () => {
     renderHome('/');
-    expect(screen.getByRole('heading', { name: 'Find a syllabus at your school' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Find a syllabus at George Mason University/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'I want a different school' })).toBeInTheDocument();
+    expect(document.head.querySelector('link[rel="canonical"]').getAttribute('href')).toBe(`${window.location.origin}/`);
+  });
+
+  test('asks for the school, with no course preview and no catalog, when the site does not know the one in the address', async () => {
+    renderHome('/?school=nowhere');
+    expect(await screen.findByRole('heading', { name: 'Find a syllabus at your school' })).toBeInTheDocument();
     expect(screen.getByLabelText('Your school')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Browse George Mason University' })).toHaveAttribute('href', '/?school=gmu');
     // The landing is for every school, so it shows no GMU course.
@@ -117,8 +124,8 @@ describe('Home landing state', () => {
   });
 
   test('picking GMU shows only the search; the At a glance panel waits for a subject', async () => {
-    renderHome('/');
-    fireEvent.click(screen.getByRole('link', { name: 'Browse George Mason University' }));
+    renderHome('/?school=nowhere');
+    fireEvent.click(await screen.findByRole('link', { name: 'Browse George Mason University' }));
 
     expect(await screen.findByRole('heading', { name: /Find a syllabus at George Mason University/ })).toBeInTheDocument();
     await waitFor(() => expect(localStorage.getItem('school')).toBe('gmu'));
@@ -148,8 +155,8 @@ describe('Home landing state', () => {
   });
 
   test('the landing school search tags schools that are not live yet as Coming soon', async () => {
-    renderHome('/');
-    fireEvent.change(screen.getByLabelText('Your school'), { target: { value: 'u' } });
+    renderHome('/?school=nowhere');
+    fireEvent.change(await screen.findByLabelText('Your school'), { target: { value: 'u' } });
     const unc = await screen.findByRole('option', { name: /University of North Carolina/ });
     expect(unc).toHaveTextContent('Coming soon');
     fireEvent.change(screen.getByLabelText('Your school'), { target: { value: 'mason' } });

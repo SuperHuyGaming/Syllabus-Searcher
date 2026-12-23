@@ -10,6 +10,7 @@ test('the home page search picks a school and lists that school', async ({ page 
   await page.goto('/');
   // The header has no school picker; the school is picked here.
   await expect(page.getByRole('banner').getByRole('combobox')).toHaveCount(0);
+  await page.getByRole('button', { name: 'I want a different school' }).click();
 
   await page.getByLabel('Your school').fill('chapel hill');
   await page.getByRole('option', { name: new RegExp(UNC) }).click();
