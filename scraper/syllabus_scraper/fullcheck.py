@@ -15,18 +15,18 @@ MongoDB ("listing_pages"), so a file is read once.
 import logging
 import math
 import re
-import time
 import unicodedata
 from dataclasses import dataclass
 
 from . import docx
 from .discover import instructor_in_text, section_in_text
-from .forms import FORM_COURSE, MIN_PARTS, form_course, is_full_syllabus, parts_in
+from .forms import MIN_PARTS, after_form, form_course, is_full_syllabus, parts_in, without_form
 from .listings import Listed
 from .parse import Row, Term, parse_term
 from .search import UNKNOWN_TERM, _should_skip_course
 from .store import detect_content_type
 from .text import extract_text
+from .unanswered import FAILURES_IN_A_ROW, GIVE_UP_AFTER, Unanswered
 from .wayback import OLDEST
 
 log = logging.getLogger("scraper")
@@ -34,24 +34,21 @@ log = logging.getLogger("scraper")
 READS_PER_RUN = 400  # under two hours when the archive takes 15 seconds a file
 TRIES_PER_COURSE = 4  # files read for one course in one run
 DRY_READS = 8  # without a database there are no missing courses to aim at, so only a few are read
-FAILURES_IN_A_ROW = 5  # then the site may be down (outage)
-OUTAGE_WAITS = (60, 180, 300)  # seconds before asking a site again; after that, the rest waits for the next run
-GIVE_UP_AFTER = 3  # runs in which a file didn't answer; then it counts as gone
 TEXT_HEAD = 8000
 # One more when files refused so far could pass: each is then read once more.
-RULES = 2
+RULES = 3
 
 TITLE_STOP = {"with", "from", "into", "introduction", "intro", "advanced", "topics", "special", "selected",
-              "seminar", "course"}
+              "seminar", "course", "university"}
+# Language courses can have their whole syllabus, title included, in the language they teach.
+LANGUAGES = ("ARAB", "CHIN", "FREN", "GERM", "GREE", "HEBR", "ITAL", "JAPA", "KORE", "LATN", "PERS", "PORT", "RUSS",
+             "SPAN", "TURK")
+ENGLISH = re.compile(r"\b(?:the|and|of|to|will|you|your|is|are)\b")
 # Titles are in English, but some Spanish courses have their syllabus in Spanish. The first letters of the words
 # that differ, without accents; most others start the same ("literature", "literatura").
 IN_SPANISH = {"analy": "analis", "spani": "espan", "spain": "espan|peninsular", "hispa": "hispan", "early": "barroco|renacimiento",
               "prose": "prosa|narrativa|novela", "drama": "drama|teatro", "medie": "medioev"}
 NEAR = 250  # characters around the course number where its title should be
-# "Instructor: Adjunct Professor" on a proposal is a job, not a person.
-NOT_A_PERSON = re.compile(r"\b(?:professor|adjunct|faculty|instructor|lecturer|varies|various|multiple)\b", re.I)
-ATTACH_SYLLABUS = re.compile(r"\ba(?:tt|\s)?\s?ach (?:a (?:copy of the )?)?syllabus", re.I)
-FORM_KEY = re.compile(r"\bKey:\s*\d{2,6}\b")  # the last line of the course system's forms
 # Cross-listed syllabus headings: "GEOL/CHEM 658", "CS 465 / ECE 446", "BIOL 465/565".
 CROSS_SHARED_NUM = re.compile(
     r"(?<![A-Za-z])([A-Za-z]{2,5}(?:\s*/\s*[A-Za-z]{2,5})+)[\s\-]*(\d{3}(?:\s*/\s*\d{3})*)(?!\d)"
@@ -114,13 +111,6 @@ def _cross_listed(text, a, b):
     return False
 
 
-def after_form(text):
-    """The text past an approval form's own fields, where its attached syllabus is; all of it without a form."""
-    if not form_course(text):
-        return text or ""
-    return text[max(m.end() for pattern in (FORM_COURSE, ATTACH_SYLLABUS, FORM_KEY) for m in pattern.finditer(text)):]
-
-
 def fits_form(code, text):
     """True unless `text` is an approval form for a different course and the attached syllabus
     isn't headed as cross-listed with `code`."""
@@ -144,16 +134,25 @@ def fits_title(code, title, text, need_subject=True, changes_topic=False):
     words = {w[:5] for w in re.findall(r"[a-z]{4,}", (title or "").lower()) if w not in TITLE_STOP}
     if changes_topic or not words or re.search(r"\btopics\b", title or "", re.I):
         return True if not need_subject else _names_course(code, text)
+    if code.startswith(LANGUAGES) and _names_course(code, text[:400]) and not in_english(text):
+        return True
     need = math.ceil(len(words) * 0.6)
     # The title often stands alone at the top, with the number further down.
     if spanish:
         words = {f"{w}|{IN_SPANISH[w]}" if w in IN_SPANISH else w for w in words}
+    words = {r"lab(?:s|ora|\b)" if w == "labor" else w for w in words}
     for near in [text[:400], *(text[max(0, at - NEAR): at + NEAR] for at in spots)]:
         if spanish:
             near += " " + without_accents(near)
         if sum(1 for w in words if re.search(rf"\b(?:{w})", near)) >= need:
             return True
     return False
+
+
+def in_english(text):
+    """False for a text in another language: about a quarter of the words of an English one are this short list."""
+    words = len(re.findall(r"\w+", text))
+    return words < 60 or len(ENGLISH.findall(text)) / words > 0.05
 
 
 def without_accents(text):
@@ -173,17 +172,13 @@ def wanted_codes(cache):
             if not _should_skip_course(code, cache.course_title(code.replace(" ", "")) or "")}
 
 
-def instructors_in(text):
-    names = [name for name in instructor_in_text(text) if not NOT_A_PERSON.search(name)]
-    return names or ["Staff"]
-
-
 def refusal(candidate, title, text, changes_topic=False):
     """Why `text` is not the full syllabus of the candidate's course, in a few words; "" when it is."""
     if not text.strip():
         return "no text"
-    if not is_full_syllabus(text, candidate.parts):
-        found = parts_in(text)
+    outside = without_form(text)
+    if not is_full_syllabus(outside, candidate.parts):
+        found = parts_in(outside)
         return f"{len(found)} of {candidate.parts} syllabus parts" + (f" ({', '.join(found)})" if found else "")
     if not fits_form(candidate.code, text):
         return f"a form for {form_course(text)}"
@@ -212,7 +207,7 @@ def check(fetcher, candidate, title, changes_topic=False):
     term = (candidate.term or parse_term(after_form(text)[:TEXT_HEAD], spanish) or parse_term(text[:TEXT_HEAD], spanish)
             or UNKNOWN_TERM)
     return True, Row(codes=[candidate.code], section=section_in_text(text), title="",
-                     instructors=instructors_in(text), href=candidate.href, term=term)
+                     instructors=instructor_in_text(text), href=candidate.href, term=term)
 
 
 def _to_doc(row):
@@ -231,20 +226,6 @@ def _from_doc(doc):
                href=doc["href"], term=term)
 
 
-def outage(fetcher, href, waits):
-    """Asks for a file that was read before: "" when it answers, "over" when it does after a wait, "on" when it
-    never does. Uses up `waits`, so all the waiting in one run has an end."""
-    # The fragment isn't sent, but keeps the request from being answered by, or using up, the copy in fetcher.memo.
-    again = f"{href}#again"
-    if fetcher.get(again, retries=1) is not None:
-        return ""
-    while waits:
-        time.sleep(waits.pop(0))
-        if fetcher.get(again, retries=1) is not None:
-            return "over"
-    return "on"
-
-
 def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN):
     """Listed rows, at most one per course: the best-ranked file of each that passes both checks.
     Courses with the best files come first, so a run's budget goes to real syllabi before proposals."""
@@ -254,15 +235,7 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
     budget = reads_per_run if cache is not None else min(reads_per_run, DRY_READS)
     read = found = 0
     waiting = set()
-    # Files that didn't answer since one last did. They count as "unanswered" only once the site is known to be
-    # up, so an outage never counts against them.
-    failed, works, down, waits = {}, None, False, list(OUTAGE_WAITS)
-
-    def count_failed():
-        for key, times in failed.items():
-            if cache is not None:
-                cache.save_listing_page(key, {"unanswered": times})
-        failed.clear()
+    silent = Unanswered(fetcher, lambda key, times: cache is not None and cache.save_listing_page(key, {"unanswered": times}))
 
     for code, files in sorted(by_course.items(), key=lambda kv: max(c.rank for c in kv[1]), reverse=True):
         title = cache.course_title(code) if cache is not None and hasattr(cache, "course_title") else ""
@@ -275,26 +248,16 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
                 doc = None
             unanswered = (doc or {}).get("unanswered", 0)
             if doc is None or 0 < unanswered < GIVE_UP_AFTER:
-                if read >= budget or tries >= TRIES_PER_COURSE or down:
+                if read >= budget or tries >= TRIES_PER_COURSE or silent.down:
                     waiting.add(code)
                     break
                 read += 1
                 tries += 1
                 answered, row = check(fetcher, candidate, title, changes_topic)
                 if not answered:
-                    failed[key] = unanswered + 1
-                    if len(failed) >= FAILURES_IN_A_ROW:
-                        # Without a file that ever answered there is nothing to ask for. Then they do count, or
-                        # the same five would stop every run.
-                        trouble = outage(fetcher, works, waits) if works else "on"
-                        down = trouble == "on"
-                        if trouble and works:
-                            failed.clear()
-                        else:
-                            count_failed()
+                    silent.missed(key, unanswered + 1)
                     continue
-                works = candidate.href
-                count_failed()
+                silent.answered(candidate.href)
                 if cache is not None:
                     cache.save_listing_page(key, _to_doc(row))
             else:
@@ -305,9 +268,8 @@ def verified(fetcher, name, candidates, cache=None, reads_per_run=READS_PER_RUN)
             found += 1
             yield Listed(row, candidate.timestamp)
             break
-    if failed and not down and (not works or not outage(fetcher, works, [])):
-        count_failed()
-    if down:
+    silent.finish()
+    if silent.down:
         log.warning("%s: %d files in a row didn't answer; the rest waits for the next run", name, FAILURES_IN_A_ROW)
     log.info("%s: %d courses have files, %d files read this run, %d full syllabi, %d courses wait for the next run",
              name, len(by_course), read, found, len(waiting))

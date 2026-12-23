@@ -69,9 +69,42 @@ def test_an_empty_rule_forbids_nothing_and_rules_for_other_robots_do_not_count()
     assert robots("User-agent: GPTBot\nDisallow: /").allowed("https://x.edu/a")
 
 
-@pytest.mark.parametrize("answer", [404, 503, requests.ConnectionError("down"), "<!DOCTYPE html><html>Disallow: /</html>"])
+@pytest.mark.parametrize("answer", [404, requests.ConnectionError("down"), "<!DOCTYPE html><html>Disallow: /</html>"])
 def test_a_site_without_readable_rules_is_allowed(answer):
     assert robots(answer).allowed("https://x.edu/a")
+
+
+@pytest.mark.parametrize("busy", [429, 503])
+def test_a_busy_site_is_left_alone_until_it_gives_its_rules(busy):
+    now, slept = [0.0], []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        now[0] += seconds
+
+    site = Site({"x.edu": busy})
+    rules = Robots(site, sleep=sleep, clock=lambda: now[0])
+    assert not rules.allowed("https://x.edu/a")
+    assert not rules.allowed("https://x.edu/b")
+    assert len(site.asked) == 3 and sum(slept) == 40  # asked a few times, once
+    site.robots["x.edu"] = "User-agent: *\nDisallow: /b"
+    now[0] += 300
+    assert rules.allowed("https://x.edu/a") and not rules.allowed("https://x.edu/b")
+    now[0] += 3000
+    assert rules.allowed("https://x.edu/a") and len(site.asked) == 4
+
+
+def test_a_redirect_to_a_forbidden_address_is_not_read():
+    class Moved(Site):
+        def get(self, url, **kwargs):
+            res = super().get(url, **kwargs)
+            res.url = url.replace("/open", "/files/secret")
+            return res
+
+    site = Moved({"x.edu": "User-agent: *\nDisallow: /files/"})
+    fetcher = sources.Fetcher(delay=0, session=site, robots=Robots(site))
+    assert fetcher.get("https://x.edu/open") is None
+    assert fetcher.get("https://x.edu/page").content == b"a file"
 
 
 def test_each_site_is_asked_once():

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import scrape
-from syllabus_scraper import coscc, forms, fullcheck, oldsites
+from syllabus_scraper import coscc, forms, fullcheck, oldsites, unanswered
 from syllabus_scraper.fullcheck import RULES, Candidate, fits_title, is_full_syllabus, refusal, verified
 from syllabus_scraper.listings import SINCE
 from syllabus_scraper.parse import Term, parse_term
@@ -96,6 +96,23 @@ def test_fits_title_wants_todays_title_near_the_course_number():
                       "ORGANIZATION DEVELOPMENT PRACTICES " + "z" * 600 + " ODKM 735, Fall 2011")
     # Topics courses have another title every term.
     assert fits_title("PUBP550", "Topics in Public Policy", "PUBP 550: The Economics of Sport")
+
+
+def test_fits_title_knows_labs_and_syllabi_in_the_language_they_teach():
+    assert fits_title("PHYS161", "University Physics I Laboratory", "PHYS 161: Physics I Lab, Fall 2019")
+    assert not fits_title("PHYS161", "University Physics I Laboratory", "PHYS 161: Physics I, no other part")
+    french = "FREN 309 : Lecture et rédaction avancées. " + "Les étudiants doivent préparer les textes avant chaque cours. " * 9
+    assert fits_title("FREN309", "Reading and Writing Skills", french)
+    assert not fits_title("FREN329", "Reading and Writing Skills", french)
+    english = "FREN 309: French Cinema. " + "The students will prepare the texts before each class of the term. " * 9
+    assert not fits_title("FREN309", "Reading and Writing Skills", english)
+
+
+def test_file_names_of_cross_listed_courses_give_every_course():
+    assert set(oldsites.codes_of("GEOL_CHEM_658.pdf")) == {"GEOL658", "CHEM658"}
+    assert set(oldsites.codes_of("BIOL_465_565.pdf")) == {"BIOL465", "BIOL565"}
+    assert oldsites.codes_of("CS_112_211.pdf") == ["CS112"]  # a section
+    assert oldsites.codes_of("PUBP-504-003-Fall-20.pdf") == ["PUBP504"]
 
 
 def test_fits_title_requires_subject_for_topics_or_empty_word_titles():
@@ -264,7 +281,7 @@ def counted(cache):
 
 
 def test_files_that_are_gone_do_not_stop_a_run_while_the_site_answers(monkeypatch):
-    monkeypatch.setattr(fullcheck.time, "sleep", lambda seconds: pytest.fail("the site is up"))
+    monkeypatch.setattr(unanswered.time, "sleep", lambda seconds: pytest.fail("the site is up"))
     cache, files, pages = outage(gone=range(1, 8))
     assert len(list(verified(FakeFetcher(pages), "t", files, cache=cache))) == 5
     assert len(counted(cache)) == 7
@@ -280,7 +297,7 @@ def test_an_outage_is_waited_out_and_never_counts_against_a_file(monkeypatch):
         if len(waits) == 2:
             fetcher.answers.update({code: [text] for code, text in pages.items()})
 
-    monkeypatch.setattr(fullcheck.time, "sleep", sleep)
+    monkeypatch.setattr(unanswered.time, "sleep", sleep)
     real = fetcher.get
     monkeypatch.setattr(fetcher, "get", lambda url, **kw: None if "BIOL300" in url and len(waits) < 2 and fetcher.calls else real(url, **kw))
     rows = list(verified(fetcher, "t", files, cache=cache))
@@ -292,13 +309,13 @@ def test_an_outage_is_waited_out_and_never_counts_against_a_file(monkeypatch):
 
 def test_a_long_outage_ends_the_run(monkeypatch):
     waits = []
-    monkeypatch.setattr(fullcheck.time, "sleep", waits.append)
+    monkeypatch.setattr(unanswered.time, "sleep", waits.append)
     cache, files, pages = outage(gone=())
     fetcher = FakeFetcher({"BIOL300": pages["BIOL300"]})
     real = fetcher.get
     monkeypatch.setattr(fetcher, "get", lambda url, **kw: None if fetcher.calls else real(url, **kw))
     assert len(list(verified(fetcher, "t", files, cache=cache))) == 1
-    assert waits == list(fullcheck.OUTAGE_WAITS)
+    assert waits == list(unanswered.OUTAGE_WAITS)
     assert counted(cache) == []
 
 
@@ -328,7 +345,7 @@ def test_a_file_refused_by_older_rules_is_read_once_more():
 
 
 def test_a_dead_file_that_once_answered_does_not_stop_every_run(monkeypatch):
-    monkeypatch.setattr(fullcheck.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(unanswered.time, "sleep", lambda seconds: None)
     cache, files, pages = outage(gone=range(0, 6))
     cache.save_listing_page(f"t:file:{files[0].url}#BIOL300", {"syllabus": False, "rules": RULES})
     saved = [len(list(verified(FakeFetcher(pages), "t", files, cache=cache))) for _ in range(4)]
@@ -337,7 +354,7 @@ def test_a_dead_file_that_once_answered_does_not_stop_every_run(monkeypatch):
 
 def test_one_run_waits_only_once_for_a_site_that_comes_and_goes(monkeypatch):
     waits = []
-    monkeypatch.setattr(fullcheck.time, "sleep", waits.append)
+    monkeypatch.setattr(unanswered.time, "sleep", waits.append)
     cache, files, pages = outage(gone=(), total=60)
     fetcher = FakeFetcher({"BIOL300": pages["BIOL300"]})
     real = fetcher.get
@@ -348,7 +365,7 @@ def test_one_run_waits_only_once_for_a_site_that_comes_and_goes(monkeypatch):
 
     monkeypatch.setattr(fetcher, "get", get)
     list(verified(fetcher, "t", files, cache=cache))
-    assert sum(waits) <= sum(fullcheck.OUTAGE_WAITS)
+    assert sum(waits) <= sum(unanswered.OUTAGE_WAITS)
 
 
 def test_the_last_files_are_given_up_too_when_they_never_answer():

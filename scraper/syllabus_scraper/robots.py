@@ -2,7 +2,8 @@
 
 Python's own urllib.robotparser doesn't know the "*" and "$" that GMU's sites use ("Disallow: /*?term="),
 so the rules are read here, as RFC 9309 says: the group with our name, else "*"; the longest matching
-rule wins, and Allow wins a tie. A site whose robots.txt is missing or can't be read is allowed.
+rule wins, and Allow wins a tie. A site without a robots.txt is allowed. One that answers it with "busy" or
+an error of its own (429, 5xx) is left alone, and asked again after RECHECK seconds.
 """
 
 import logging
@@ -19,6 +20,9 @@ MAX_DELAY = 30  # seconds; the longest Crawl-delay we wait
 MAX_BYTES = 500 * 1024  # RFC 9309: read at most 500 KiB of a robots.txt
 DEADLINE = 15  # seconds in total to fetch and read one robots.txt
 CHUNK = 16 * 1024
+RECHECK = 300  # seconds
+BUSY_WAITS = (10, 30)  # seconds before asking a busy site for its robots.txt again
+EVERYTHING = [(False, 1, re.compile("/"))]
 LINE = re.compile(r"\s*(user-agent|allow|disallow|crawl-delay)\s*:\s*([^#]*)", re.I)
 
 
@@ -63,18 +67,33 @@ class Robots:
         self.clock = clock
         self.sites = {}  # "https://host" -> parse()
         self.last = {}  # "https://host" -> when we last asked it for something
+        self.again = {}  # "https://host" -> when to ask for its robots.txt again, for a site that was busy
 
     def _site(self, url):
         parts = urlsplit(url)
         site = f"{parts.scheme}://{parts.netloc}".lower()
-        if site not in self.sites:
-            self.sites[site] = parse(self._read(site))
+        if site not in self.sites or self.clock() >= self.again.get(site, float("inf")):
+            text = self._read(site)
+            for pause in BUSY_WAITS if site not in self.again else ():
+                if text is not None:
+                    break
+                self.sleep(pause)
+                text = self._read(site)
+            self.again.pop(site, None)
+            if text is None:
+                log.warning("%s didn't give its robots.txt; not reading that site for %d minutes", site, RECHECK // 60)
+                self.again[site] = self.clock() + RECHECK
+            self.sites[site] = (EVERYTHING, 0) if text is None else parse(text)
         return site, self.sites[site]
 
     def _read(self, site):
+        """The rules, "" for none, or None when the site is up but can't say now. A site that doesn't answer at
+        all has none: nothing can be read there either, and the archive's copies of dead sites stay readable."""
         start, body = self.clock(), b""
         try:
             with self.session.get(f"{site}/robots.txt", timeout=(5, 10), stream=True) as res:
+                if res.status_code == 429 or res.status_code >= 500:
+                    return None
                 if res.status_code != 200:
                     return ""
                 for chunk in res.iter_content(CHUNK):

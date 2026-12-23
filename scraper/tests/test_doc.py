@@ -218,5 +218,5 @@ def test_search_and_discover_accept_doc():
         def get(self, url, retries=3):
             return type("Res", (), {"content": ole, "url": url, "headers": {"Content-Type": "application/msword"}})()
 
-    row = discover.classify(Fetcher(), "https://mason.gmu.edu/~prof/ggs650_syllabus.doc", None, lambda c: c == "GGS650")
+    _, row = discover.classify(Fetcher(), "https://mason.gmu.edu/~prof/ggs650_syllabus.doc", None, lambda c: c == "GGS650")
     assert row is not None and row.codes == ["GGS650"] and row.term == Term("Fall", 2025)

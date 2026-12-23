@@ -43,25 +43,45 @@ class Row:
 IN_SPANISH = {"primavera": "spring", "verano": "summer", "otoño": "fall", "otono": "fall"}
 
 
+def year_of(text):
+    year = int(text)
+    return year if year >= 100 else 1900 + year if year >= 80 else 2000 + year
+
+
+# "Summer Session II 2024", "Fall Term 2019", "Summer A 2024".
+PART_OF_TERM = r"(?:\s+(?:semester|term|session(?:\s+(?:[a-c]|[12]|ii?))?|[a-c]))?"
+
+
 def parse_term(text, spanish=False):
     seasons = "|".join(["spring", "summer", "fall", *(IN_SPANISH if spanish else ())])
-    match = re.search(rf"\b({seasons})(?:\s+semester)?,?\s*((?:19|20)\d\d)\b", text or "", re.I)
+    match = re.search(rf"\b(?P<season>{seasons}){PART_OF_TERM}(?:\s+de)?,?\s*(?P<year>(?:19|20)\d\d)"
+                      r"(?:\s?[/-]\s?(?P<next>(?:19|20)?\d\d)(?![/\d-]))?\b", text or "", re.I)
+    match = match or re.search(rf"\b(?P<year>(?:19|20)\d\d)\s+(?P<season>{seasons})(?P<next>)\b", text or "", re.I)
     if not match:
         return None
-    season = match.group(1).lower()
-    return Term(IN_SPANISH.get(season, season).capitalize(), int(match.group(2)))
+    season, year = match.group("season").lower(), int(match.group("year"))
+    season = IN_SPANISH.get(season, season).capitalize()
+    # The spring of the school year 2003-04 is in 2004.
+    if season == "Spring" and match.group("next") and int(match.group("next")[-2:]) == (year + 1) % 100:
+        year += 1
+    return Term(season, year)
 
 
 def parse_codes(text):
-    """'CS 310' -> ['CS310'], 'CS 499/ 695' -> ['CS499', 'CS695'], 'CS/SWE-795' -> ['CS795', 'SWE795']."""
-    upper = (text or "").upper()
-    depts = re.findall(r"[A-Z]{2,4}", upper)
-    numbers = re.findall(r"\d{3}", upper)
-    if not depts or not numbers:
-        return []
-    if len(depts) == 1:
-        return [f"{depts[0]}{n}" for n in numbers]
-    return [f"{d}{numbers[0]}" for d in depts]
+    """'CS 310' -> ['CS310'], 'CS 499/ 695' -> ['CS499', 'CS695'], 'CS/SWE-795' -> ['CS795', 'SWE795'],
+    'CS 465 / ECE 446' -> ['CS465', 'ECE446']."""
+    codes, depts, number = [], [], ""
+    fresh = True  # `depts` still wait for their number
+    for word in re.findall(r"[A-Z]{2,4}|\d{3}", (text or "").upper()):
+        if word.isdigit():
+            codes += [f"{dept}{word}" for dept in depts]
+            number, fresh = word, False
+        else:
+            depts = [*depts, word] if fresh else [word]
+            fresh = True
+    if fresh and number:  # "CS 795/SWE"
+        codes += [f"{dept}{number}" for dept in depts]
+    return list(dict.fromkeys(codes))
 
 
 def parse_instructors(text):

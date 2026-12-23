@@ -110,3 +110,20 @@ def test_a_term_may_have_a_comma_or_the_word_semester():
     # The year must follow the season, and be a year of its own.
     for text in ("offered every fall. 2015 catalog", "Spring semester. Office: 2015 Hall", "Fall 20156", "Fall, 1015"):
         assert parse_term(text) is None, text
+
+
+def test_cross_listed_codes_keep_their_own_numbers():
+    assert parse_codes("CS 465 / ECE 446") == ["CS465", "ECE446"]
+    assert parse_codes("CS 499/695, SWE 699") == ["CS499", "CS695", "SWE699"]
+    assert parse_codes("CS 795/SWE") == ["CS795", "SWE795"]
+    assert parse_codes("CS") == parse_codes("310") == []
+
+
+def test_other_ways_to_write_a_term():
+    for text in ("Summer Session A 2024", "Summer Session II 2024", "Summer Term 2024", "Summer A 2024", "2024 Summer"):
+        assert parse_term(text) == Term("Summer", 2024), text
+    assert parse_term("Spring 2003/2004") == parse_term("Spring 2003-04") == Term("Spring", 2004)
+    assert parse_term("Fall 2003-04") == Term("Fall", 2003)
+    assert parse_term("Fall 2020 Spring 2021") == Term("Fall", 2020)
+    assert parse_term("Spring 2020-01-15") == Term("Spring", 2020)
+    assert parse_term("Otoño de 2024", spanish=True) == Term("Fall", 2024)

@@ -42,12 +42,19 @@ class FakeStore:
         self.full = full
         self.files, self.linked, self.saved_files = {}, {}, {}
         self.saved, self.texts, self.summaries, self.removed = [], {}, {}, []
+        self.unlisted = set()
 
     def is_curated(self, url):
         return url.endswith("curated.pdf")
 
     def file_for(self, url):
         return self.files.get(url)
+
+    def drop_if_unlisted(self, file_id):
+        if file_id not in self.unlisted:
+            return False
+        self.files = {url: saved for url, saved in self.files.items() if saved[0] != file_id}
+        return True
 
     def course_offerings(self, code):
         return self.offerings.get(code, [])
@@ -266,9 +273,9 @@ def test_save_one_fill_only_skips_existing_saves_empty_and_never_removes_older(m
     remove_calls = []
     real_remove_older = listings.remove_older
 
-    def spy_remove_older(store, code, term):
+    def spy_remove_older(store, code, term, source=""):
         remove_calls.append((code, term))
-        return real_remove_older(store, code, term)
+        return real_remove_older(store, code, term, source)
 
     monkeypatch.setattr(listings, "remove_older", spy_remove_older)
 
@@ -288,13 +295,15 @@ def test_save_one_fill_only_skips_existing_saves_empty_and_never_removes_older(m
     assert store.removed == []
     assert remove_calls == []
 
-    # Cross-listed master syllabus is also skipped when either course already has an offering.
+    # A cross-listed master syllabus is saved only for the course that has none.
     cross = Listed(Row(codes=["MSF732", "ACCT203"], section="All", title="Cross",
                        instructors=["Staff"], href="https://business.gmu.edu/cross.pdf",
                        term=Term("Fall", 2026), source="gmu-business"))
-    assert listings.save_one(store, None, cross, fill_only=True) == "skipped"
-    assert calls == []
+    assert listings.save_one(store, None, cross, fill_only=True) == "saved"
+    assert [code for _, code, *_ in store.saved] == ["MSF732"]
     assert remove_calls == []
+    calls.clear()
+    store.saved.clear()
 
     # (2) Saved when course has no syllabus yet, and (3) remove_older is never called.
     master_fian = listed("FNAN303", Term("Fall", 2026), section="All",
@@ -447,3 +456,68 @@ def test_store_add_text_codes_updates_syllabus_text_sorted():
     # Missing text document is ignored rather than creating a partial record.
     store.add_text_codes("missing", ["CHEM658"])
     assert "missing" not in store.text_db["syllabus_text"].docs
+
+
+def older_offering(code="HEAL325", source="gmu-cehd"):
+    return {"PK": f"COURSE#{code}", "SK": "TERM#2020-1#SEC#001#a", "termKey": SPRING.key, "termLabel": "Spring 2020",
+            "source": source, "sourceUrl": "https://x.edu/old.pdf", "code": code, "fileId": "a"}
+
+
+def test_the_older_syllabus_stays_when_saving_the_newer_one_fails(monkeypatch):
+    fake_fetch(monkeypatch)
+    store = FakeStore({"HEAL325": [older_offering()]})
+
+    def no_answer(*args, **kwargs):
+        raise ConnectionError("no answer")
+
+    store.save_offering = no_answer
+    try:
+        listings.save_one(store, None, listed("HEAL325", FALL))
+    except ConnectionError:
+        pass
+    assert store.removed == []
+
+
+def test_a_file_no_course_lists_is_saved_again(monkeypatch):
+    calls = fake_fetch(monkeypatch)
+    store = FakeStore()
+    item = listed("HEAL325", FALL)
+    store.files["https://example.edu/HEAL325-001-Fall2021.pdf"] = ("half-saved", "application/pdf")
+    assert listings.save_one(store, None, item) == "exists"
+    store.unlisted.add("half-saved")
+    assert listings.save_one(store, None, item) == "saved"
+    assert [code for _, code, *_ in store.saved] == ["HEAL325"] and len(calls) == 1
+
+
+def cross_listed(codes, term, href):
+    return Listed(Row(codes=codes, section="001", title="", instructors=["Smith"], href=href, term=term, source="test"))
+
+
+def test_a_cross_listed_file_is_kept_for_the_course_without_a_newer_one(monkeypatch):
+    fake_fetch(monkeypatch)
+    alone = listed("BIOL465", FALL)
+    shared = cross_listed(["BIOL465", "BIOL565"], SPRING, "https://example.edu/shared.pdf")
+    assert listings.choose([alone, shared]) == [alone, shared]
+
+    store = FakeStore({"BIOL465": [{**older_offering("BIOL465"), "termKey": FALL.key}]})
+    assert listings.save_one(store, None, shared) == "saved"
+    assert [code for _, code, *_ in store.saved] == ["BIOL565"]
+    assert list(store.texts.values())[0]["codes"] == ["BIOL565"]
+
+
+def test_fill_only_saves_a_shared_file_for_the_courses_without_a_syllabus(monkeypatch):
+    fake_fetch(monkeypatch)
+    store = FakeStore({"CSI676": [older_offering("CSI676")]})
+    item = cross_listed(["CSI676", "STAT656"], FALL, "https://example.edu/shared.pdf")
+    assert listings.save_one(store, None, item, fill_only=True) == "saved"
+    assert [code for _, code, *_ in store.saved] == ["STAT656"] and store.removed == []
+
+
+def test_a_file_found_on_the_web_never_removes_a_departments_copy(monkeypatch):
+    fake_fetch(monkeypatch)
+    item = listed("HEAL325", FALL)
+    item.row.source = "gmu-discover"
+    official, found = older_offering(), older_offering(source="gmu-discover")
+    store = FakeStore({"HEAL325": [official, found]})
+    assert listings.save_one(store, None, item) == "saved"
+    assert store.removed == [found]

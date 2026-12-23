@@ -24,7 +24,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from .listings import Listed
-from .parse import Row, Term, parse_term
+from .parse import Row, Term, parse_term, year_of
 from .sources import CDX, wayback_url
 
 log = logging.getLogger("scraper")
@@ -42,11 +42,6 @@ SEASON_CODES = {"s": "Spring", "sp": "Spring", "spring": "Spring", "su": "Summer
                 "summer": "Summer", "f": "Fall", "fa": "Fall", "fall": "Fall", "u": "Summer"}
 
 SECTION = r"(?:\d{3}|DL\d|[A-Z]\d{2}|[A-Z]{2}\d)"
-
-
-def _year(text):
-    year = int(text)
-    return year + 2000 if year < 100 else year
 
 
 def clean(text):
@@ -114,7 +109,7 @@ def folder_term(name):
     match = re.fullmatch(r"([SFU])(\d{2})", name.strip("/").upper())
     if not match:
         return None
-    return Term({"S": "Spring", "F": "Fall", "U": "Summer"}[match.group(1)], 2000 + int(match.group(2)))
+    return Term({"S": "Spring", "F": "Fall", "U": "Summer"}[match.group(1)], year_of(match.group(2)))
 
 
 FOLDER_FILE = re.compile(
@@ -162,7 +157,7 @@ def parse_media_slug(url):
     match = MEDIA_SLUG.match(slug)
     if not match:
         return None
-    term = Term(SEASON_CODES[match.group("season").lower()], _year(match.group("year")))
+    term = Term(SEASON_CODES[match.group("season").lower()], year_of(match.group("year")))
     names = [n.capitalize() for n in re.split(r"[-_]", match.group("names")) if n and n.lower() != "and"]
     return Row(codes=[f"MATH{match.group('num')}"], section=(match.group("section") or "N/A").upper(), title="",
                instructors=names or ["Staff"], href=f"https://science.gmu.edu/media/{slug}", term=term,

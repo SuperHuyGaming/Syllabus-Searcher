@@ -1,5 +1,6 @@
 import io
 
+from datetime import datetime, timezone
 from bson import ObjectId
 
 from syllabus_scraper import ocr
@@ -18,7 +19,8 @@ class Collection:
         return len(doc.get("text") or "") < ocr.MIN_CHARS
 
     def find(self, query, projection=None):
-        docs = [d for d in self.docs.values() if self._short(d) and ("ocr" not in d)]
+        docs = [d for d in self.docs.values() if self._short(d) and "ocr" not in d
+                and not d.get("ocrMissingAt", datetime.min.replace(tzinfo=timezone.utc)) > query["ocrMissingAt"]["$not"]["$gt"]]
         return Cursor(docs)
 
     def count_documents(self, query):
@@ -134,3 +136,12 @@ def test_page_images_renders_a_real_pdf():
     pdf.save(buffer)
     images = list(ocr.page_images(buffer.getvalue(), max_pages=1, dpi=50))
     assert len(images) == 1 and images[0][:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_a_file_that_does_not_open_gives_the_next_one_its_turn():
+    gone, scan = str(ObjectId()), str(ObjectId())
+    store = Store([{"_id": gone, "termKey": "2025-1", "text": ""}, {"_id": scan, "termKey": "2005-1", "text": ""}],
+                  {scan: b"%PDF-scan"})
+    read = lambda data: SCAN_TEXT.strip()
+    assert ocr.run(store, Fetcher({}), limit=1, read=read)["missing"] == 1
+    assert ocr.run(store, Fetcher({}), limit=1, read=read)["filled"] == 1

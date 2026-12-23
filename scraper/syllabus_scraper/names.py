@@ -28,10 +28,47 @@ STOP = {
     "her", "him", "they", "them", "hers", "his", "theirs", "office:", "tba", "tbd",
 }
 
+# Small words that belong to the surname after them: "Maria de la Cruz", "Jan van der Berg", "Mary Del Popolo".
+PARTICLES = {"de", "del", "della", "da", "di", "la", "las", "los", "van", "von", "der", "den", "ter"}
+SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "phd", "ph.d", "md", "m.d", "ed.d", "esq"}
+# Words after "Instructor:" that aren't a name: the next label of a blank template, or a job.
+NOT_A_NAME = {"office", "hours", "email", "e-mail", "phone", "tel", "telephone", "tba", "tbd", "staff", "course", "class",
+              "room", "location", "section", "name", "contact", "information", "info", "website", "zoom", "virtual",
+              "professor", "prof", "associate", "assistant", "adjunct", "faculty", "instructor", "lecturer", "term",
+              "varies", "various", "multiple", "department", "school", "college", "credits", "time", "to"}
+
 NAME_CHARS = "A-Za-zÀ-ÖØ-öø-ÿ'’\\-"
 # What usually comes right after a full name: its email, contact labels, or a bracket.
 NAME_END = re.compile(r"(e-?mail\b|\S+@|\(|<|\||office\b|phone\b|tel\b|ph\.?\D)", re.I)
 LETTER = "A-Za-zÀ-ÖØ-öø-ÿ"
+
+
+_NAME = rf"[A-ZÀ-ÖØ-Þ][{NAME_CHARS}]+"
+_DOUBLE = r"(?:Mary|Jo|Sue|Anna)\s+(?:Ann|Anne|Beth|Ellen|Jane|Jo|Kay|Lee|Lou|Lynn|Sue)"  # "Mary Lou Smith"
+_SMALL = r"(?:(?:[Dd]el?|[Dd]ella|[Dd]a|[Dd]i|la|La|las|los|[Vv]an|[Vv]on|der|den|ter)\s+)*"
+INSTRUCTOR = re.compile(
+    r"\b(?i:instructor|professor|lecturer|faculty)\s*:\s*(?:(?i:dr|prof|professor|mr|ms|mrs)\.?\s+)*"
+    rf"((?:[A-Z]\.?\s*){{0,2}}(?:{_DOUBLE}(?=\s+(?:[A-Z]\.?\s+)?[A-Z][a-z])|{_NAME})(?:\s+[A-Z]\.?){{0,2}}\s+{_SMALL}{_NAME}|(?:[A-Z]\.\s*){{1,2}}{_SMALL}{_NAME})")
+
+
+def last_first(name):
+    """'Jan van der Berg' -> 'van der Berg, Jan'; 'Robert Smith Jr.' -> 'Smith, Robert'; 'Perry' -> 'Perry'."""
+    words = name.split()
+    while len(words) > 2 and words[-1].lower().strip(".,") in SUFFIXES:
+        words.pop()
+    at = next((i for i, w in enumerate(words) if 0 < i < len(words) - 1 and w.lower() in PARTICLES), len(words) - 1)
+    return f"{' '.join(words[at:])}, {' '.join(words[:at])}" if at else words[0]
+
+
+def instructor_in(text):
+    """The person after "Instructor:" as "Last, First", or None."""
+    match = INSTRUCTOR.search(text or "")
+    words = match.group(1).split() if match else []
+    while words and words[-1].lower().strip(".") in NOT_A_NAME:
+        words.pop()  # "J. Smith Office", where the next label starts
+    if len(words) < 2 or any(w.lower().strip(".") in NOT_A_NAME for w in words):
+        return None
+    return last_first(" ".join(words))
 
 
 def plain(text):
@@ -51,7 +88,8 @@ def is_name_word(word):
     if len(bare) == 1:
         return True
     rest = re.sub(r"['’\-]", "", bare[1:])
-    return rest.islower() or ("-" in bare and not bare.isupper())
+    return (rest.islower() or ("-" in bare and not bare.isupper())
+            or bool(re.fullmatch(r"(?:Mc|Mac|[OD]['’])[A-Z][a-zß-ÿ]+", bare)))  # "McKenzie", "D'Angelo"
 
 
 def is_initial(word):
@@ -80,13 +118,16 @@ def _cut_email(token, first):
     return None
 
 
-def _words_before(text, limit=3):
-    """The run of name-like words directly before the end of `text`, nearest last."""
+def _words_before(text, after="", limit=3):
+    """The run of name-like words directly before the end of `text`, nearest last. `after` is the word that follows."""
     words = []
     rest = text
     while len(words) < limit:
         match = re.search(rf"([{LETTER}][{NAME_CHARS}]*\.?)\s*$", rest)
-        if not match or not is_name_word(match.group(1)):
+        word = match.group(1) if match else ""
+        # "George" is a first name too, unless it is the university.
+        george = word == "George" and plain(words[0] if words else after) != "mason"
+        if not is_name_word(word) and not george:
             break
         words.insert(0, match.group(1))
         rest = rest[: match.start()]
@@ -134,15 +175,21 @@ def full_name(listed, text):
     # Match on an accent-free copy so "Gonzalez" finds "González", then read the original.
     for match in re.finditer(rf"(?<![{LETTER}])({pattern})(?![a-z])", fold(window), re.I):
         found = window[match.start(1): match.end(1)]
-        if not found[0].isupper():
+        if not found[0].isupper() and plain(found.split()[0]) not in PARTICLES:
             continue
-        before = _words_before(window[: match.start()])
+        ahead = window[: match.start()]
+        small = re.search(r"(?:(?<=\s)(?:de|del|della|da|di|la|las|los|van|von|der|den|ter)\s+)+$", ahead)
+        if small:  # listed as "Berg", spelled "Jan van der Berg"
+            found, ahead = small.group(0) + found, ahead[: small.start()]
+        before = _words_before(ahead, found)
         given = [w.rstrip(".") for w in before if not is_initial(w)]
         if not given:
             continue
         first = given[0]
         if initial and plain(first[0]) != plain(initial[0]):
-            continue
+            if plain(before[0][0]) != plain(initial[0]):
+                continue
+            first = " ".join(before[: before.index(next(w for w in before if not is_initial(w))) + 1])  # "J. Robert"
 
         surname = found
         # Only a bare listing ("Gonzalez") can pick up a second surname; with an initial,
@@ -152,7 +199,7 @@ def full_name(listed, text):
             if extra:
                 surname = f"{surname} {extra}"
 
-        start = match.start() - sum(len(w) + 1 for w in before)
+        start = len(ahead) - sum(len(w) + 1 for w in before)
         titled = re.search(r"(prof\.?|professor|dr\.?|instructor:?|lecturer:?)\s*$", window[max(0, start - 20): start], re.I)
         candidate = (1 if titled else 0, -match.start(), f"{surname}, {first}")
         if best is None or candidate > best:
