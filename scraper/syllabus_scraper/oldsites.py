@@ -72,6 +72,7 @@ FOLDERS = [
     Folder("dance.gmu.edu/"),
     Folder("theater.gmu.edu/"),
     Folder("cvpa.gmu.edu/favs/downloads/"),
+    Folder("favs.gmu.edu/downloads/"),
     Folder("game.gmu.edu/"),
     # Public Health.
     Folder("nursing.gmu.edu/"),
@@ -82,6 +83,18 @@ FOLDERS = [
     Folder("mcl.gmu.edu/"),
     Folder("som.gmu.edu/"),
     Folder("statistics.gmu.edu/"),
+    Folder("business.gmu.edu/media/com_managedlists/"),
+    Folder("philosophy.gmu.edu/"),
+    Folder("ncc.gmu.edu/pdffiles/"),
+    # Science and Engineering.
+    Folder("chemistry.gmu.edu/"),
+    Folder("bioengineering.gmu.edu/wp-content/uploads/"),
+    Folder("ece.gmu.edu/sites/ece/files/syllabus/"),
+    Folder("ise.gmu.edu/syllabi/"),
+    Folder("seor.gmu.edu/syllabi/"),
+    Folder("cs.gmu.edu/syllabus/"),
+    # Education, before cehd.gmu.edu.
+    Folder("gse.gmu.edu/syllabi/"),
     # Course proposals.
     Folder("provost.gmu.edu/council/courses/", proposals=True),
     Folder("provost.gmu.edu/wp-content/uploads/", proposals=True),
@@ -108,6 +121,10 @@ FOLDERS = [
     Folder("historyarthistory.gmu.edu/documents/syllabi/"),
     Folder("civil.gmu.edu/"),
     # Personal pages of faculty (and some students). The longest lists, so they come last.
+    Folder("ece.gmu.edu/~", personal=True),
+    Folder("ite.gmu.edu/~", personal=True),
+    Folder("math.gmu.edu/~", personal=True),
+    Folder("physics.gmu.edu/~", personal=True),
     Folder("classweb.gmu.edu/", personal=True),
     Folder("osf1.gmu.edu/", personal=True),
     Folder("mason.gmu.edu/", personal=True),
