@@ -85,6 +85,10 @@ class FakeStore:
     def save_text(self, file_id, doc):
         self.texts[file_id] = doc
 
+    def add_text_codes(self, file_id, codes):
+        if file_id in self.texts:
+            self.texts[file_id]["codes"] = sorted({*self.texts[file_id].get("codes", []), *codes})
+
     def save_summary(self, file_id, summary, provider):
         self.summaries[file_id] = (provider, summary)
 
@@ -364,3 +368,82 @@ def test_keep_file_links_a_page_when_storage_is_full_but_copied_sources_report_f
     store = KeepStore(full=True)
     assert listings.keep_file(store, b"<html>", "https://x.gmu.edu/a.html", "text/html", link_only=True) == "link"
     assert listings.keep_file(store, b"<html>", "https://x.gmu.edu/b.html", "text/html") is None
+
+
+def test_a_file_shared_by_checked_courses_is_kept_for_all_of_them():
+    shared = "https://coscc.science.gmu.edu/wp-content/uploads/2026/08/CSI676_STAT656.pdf"
+    first = listed("CSI676", FALL, section="001", href=shared)
+    second = listed("STAT656", FALL, section="001", href=shared)
+    assert [item.row.codes for item in listings.dedupe([first, second])] == [["CSI676"]], "a source that doesn't check each course"
+    deduped = listings.dedupe([first, second], share=True)
+    assert len(deduped) == 1
+    assert deduped[0].row.codes == ["CSI676", "STAT656"]
+    assert first.row.codes == ["CSI676"], "does not mutate input rows"
+
+
+def test_save_all_saves_same_run_cross_listed_courses_together(monkeypatch):
+    calls = fake_fetch(monkeypatch)
+    shared = "https://coscc.science.gmu.edu/wp-content/uploads/2026/08/CSI676_STAT656.pdf"
+    items = [listed("CSI676", FALL, href=shared), listed("STAT656", FALL, href=shared)]
+    store = FakeStore()
+    counts = listings.save_all(store, None, items, fill_only=True)
+    assert counts == {"saved": 1, "exists": 0, "skipped": 0}
+    assert len(calls) == 1
+    assert [(dept, code) for dept, code, *_ in store.saved] == [("CSI", "CSI676"), ("STAT", "STAT656")]
+    file_id = store.saved[0][3]
+    assert store.saved[1][3] == file_id
+    assert store.texts[file_id]["codes"] == ["CSI676", "STAT656"]
+
+
+def test_fill_only_reuses_saved_file_for_uncovered_cross_listed_course(monkeypatch):
+    calls = fake_fetch(monkeypatch)
+    shared = "https://coscc.science.gmu.edu/wp-content/uploads/2026/08/GEOL658_CHEM658.pdf"
+    store = FakeStore()
+    # Run 1: GEOL658 gets saved first.
+    assert listings.save_one(store, None, listed("GEOL658", FALL, href=shared), fill_only=True) == "saved"
+    _, _, _, file_id, url = store.saved[0]
+    geol_offering = {
+        "PK": "COURSE#GEOL658", "SK": f"TERM#2021-3#SEC#001#{file_id}",
+        "termKey": FALL.key, "termLabel": "Fall 2021", "source": "gmu-coscc",
+        "sourceUrl": url, "code": "GEOL658", "fileId": file_id,
+    }
+    store.offerings["GEOL658"] = [geol_offering]
+    assert len(calls) == 1 and len(store.saved_files) == 1
+
+    # Run 2: CHEM658 is missing and shares the saved file -> adds offering without downloading/storing again.
+    assert listings.save_one(store, None, listed("CHEM658", FALL, href=shared), fill_only=True) == "saved"
+    assert len(calls) == 1, "must not re-download"
+    assert len(store.saved_files) == 1, "must not re-store"
+    assert store.removed == []
+    assert [code for _, code, *_ in store.saved] == ["GEOL658", "CHEM658"]
+    assert store.saved[1][3] == file_id
+    assert store.texts[file_id]["codes"] == ["CHEM658", "GEOL658"]
+
+    # If CHEM658 now has an offering (e.g. an upload), fill_only does nothing.
+    store.offerings["CHEM658"] = [{**geol_offering, "PK": "COURSE#CHEM658", "code": "CHEM658", "source": "upload"}]
+    assert listings.save_one(store, None, listed("CHEM658", FALL, href=shared), fill_only=True) == "exists"
+    assert len(store.saved) == 2
+
+    # Curated file is never touched, even when the wanted course has no offering.
+    curated = "https://coscc.science.gmu.edu/wp-content/uploads/2026/08/curated.pdf"
+    store.files[curated] = ("c" * 24, "application/pdf")
+    assert listings.save_one(store, None, listed("PHYS658", FALL, href=curated), fill_only=True) == "exists"
+    assert len(store.saved) == 2
+
+    # Non-fill-only sources keep returning "exists" unchanged when a file already exists.
+    assert listings.save_one(store, None, listed("BIOL658", FALL, href=shared), fill_only=False) == "exists"
+    assert len(store.saved) == 2
+
+
+def test_store_add_text_codes_updates_syllabus_text_sorted():
+    from syllabus_scraper.store import Store
+    from tests.test_text_cluster import FakeDb
+
+    store = Store.__new__(Store)
+    store.text_db = FakeDb()
+    store.text_db["syllabus_text"].replace_one({"_id": "f1"}, {"_id": "f1", "codes": ["GEOL658"], "text": "x"}, upsert=True)
+    store.add_text_codes("f1", ["CHEM658", "GEOL658"])
+    assert store.text_db["syllabus_text"].docs["f1"]["codes"] == ["CHEM658", "GEOL658"]
+    # Missing text document is ignored rather than creating a partial record.
+    store.add_text_codes("missing", ["CHEM658"])
+    assert "missing" not in store.text_db["syllabus_text"].docs

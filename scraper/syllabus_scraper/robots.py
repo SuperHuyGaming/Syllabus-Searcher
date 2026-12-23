@@ -16,18 +16,23 @@ log = logging.getLogger("scraper")
 
 AGENT = "gmu-syllabus-searcher"  # the name in sources.USER_AGENT
 MAX_DELAY = 30  # seconds; the longest Crawl-delay we wait
+MAX_BYTES = 500 * 1024  # RFC 9309: read at most 500 KiB of a robots.txt
+DEADLINE = 15  # seconds in total to fetch and read one robots.txt
+CHUNK = 16 * 1024
 LINE = re.compile(r"\s*(user-agent|allow|disallow|crawl-delay)\s*:\s*([^#]*)", re.I)
 
 
 def _pattern(rule):
-    body = "".join(".*" if c == "*" else re.escape(c) for c in unquote(rule).removesuffix("$"))
+    # "**" means the same as "*", but as a pattern it gets very slow.
+    collapsed = re.sub(r"\*+", "*", unquote(rule).removesuffix("$"))
+    body = "".join(".*" if c == "*" else re.escape(c) for c in collapsed)
     return re.compile(body + ("$" if rule.endswith("$") else ""), re.S)
 
 
 def parse(text, agent=AGENT):
     """([(allowed, rule length, pattern)], delay in seconds) for our agent."""
     groups, names, in_rules = {}, [], False
-    for line in text.splitlines():
+    for line in text.lstrip("\ufeff").splitlines():
         m = LINE.match(line)
         if not m:
             continue
@@ -67,11 +72,20 @@ class Robots:
         return site, self.sites[site]
 
     def _read(self, site):
+        start, body = self.clock(), b""
         try:
-            res = self.session.get(f"{site}/robots.txt", timeout=(10, 15))
+            with self.session.get(f"{site}/robots.txt", timeout=(5, 10), stream=True) as res:
+                if res.status_code != 200:
+                    return ""
+                for chunk in res.iter_content(CHUNK):
+                    if self.clock() - start > DEADLINE:
+                        return ""
+                    body += chunk
+                    if len(body) >= MAX_BYTES:
+                        break
         except requests.RequestException:
             return ""
-        text = res.text if res.status_code == 200 else ""
+        text = body[:MAX_BYTES].decode("utf-8-sig", errors="replace")
         return "" if text.lstrip().startswith("<") else text  # a web page, not rules
 
     def allowed(self, url):
