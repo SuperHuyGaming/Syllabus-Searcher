@@ -89,6 +89,7 @@ test('only says there is no final exam when it cannot be hiding in another part'
   expect(verdict(['Homework', '60%'], ['Final exam', '40%'])).toBe('listed');
   expect(verdict(['Homework', '60%'], ['Project', '40%'])).toBe('none');
   expect(verdict(['Homework', '50%'], ['Exams', '50%'])).toBe('unclear');
+  expect(verdict(['Participation', '20%'], ['Final Exam/ Paper', '80%'])).toBe('unclear');
   expect(verdict(['Homework', '75%'], ['On the last day of classes', '25%'])).toBe('unclear');
 });
 

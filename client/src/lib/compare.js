@@ -18,7 +18,11 @@ const FINAL_ALONE = /\bfinals?\b(?!\s+[a-z])/i;
 const FINAL_WORK = /\b(project|paper|presentation|essay|report|portfolio|draft|assignment|grade)s?\b/i;
 const COLUMN = { exam: 'exams', homework: 'homework', quiz: 'quizzes', project: 'projects', paper: 'projects', participation: 'participation' };
 
+// "Final Exam/ Paper": the law school's form uses one line for both.
+const EXAM_OR_PAPER = /\bexam\s*(\/|or)\s*(final\s+)?paper\b/i;
+
 function columnOf(item) {
+  if (EXAM_OR_PAPER.test(item)) return 'other';
   if (!FINAL.test(item)) return COLUMN[classifyKind(item)] || 'other';
   if (FINAL_EXAM.test(item) || (FINAL_ALONE.test(item) && !FINAL_WORK.test(item))) return 'final';
   // "Final project" reads as an exam to classifyKind, because of "final".
