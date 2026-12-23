@@ -24,7 +24,8 @@ from urllib.parse import unquote, urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 from .listings import Listed
-from .parse import Row, Term, parse_term
+from .names import last_first
+from .parse import Row, Term, parse_term, year_of
 
 log = logging.getLogger("scraper")
 
@@ -100,9 +101,9 @@ def parse_name(text):
     words = text.split()
     if len(words) == 1:
         return words[0]
-    if len(words) > 4 or "," in text:
+    if len(words) > 5 or "," in text:
         return None
-    return f"{words[-1]}, {' '.join(words[:-1])}"
+    return last_first(text)
 
 
 def split_names(text):
@@ -118,7 +119,7 @@ def url_term(url):
     name = unquote(urlsplit(url).path).rsplit("/", 1)[-1].lower()
     for match in re.finditer(r"(?<![a-z])(spring|summer|fall|spr|sum|sp|su|fa|f|s)[\s_-]?(20\d\d|\d\d)(?!\d)", name):
         year = int(match.group(2))
-        year = year + 2000 if year < 100 else year
+        year = year_of(year)
         if 2010 <= year <= 2035:
             return Term(SEASONS[match.group(1)], year)
     return None
@@ -130,7 +131,7 @@ def column_term(text):
     if not match:
         return None
     year = int(match.group(2))
-    return Term(SEASONS[match.group(1).lower()], year + 2000 if year < 100 else year)
+    return Term(SEASONS[match.group(1).lower()], year_of(year))
 
 
 def is_file(href):

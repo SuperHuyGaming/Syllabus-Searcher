@@ -27,18 +27,18 @@ import os
 import re
 import time
 from urllib.parse import unquote, urlsplit
-import xml.etree.ElementTree as ET
 import zipfile
 
 import requests
 
-from . import coverage, doc, listings, rules, schedule, sources
+from . import coverage, doc, docx, listings, rules, schedule, sources
 from .forms import form_course, is_bare_form
 from .listings import MAX_FILE_BYTES, dept_of
+from .names import instructor_in
 from .parse import Row, parse_term
 from .pool import text_full
 from .schools import DEFAULT_SCHOOL
-from .text import MAX_CHARS, extract_text
+from .text import extract_text
 
 log = logging.getLogger("scraper")
 
@@ -73,6 +73,7 @@ SEARCH_COOLDOWN_DAYS = 90
 SEARCH_LOG_TTL_DAYS = 120
 SEARCH_REJECT_TTL_DAYS = 180
 MIN_DOWNLOAD_DELAY = 1.0
+TEXT_HEAD = 6000  # where a syllabus names its course, section and instructor
 DOWNLOAD_DEADLINE = 60  # seconds for one whole file
 SOURCE_NAME = "gmu-search"
 
@@ -157,15 +158,14 @@ WAYBACK_RE = re.compile(
     r"^https?://web\.archive\.org/web/(?P<ts>\d{1,14})(?:[a-z]{2}_)?/(?P<orig>.+)$",
     re.I,
 )
+# Not "Section 504 of the Rehabilitation Act", which most syllabi quote.
 SECTION_RE = re.compile(
-    r"\b(?:section|sec\.?)\s*[:#-]?\s*(0?\d{2,3}|DL\d|H\d{2}|[A-Z]\d{2})\b",
+    r"\b(?:section|sec\.?)\s*[:#-]?\s*(?!50[48]\b)(0?\d{2,3}|DL\d|H\d{2}|[A-Z]\d{2})\b(?!\s+of\b)",
     re.I,
 )
-INSTRUCTOR_RE = re.compile(
-    r"\b(?i:instructor|professor|lecturer|faculty)\s*:\s*"
-    r"(?:(?i:dr|prof)\.?\s+)?"
-    r"([A-Z][a-zA-Z'\u2019-]+(?:\s+[A-Z]\.?)?\s+[A-Z][a-zA-Z'\u2019-]+)",
-)
+CODE_SECTION_RE = re.compile(r"\b[A-Z]{2,4}[ -]?\d{3}\s?[-\u2013]\s?(0\d\d|DL\d|[A-Z]\d{2})\b")  # "NURS 701-001"
+HOMEWORK_RE = re.compile(r"\b(?:home ?work|hw|problem set|assignment|quiz|exam|midterm|lab report)\s*#?\s*\d{1,2}\b(?!\s?(?:%|points|pts))"
+                         r"|\bstudy guide\b|\bproblem set\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -221,6 +221,9 @@ def is_listing_page(url):
     host = (parts.hostname or "").lower().rstrip(".").removeprefix("www.")
     path = parts.path or ""
     if host in LISTING_HOSTS or LISTING_PATH_RE.search(path):
+        return True
+    # "economics.gmu.edu/courses/econ306": the catalog's text again. Old course home pages have other addresses.
+    if host.endswith(".gmu.edu") and re.search(r"^/courses/[a-z]{2,4}-?\d{3}(?:/course_sections/\d+)?$", path):
         return True
     if host == "cehd.gmu.edu" and re.search(r"^/courses/[A-Za-z]{2,5}-\d{3}(?:/|$)", path, re.I):
         return True
@@ -359,16 +362,11 @@ def detect_file_type(data, url, header_content_type=None):
 
 
 def extract_docx_text(data):
-    """Extracts plain text from a DOCX zip archive without external dependencies."""
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            xml_bytes = zf.read("word/document.xml")
-        root = ET.fromstring(xml_bytes)
-        text = " ".join(part for part in root.itertext() if part)
-    except Exception as err:  # noqa: BLE001
-        log.warning("Couldn't read DOCX text: %s", err)
+    page = docx.to_html(data)
+    if not page:
+        log.warning("Couldn't read DOCX text")
         return ""
-    return re.sub(r"\s+", " ", text).strip()[:MAX_CHARS]
+    return extract_text(page, "text/html").removeprefix("Syllabus ")  # the page's own title
 
 
 def extract_document_text(data, content_type):
@@ -381,6 +379,8 @@ def is_syllabus_text(text):
     """True when extracted text contains at least MIN_SYLLABUS_KEYWORDS syllabus markers and isn't a
     course approval form with no syllabus attached."""
     lower = (text or "").lower()
+    if "syllab" not in lower[:1500] and HOMEWORK_RE.search(lower[:200]):
+        return False  # one assignment, with its own grading and rules
     matches = sum(1 for kw in SYLLABUS_KEYWORDS if kw in lower)
     return matches >= MIN_SYLLABUS_KEYWORDS and not is_bare_form(text)
 
@@ -425,14 +425,11 @@ def parse_term_from_result(text, snippet="", title="", url=""):
     return UNKNOWN_TERM
 
 
-def parse_section_from_text(text):
-    match = SECTION_RE.search(text or "")
-    return match.group(1).upper() if match else "N/A"
-
-
-def parse_instructor_from_text(text):
-    match = INSTRUCTOR_RE.search(text or "")
-    return [match.group(1).strip()] if match else ["Staff"]
+def section_in(text):
+    """The section the top of a syllabus names ("002"), or None."""
+    head = (text or "")[:TEXT_HEAD]
+    match = SECTION_RE.search(head) or CODE_SECTION_RE.search(head)
+    return match.group(1).upper() if match else None
 
 
 def _as_utc(dt):
@@ -1324,8 +1321,8 @@ def _process_result(
     link_only = link_only and not content_type.startswith("text/html")
 
     term = parse_term_from_result(text, snippet=snippet, title=title, url=canonical_url)
-    section = parse_section_from_text(text)
-    instructors = parse_instructor_from_text(text)
+    section = section_in(text) or "N/A"
+    instructors = [instructor_in(text[:TEXT_HEAD]) or "Staff"]
     course_title = store.course_title(compact_code) or display_code
 
     row = Row(

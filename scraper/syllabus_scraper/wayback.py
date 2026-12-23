@@ -29,7 +29,7 @@ import requests
 
 from .cos import parse_name
 from .listings import KEEP_ALL, Listed, dept_of
-from .parse import Row, Term
+from .parse import Row, Term, year_of
 from .sources import CDX, wayback_url
 
 log = logging.getLogger("scraper")
@@ -62,11 +62,6 @@ SEASON_WORDS = {
 
 def season_of(text):
     return SEASON_WORDS.get((text or "").lower())
-
-
-def year_of(text):
-    year = int(text)
-    return year if year >= 100 else 1900 + year if year >= 80 else 2000 + year
 
 
 def path_of(url):

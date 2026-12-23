@@ -16,7 +16,7 @@ from urllib.parse import urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 from .listings import KEEP_ALL, Listed, dept_of
-from .parse import Row, Term
+from .parse import Row, Term, year_of
 from .wayback import OLDEST
 
 log = logging.getLogger("scraper")
@@ -51,7 +51,7 @@ def term_pages(html, base=INDEX):
         name = link["href"].strip().rsplit("/", 1)[-1]
         match = TERM_PAGE.match(name)
         if match:
-            term = Term(match.group("season").capitalize(), 2000 + int(match.group("yy")))
+            term = Term(match.group("season").capitalize(), year_of(match.group("yy")))
             pages[term] = urljoin(base, name)
     return pages
 

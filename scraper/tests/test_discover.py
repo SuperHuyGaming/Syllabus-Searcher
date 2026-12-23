@@ -172,6 +172,9 @@ def test_url_term():
     assert discover.url_term("https://mason.gmu.edu/~alaemmer/bio103/syllabus-summer-2025.pdf") == Term("Summer", 2025)
     assert discover.url_term("https://mason.gmu.edu/~grobert1/211syl_Fall2020.htm") == Term("Fall", 2020)
     assert discover.url_term("https://mason.gmu.edu/~x/bio103_S19.pdf") == Term("Spring", 2019)
+    # F01 and S02 are sections when the term is written out.
+    assert discover.url_term("https://mason.gmu.edu/~x/BIOL-103-F01-Spring-2026.pdf") == Term("Spring", 2026)
+    assert discover.url_term("https://x.gmu.edu/2025/08/MUSI-100-S02-Fall-2025.pdf") == Term("Fall", 2025)
     assert discover.url_term("https://mason.gmu.edu/~kdavies/211SYL-07.html") is None
 
 
@@ -874,3 +877,21 @@ def test_a_file_that_never_answers_is_given_up(monkeypatch):
     for _ in range(5):
         assert list(discover.rows(fetcher, listings.SINCE, cache=cache)) == []
     assert fetcher.calls == [url] * discover.GIVE_UP_AFTER
+
+
+def test_docx_form_fields_headers_and_text_boxes_are_read():
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+    par = lambda text: f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"  # noqa: E731
+    field = lambda inner: f"<w:sdt><w:sdtPr/><w:sdtContent>{inner}</w:sdtContent></w:sdt>"  # noqa: E731
+    box = f"<w:p><mc:AlternateContent><mc:Choice><w:r><w:t>Box</w:t></w:r></mc:Choice><mc:Fallback><w:r><w:t>Box</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p>"
+    row = f"<w:tbl>{field(f'<w:tr><w:tc>{par("Week 1")}</w:tc></w:tr>')}</w:tbl>"
+    body = field(par("Instructor: Jane Smith")) + box + row
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        zf.writestr("word/document.xml", f"<w:document {w} {mc}><w:body>{body}</w:body></w:document>")
+        zf.writestr("word/header1.xml", f"<w:hdr {w}>{par('BIOL 580 Fall 2024')}</w:hdr>")
+        zf.writestr("word/header2.xml", f"<w:hdr {w}>{par('BIOL 580 Fall 2024')}</w:hdr>")
+    page = docx.to_html(buffer.getvalue()).decode()
+    assert page.count("BIOL 580 Fall 2024") == 1 and page.count("Box") == 1
+    assert "Instructor: Jane Smith" in page and "<td>Week 1</td>" in page

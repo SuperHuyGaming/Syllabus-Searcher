@@ -488,7 +488,7 @@ def test_run_search_host_policies_hints_wayback_dedupe_and_politeness(monkeypatc
     assert by_url[gmu_url].source == "gmu-search"
     assert by_url[gmu_url].term.label == "Fall 2024"
     assert by_url[gmu_url].section == "002"
-    assert by_url[gmu_url].instructors == ["Jane Doe"]
+    assert by_url[gmu_url].instructors == ["Doe, Jane"]
     # CS 321 DOCX had no term in text -> picked up "Spring 2024" from snippet!
     assert by_url[github_url].term.label == "Spring 2024"
     assert by_url[github_url].source == "gmu-search"
@@ -1578,3 +1578,29 @@ def test_a_download_that_failed_for_now_is_tried_again_later(status, remembered)
                            compact_code="CS310", delay=0, sleep=lambda _: None, now=None, seen_urls=set(),
                            seen_hashes=set(), reasons={})
     assert bool(Store.db["search_rejects"]) is remembered
+
+
+def test_one_assignment_is_not_a_syllabus():
+    rest = "Grading: correctness 60%, style 20%, tests 20%. See the textbook, chapter 5. Late work loses 10% a day."
+    assert not search.is_syllabus_text("CS 310 Data Structures - Homework 3. " + rest)
+    assert not search.is_syllabus_text("CS 310 Study Guide for the midterm. " + rest)
+    assert search.is_syllabus_text("CS 310 Data Structures. Homework 30%, exams 70%. " + rest)
+    assert search.is_syllabus_text("CS 310 Syllabus. Homework 1 is due in week 2. " + rest)
+
+
+def test_catalog_pages_of_departments_are_listings_but_old_course_pages_are_not():
+    assert search.is_listing_page("https://economics.gmu.edu/courses/econ306")
+    assert search.is_listing_page("https://history.gmu.edu/courses/hist-615/course_sections/57437")
+    assert not search.is_listing_page("https://ece.gmu.edu/courses/ECE545/index.html")
+
+
+@pytest.mark.parametrize("text, section", [
+    ("NURS 701-001: Health Policy. In compliance with Section 504 of the Rehabilitation Act", "001"),
+    ("LAW 625-002 Antitrust. Sec. 102 of the Clayton Act", "002"),
+    ("CS 310 Section 003. Section 508 applies", "003"),
+    ("CHEM 211 Section DL1", "DL1"),
+    ("Section 504 of the Rehabilitation Act", None),
+    ("Read CS 330-331 first", None),
+])
+def test_the_section_is_not_a_law(text, section):
+    assert search.section_in(text) == section

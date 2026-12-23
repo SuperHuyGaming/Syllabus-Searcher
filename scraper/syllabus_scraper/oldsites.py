@@ -24,9 +24,9 @@ from urllib.parse import unquote
 
 from .discover import url_term
 from .fullcheck import MIN_PARTS, Candidate, verified, wanted_codes
-from .parse import SEASONS, Term
+from .parse import SEASONS, Term, year_of
 from .sources import wayback_url
-from .wayback import Harvest, canonical, listed_urls, path_of, season_of, year_of
+from .wayback import Harvest, canonical, listed_urls, path_of, season_of
 
 log = logging.getLogger("scraper")
 

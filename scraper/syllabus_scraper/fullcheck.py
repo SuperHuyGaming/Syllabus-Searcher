@@ -15,7 +15,6 @@ MongoDB ("listing_pages"), so a file is read once.
 import logging
 import math
 import re
-import time
 import unicodedata
 from dataclasses import dataclass
 
@@ -50,8 +49,6 @@ ENGLISH = re.compile(r"\b(?:the|and|of|to|will|you|your|is|are)\b")
 IN_SPANISH = {"analy": "analis", "spani": "espan", "spain": "espan|peninsular", "hispa": "hispan", "early": "barroco|renacimiento",
               "prose": "prosa|narrativa|novela", "drama": "drama|teatro", "medie": "medioev"}
 NEAR = 250  # characters around the course number where its title should be
-# "Instructor: Adjunct Professor" on a proposal is a job, not a person.
-NOT_A_PERSON = re.compile(r"\b(?:professor|adjunct|faculty|instructor|lecturer|varies|various|multiple)\b", re.I)
 # Cross-listed syllabus headings: "GEOL/CHEM 658", "CS 465 / ECE 446", "BIOL 465/565".
 CROSS_SHARED_NUM = re.compile(
     r"(?<![A-Za-z])([A-Za-z]{2,5}(?:\s*/\s*[A-Za-z]{2,5})+)[\s\-]*(\d{3}(?:\s*/\s*\d{3})*)(?!\d)"
@@ -175,11 +172,6 @@ def wanted_codes(cache):
             if not _should_skip_course(code, cache.course_title(code.replace(" ", "")) or "")}
 
 
-def instructors_in(text):
-    names = [name for name in instructor_in_text(text) if not NOT_A_PERSON.search(name)]
-    return names or ["Staff"]
-
-
 def refusal(candidate, title, text, changes_topic=False):
     """Why `text` is not the full syllabus of the candidate's course, in a few words; "" when it is."""
     if not text.strip():
@@ -215,7 +207,7 @@ def check(fetcher, candidate, title, changes_topic=False):
     term = (candidate.term or parse_term(after_form(text)[:TEXT_HEAD], spanish) or parse_term(text[:TEXT_HEAD], spanish)
             or UNKNOWN_TERM)
     return True, Row(codes=[candidate.code], section=section_in_text(text), title="",
-                     instructors=instructors_in(text), href=candidate.href, term=term)
+                     instructors=instructor_in_text(text), href=candidate.href, term=term)
 
 
 def _to_doc(row):

@@ -36,8 +36,9 @@ import requests
 
 from . import docx
 from .listings import KEEP_ALL, Listed, dept_of
-from .parse import SEASONS, Row, Term, parse_term
-from .search import INSTRUCTOR_RE, SECTION_RE, UNKNOWN_TERM, is_listing_page, is_syllabus_text
+from .parse import SEASONS, Row, Term, parse_term, year_of
+from .names import instructor_in
+from .search import TEXT_HEAD, UNKNOWN_TERM, is_listing_page, is_syllabus_text, section_in
 from .sources import wayback_url
 from .store import detect_content_type
 from .text import extract_text
@@ -285,7 +286,6 @@ CLASSIFY_MINUTES = 60  # reading files stops here, whatever the count
 # each run. Files refused before 2 include those that only failed to download.
 RULES = 2
 REREAD_PER_RUN = 100
-TEXT_HEAD = 6000  # where a syllabus names its course and term
 CC_COLLINFO = "https://index.commoncrawl.org/collinfo.json"
 CC_DATA = "https://data.commoncrawl.org"
 CC_CRAWLS = 12  # newest crawls to read (about two years; each is ~11 gmu.edu blocks, read once)
@@ -323,13 +323,14 @@ assert set(SEASON_OF.values()) <= set(SEASONS)
 
 def url_term(url):
     """'syllabus-summer-2025.pdf' -> Summer 2025, '211syl_Fall2020.htm' -> Fall 2020, 'bio103_S19' -> Spring 2019."""
-    name = unquote(urlsplit(url).path)
-    for match in URL_TERM.finditer(name):
-        year = int(match.group(2))
-        year = year + 2000 if year < 100 else year
-        if 2000 <= year <= 2035:
-            return Term(SEASON_OF[match.group(1).lower()], year)
-    return None
+    best = None
+    for match in URL_TERM.finditer(unquote(urlsplit(url).path)):
+        season, year = match.groups()
+        # A written-out term before a short one: in "BIOL-103-F01-Spring-2026.pdf", F01 is the section.
+        clear = (len(year) == 4, len(season) > 1)
+        if 2000 <= year_of(year) <= 2035 and (best is None or clear > best[0]):
+            best = clear, Term(SEASON_OF[season.lower()], year_of(year))
+    return best and best[1]
 
 
 def course_in_text(text, known, url=""):
@@ -373,24 +374,12 @@ def looks_like_syllabus(text):
     return is_syllabus_text(text) or ("syllab" in head and is_syllabus_text(text + " grading"))
 
 
-# Words that follow "Instructor:" on a blank template ("Instructor:  Office Hours: ...") and aren't a name.
-NOT_A_NAME = {"office", "hours", "email", "e-mail", "phone", "tba", "tbd", "staff", "course", "class", "room",
-              "location", "section", "name", "contact", "information", "info", "website", "zoom", "virtual"}
-
-
 def instructor_in_text(text):
-    match = INSTRUCTOR_RE.search((text or "")[:TEXT_HEAD])
-    if not match:
-        return ["Staff"]
-    words = match.group(1).split()
-    if any(w.lower().strip(".") in NOT_A_NAME for w in words):
-        return ["Staff"]
-    return [f"{words[-1]}, {' '.join(words[:-1])}"]
+    return [instructor_in((text or "")[:TEXT_HEAD]) or "Staff"]
 
 
 def section_in_text(text):
-    match = SECTION_RE.search((text or "")[:TEXT_HEAD])
-    return match.group(1).upper() if match else "All"
+    return section_in(text) or "All"
 
 
 def wanted(original, allowlist=None):
