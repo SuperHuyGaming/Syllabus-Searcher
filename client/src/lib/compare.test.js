@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { compareProfessors } from './compare';
+import { compareProfessors, finalExam } from './compare';
 
 const offering = (termKey, instructors, grading, more = {}) => ({
   termKey,
@@ -66,6 +66,30 @@ test.each([
   ['Final integrated sequence document', 0, 0],
 ])('%s: final exam %i, projects %i', (item, final, projects) => {
   expect(weightsOf([item, '40%'], ['On-line homework', '60%'])).toMatchObject({ final, projects, homework: 60, exams: 0 });
+});
+
+test('a late penalty is not part of the grade, even when it makes the numbers add up', () => {
+  const real = [['Two Midterms', '20%'], ['Homework', '20%'], ['Quizzes', '20%'], ['Final Exam', '20%']];
+  expect(weightsOf(...real, ['Homework and quizzes are accepted with', '20%'])).toBeUndefined();
+  expect(weightsOf(['Homework', '60%'], ['Final Exam', '40%'], ['Late work loses', '10%'])).toMatchObject({ homework: 60, final: 40 });
+});
+
+test('"each worth" is not a clear breakdown, since the number of them is not known', () => {
+  expect(weightsOf(['Take two content exams each worth', '20%'], ['Homework', '80%'])).toBeUndefined();
+  expect(weightsOf(['Each paper summary will count for', '5%'], ['Final exam', '95%'])).toBeUndefined();
+  expect(weightsOf(['Quizzes, collected each week', '20%'], ['Final exam', '80%'])).toMatchObject({ quizzes: 20, final: 80 });
+});
+
+test('a final exam whose "fi" was lost from the PDF is still a final exam', () => {
+  expect(weightsOf(['Nal exam worth', '35%'], ['Midterm exam worth', '65%'])).toMatchObject({ final: 35, exams: 65 });
+});
+
+test('only says there is no final exam when it cannot be hiding in another part', () => {
+  const verdict = (...grading) => finalExam(weightsOf(...grading));
+  expect(verdict(['Homework', '60%'], ['Final exam', '40%'])).toBe('listed');
+  expect(verdict(['Homework', '60%'], ['Project', '40%'])).toBe('none');
+  expect(verdict(['Homework', '50%'], ['Exams', '50%'])).toBe('unclear');
+  expect(verdict(['Homework', '75%'], ['On the last day of classes', '25%'])).toBe('unclear');
 });
 
 test('a midterm and final counted together is not a clear breakdown', () => {

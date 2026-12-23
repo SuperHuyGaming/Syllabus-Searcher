@@ -3,7 +3,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, Card, Link, Typography } from '@mui/material';
 import { useSchool } from './School';
 import { syllabusUrl } from '../api';
-import { compareProfessors } from '../lib/compare';
+import { compareProfessors, finalExam } from '../lib/compare';
 import { schoolOf } from '../lib/courses';
 import { countLabel } from '../lib/plural';
 import { previewFileId } from '../lib/preview';
@@ -11,7 +11,7 @@ import { professorPath, professorSlug } from '../lib/professors';
 
 const FIRST_ROWS = 6;
 const COLUMNS = [
-  { key: 'final', label: 'Final exam', none: 'None listed' },
+  { key: 'final', label: 'Final exam' },
   { key: 'exams', label: 'Other exams' },
   { key: 'homework', label: 'Homework' },
   { key: 'quizzes', label: 'Quizzes' },
@@ -20,6 +20,7 @@ const COLUMNS = [
   { key: 'other', label: 'Everything else' },
 ];
 
+const NO_FINAL = { none: 'None listed', unclear: 'Unclear' };
 const pct = (n) => `${Math.round(n * 10) / 10}%`;
 
 // The preview when the page can show the syllabus, and otherwise a link that opens it.
@@ -58,9 +59,11 @@ export default function CompareProfessors({ code, display, offerings, onPreview 
           sx={{
             width: '100%',
             minWidth: 800,
-            borderCollapse: 'collapse',
+            // Not "collapse": the lines under the sticky column would vanish while scrolling.
+            borderCollapse: 'separate',
+            borderSpacing: 0,
             fontSize: '0.9rem',
-            '& th, & td': { py: 1.25, px: 1.5, borderTop: 1, borderColor: 'divider', textAlign: 'right', verticalAlign: 'top' },
+            '& th, & td': { py: 1.25, px: 1.5, border: 0, borderTop: 1, borderColor: 'divider', textAlign: 'right', verticalAlign: 'top' },
             '& thead th': { color: 'text.secondary', fontWeight: 500, whiteSpace: 'nowrap' },
             '& td': { fontVariantNumeric: 'tabular-nums' },
             // The professor stays in view while a phone scrolls the numbers sideways.
@@ -112,9 +115,9 @@ export default function CompareProfessors({ code, display, offerings, onPreview 
                     {termLabel}
                   </Button>
                 </Box>
-                {COLUMNS.map(({ key, none }) => (
+                {COLUMNS.map(({ key }) => (
                   <Box component="td" key={key} sx={{ color: weights[key] ? 'text.primary' : 'text.secondary' }}>
-                    {weights[key] ? pct(weights[key]) : none || <span aria-label="none">–</span>}
+                    {weights[key] ? pct(weights[key]) : (key === 'final' && NO_FINAL[finalExam(weights)]) || <span aria-label="none">–</span>}
                   </Box>
                 ))}
               </tr>
@@ -130,6 +133,8 @@ export default function CompareProfessors({ code, display, offerings, onPreview 
         )}
         <Typography variant="body2" color="text.secondary">
           Read from the syllabi automatically and may change each term, so check the syllabus before you decide.
+          {rows.some(({ weights }) => finalExam(weights) === 'unclear') &&
+            ' "Unclear" means a final exam may be counted under another column.'}
           {unclear > 0 && ` ${countLabel(unclear, 'professor')} left out: no clear breakdown on file.`}
         </Typography>
       </Box>

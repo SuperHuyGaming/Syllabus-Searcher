@@ -7,6 +7,10 @@ export const PLACEHOLDER = /^(staff|all|all instructors|all professors|tba)$/i;
 
 // Rule-made summaries sometimes catch the middle of a sentence, like "Since homework is: 15%".
 const SCRAP = /^(since|because|if|when|on|to|for|not|per|your|n\/a)(\s|$)|\bwill\b/i;
+// Percentages that aren't part of the grade: "Homework is accepted with 20% off", "extra credit".
+const NOT_GRADED = /\b(accepted|late|penalt(y|ies)|deduct(ed|ion|ions)?|reduced|lowered|loses?|lost|result in|extra credit|bonus)\b/i;
+// "Two exams, each worth 20%": the total is anyone's guess.
+const EACH = /\beach (worth|(\w+ ){1,3}(will|counts?|is|are)\b)/i;
 const FINAL = /\bfinals?\b/i;
 // "Final exam", "final written exam", or a "final" that nothing else follows ("Final (in class)").
 const FINAL_EXAM = /\bfinals?\s+(?:[\w-]+\s+)?(exam|examination|test)s?\b/i;
@@ -27,15 +31,21 @@ const addsUp = (parts) => {
 };
 
 // A syllabus's grading in the table's columns, or null when it isn't clear: it doesn't add up to about
-// 100%, or it counts the midterm and the final together.
+// 100%, counts the midterm and the final together, or gives a weight for each of several things.
 export function gradingColumns(grading) {
-  const all = (grading || []).map(({ item, weight }) => ({ item: item || '', pct: parsePercent(weight) })).filter(({ pct }) => pct);
+  const all = (grading || []).map(({ item, weight }) => ({ item: (item || '').replace(/^nal\b/i, 'Final'), pct: parsePercent(weight) })).filter(({ item, pct }) => pct && !NOT_GRADED.test(item));
   const parts = addsUp(all) ? all : all.filter(({ item }) => !SCRAP.test(item));
-  if (!addsUp(parts) || parts.some(({ item }) => FINAL.test(item) && /\bmid[- ]?terms?\b/i.test(item))) return null;
+  if (!addsUp(parts) || parts.some(({ item }) => EACH.test(item) || (FINAL.test(item) && /\bmid[- ]?terms?\b/i.test(item)))) return null;
   const weights = { final: 0, exams: 0, homework: 0, quizzes: 0, projects: 0, participation: 0, other: 0 };
   for (const { item, pct } of parts) weights[columnOf(item)] += pct;
   return weights;
 }
+
+/** 'none' when no final exam is listed; 'unclear' when it may be inside "Exams 50%" or a part we can't place. */
+export const finalExam = ({ final, exams, other }) => {
+  if (final) return 'listed';
+  return exams > 0 || other >= 20 ? 'unclear' : 'none';
+};
 
 // Spelling -> the one person it stands for ("Zhu, Z" and "Zhu" -> "Zhu, Ziwei"), or null for a bare surname
 // that several professors here share.
