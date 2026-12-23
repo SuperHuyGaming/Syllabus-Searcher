@@ -30,6 +30,7 @@ test('reads professor slug and school from professor page paths', () => {
     professorFromPath('/professors/jordan-kris/', new URLSearchParams('school=unc')),
     { slug: 'jordan-kris', school: 'unc' },
   );
+  assert.equal(professorFromPath('/professors/Zhu-Ziwei', new URLSearchParams()).slug, 'zhu-ziwei');
   assert.equal(professorFromPath('/professors', new URLSearchParams()), null);
   assert.equal(professorFromPath('/professors/<script>', new URLSearchParams()), null);
 });

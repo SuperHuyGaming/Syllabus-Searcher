@@ -190,6 +190,17 @@ def test_codes_and_terms_from_real_addresses(part, codes, term):
     assert all(c.term == term for c in hits)
 
 
+@pytest.mark.parametrize("timestamp, term", [
+    ("20030722040311", None),  # the real one: a Fall 2002 syllabus, archived long before 2021
+    ("20201215000000", Term("Fall", 2021)),
+    ("20220101000000", Term("Fall", 2021)),
+])
+def test_a_term_after_the_archive_copy_is_a_misread_name(timestamp, term):
+    folder = oldsites.Folder("icar.gmu.edu/", subject="CONF")
+    urls = [(timestamp, "https://icar.gmu.edu/CONF801FA21.pdf")]
+    assert [c.term for c in oldsites.candidates_in(folder, urls)] == [term]
+
+
 def test_business_files_name_the_year_first():
     assert oldsites.term_of("/syllabifiles/TECM_620_2010_Spring_001.pdf") == Term("Spring", 2010)
     assert oldsites.term_of("/syllabifiles/notes.pdf") is None

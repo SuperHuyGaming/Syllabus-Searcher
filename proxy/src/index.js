@@ -50,6 +50,13 @@ export default {
 			headers.set('x-proxy-secret', env.PROXY_SECRET);
 		}
 
+		// The app's HTML file only changes on a deploy, but what this page says (its title, or that it doesn't
+		// exist) depends on the data too. So a page is never answered "not modified" from that file alone.
+		if (isAppPage(url.pathname)) {
+			headers.delete('if-none-match');
+			headers.delete('if-modified-since');
+		}
+
 		// One string, not new URL(path, base): there, a path starting with "//" replaces the host.
 		const upstream = new URL(`https://${origin}${url.pathname}${url.search}`);
 		const hasBody = !['GET', 'HEAD'].includes(request.method);
@@ -136,6 +143,9 @@ export default {
 	},
 };
 
+// An address without a file extension is a page of the app; the rest are files, API answers and the like.
+const isAppPage = (pathname) => !pathname.startsWith('/api/') && !/\.[a-z0-9]+$/i.test(pathname);
+
 // The API's own "no such course": a 404 (or 400, for text that can't be one) with a JSON body.
 // Anything else that goes wrong says nothing about whether the page exists.
 const saysMissing = (res) =>
@@ -160,7 +170,8 @@ async function fetchJson(targetUrl, timeoutMs, cf) {
 function rewrite(rewriter, response) {
 	const rewritten = rewriter.transform(response);
 	const headers = new Headers(rewritten.headers);
-	headers.delete('content-length');
+	// These describe the file before it was changed here.
+	for (const name of ['content-length', 'etag', 'last-modified']) headers.delete(name);
 	return new Response(rewritten.body, { status: rewritten.status, statusText: rewritten.statusText, headers });
 }
 
