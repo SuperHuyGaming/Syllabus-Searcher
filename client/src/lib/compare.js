@@ -34,10 +34,22 @@ const addsUp = (parts) => {
   return total >= 95 && total <= 105;
 };
 
+// "120 points" of 400 as 30. Empty unless every part is in points: otherwise the whole isn't known.
+function fromPoints(rows) {
+  const parts = rows.map(({ item, weight }) => ({ item, points: Number(/^\s*(\d+(?:\.\d+)?)\s*(?:points?|pts\.?)(?:\s+total)?\s*$/i.exec(weight || '')?.[1] || 0) }));
+  if (parts.length < 2 || parts.some(({ points }) => !points)) return [];
+  const total = parts.reduce((sum, { points }) => sum + points, 0);
+  return parts.map(({ item, points }) => ({ item, pct: (points / total) * 100 }));
+}
+
 // A syllabus's grading in the table's columns, or null when it isn't clear: it doesn't add up to about
 // 100%, counts the midterm and the final together, or gives a weight for each of several things.
 export function gradingColumns(grading) {
-  const all = (grading || []).map(({ item, weight }) => ({ item: (item || '').replace(/^nal\b/i, 'Final'), pct: parsePercent(weight) })).filter(({ item, pct }) => pct && !NOT_GRADED.test(item));
+  const rows = (grading || [])
+    .map(({ item, weight }) => ({ item: (item || '').replace(/^nal\b/i, 'Final'), weight }))
+    .filter(({ item }) => !NOT_GRADED.test(item));
+  const percents = rows.map(({ item, weight }) => ({ item, pct: parsePercent(weight) })).filter(({ pct }) => pct);
+  const all = percents.length > 0 ? percents : fromPoints(rows);
   const parts = addsUp(all) ? all : all.filter(({ item }) => !SCRAP.test(item));
   if (!addsUp(parts) || parts.some(({ item }) => EACH.test(item) || (FINAL.test(item) && /\bmid[- ]?terms?\b/i.test(item)))) return null;
   const weights = { final: 0, exams: 0, homework: 0, quizzes: 0, projects: 0, participation: 0, other: 0 };
