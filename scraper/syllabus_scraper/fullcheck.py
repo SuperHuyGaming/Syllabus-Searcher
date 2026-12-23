@@ -42,6 +42,7 @@ NEAR = 250  # characters around the course number where its title should be
 # "Instructor: Adjunct Professor" on a proposal is a job, not a person.
 NOT_A_PERSON = re.compile(r"\b(?:professor|adjunct|faculty|instructor|lecturer|varies|various|multiple)\b", re.I)
 ATTACH_SYLLABUS = re.compile(r"\ba(?:tt|\s)?\s?ach (?:a (?:copy of the )?)?syllabus", re.I)
+FORM_KEY = re.compile(r"\bKey:\s*\d{2,6}\b")  # the last line of the course system's forms
 # Cross-listed syllabus headings: "GEOL/CHEM 658", "CS 465 / ECE 446", "BIOL 465/565".
 CROSS_SHARED_NUM = re.compile(
     r"(?<![A-Za-z])([A-Za-z]{2,5}(?:\s*/\s*[A-Za-z]{2,5})+)[\s\-]*(\d{3}(?:\s*/\s*\d{3})*)(?!\d)"
@@ -103,17 +104,21 @@ def _cross_listed(text, a, b):
     return False
 
 
+def after_form(text):
+    """The text past an approval form's own fields, where its attached syllabus is; all of it without a form."""
+    if not form_course(text):
+        return text or ""
+    return text[max(m.end() for pattern in (FORM_COURSE, ATTACH_SYLLABUS, FORM_KEY) for m in pattern.finditer(text)):]
+
+
 def fits_form(code, text):
     """True unless `text` is an approval form for a different course and the attached syllabus
     isn't headed as cross-listed with `code`."""
     owner = form_course(text)
     if owner in (None, code):
         return True
-    # Ignore the form header itself, which lists prerequisites, corequisites and equivalent courses.
-    ends = [m.end() for m in FORM_COURSE.finditer(text or "")]
-    ends.extend(m.end() for m in ATTACH_SYLLABUS.finditer(text or ""))
-    start = max(ends, default=0)
-    return _cross_listed((text or "")[start:start + TEXT_HEAD], owner, code)
+    # The form itself also lists prerequisites, corequisites and equivalent courses.
+    return _cross_listed(after_form(text)[:TEXT_HEAD], owner, code)
 
 
 def fits_title(code, title, text, need_subject=True):
@@ -171,7 +176,8 @@ def check(fetcher, candidate, title):
         return True, None
     if hasattr(fetcher, "remember"):
         fetcher.remember(candidate.href, res)
-    term = candidate.term or parse_term(text[:TEXT_HEAD]) or UNKNOWN_TERM
+    # A form names the term the course starts, which isn't always the one its syllabus is for.
+    term = candidate.term or parse_term(after_form(text)[:TEXT_HEAD]) or parse_term(text[:TEXT_HEAD]) or UNKNOWN_TERM
     return True, Row(codes=[candidate.code], section=section_in_text(text), title="",
                      instructors=instructors_in(text), href=candidate.href, term=term)
 
