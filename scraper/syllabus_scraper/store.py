@@ -45,7 +45,15 @@ def named_instructors(offering, listed, text):
     return [(full_name(n, text) if needs_full_name(n) else None) or n for n in listed]
 
 
+def may_name(offering):
+    """True when named_instructors could change the offering, so its text is worth reading."""
+    listed = offering.get("listedInstructors") or offering["instructors"]
+    return (listed == ["Staff"] and offering.get("source") in NAMELESS_SOURCES) or any(map(needs_full_name, listed))
+
+
 COPY_PAGES_PER_RUN = 300  # link-only web pages copied per scrape run
+COPY_AGAIN_DAYS = 30
+MAX_DROPPED = 20  # saved files without a course deleted per run
 
 log = logging.getLogger("scraper")
 
@@ -203,6 +211,9 @@ def move_text(src_db, dst_db, target_cluster, *, drop_old=False, current_text_cl
     }
 
 
+HTML_TAG = re.compile(rb"<(?:!doctype html|html|head|body)\b", re.I)
+
+
 def detect_content_type(data, url, header_content_type=None):
     if not data:
         return None
@@ -215,6 +226,9 @@ def detect_content_type(data, url, header_content_type=None):
     if head.startswith((b"<!doctype html", b"<html")) or path.endswith((".html", ".htm")):
         return "text/html; charset=utf-8"
     hdr = (header_content_type or "").split(";", 1)[0].strip().lower()
+    # Pages may start with a byte order mark, a comment or an <?xml> line instead.
+    if hdr in ("text/html", "application/xhtml+xml") and HTML_TAG.search(data[:4096]):
+        return "text/html; charset=utf-8"
     if hdr == doc.DOC_CONTENT_TYPE and not head.startswith((b"pk\x03\x04", b"<")):
         return doc.DOC_CONTENT_TYPE
     return None  # .docx and others can't be shown in a browser, so they're skipped
@@ -240,6 +254,9 @@ def catalog_table():
 
 
 class Store:
+    _listed = None  # ids of the files some course lists (drop_if_unlisted)
+    _dropped = 0
+
     def __init__(self):
         self.pool = Pool.from_env()
         # Catalogs and uploads stay on the main cluster; syllabus_text follows TEXT_CLUSTER.
@@ -275,6 +292,20 @@ class Store:
         """Returns (file_id, content_type) if this file was already saved, else None."""
         doc = self.pool.find({"metadata.sourceUrl": source_url}, {"metadata": 1})
         return (str(doc["_id"]), doc["metadata"]["contentType"]) if doc else None
+
+    def drop_if_unlisted(self, file_id):
+        """Deletes a saved file that no course lists, left by a run that stopped halfway, so it can be saved
+        again. True if it did."""
+        if self._listed is None:
+            self._listed = set(self.offerings_by_file())
+        # A stopped run leaves one or two. More would mean that the list of offerings is wrong, not the files.
+        if file_id in self._listed or not self._listed or self._dropped >= MAX_DROPPED:
+            return False
+        self._dropped += 1
+        log.info("Saving %s again: no course lists it", file_id)
+        self.pool.delete(file_id)
+        self.text_db["syllabus_text"].delete_one({"_id": file_id})
+        return True
 
     def listing_page(self, url):
         """Rows read earlier from an archived listing page that never changes (syllabus_scraper/cehd.py)."""
@@ -390,16 +421,38 @@ class Store:
         """Deletes one offering; its file, text and summary go too unless another course still lists it."""
         self.table.delete_item(Key={"PK": offering["PK"], "SK": offering["SK"]})
         file_id = offering["fileId"]
-        text = self.text_db["syllabus_text"].find_one({"_id": file_id}, {"codes": 1}) or {}
-        others = [c for c in text.get("codes", []) if c != offering["code"]]
+        left = self.course_offerings(offering["code"])
+        if not left:
+            self._without_syllabi(offering["code"])
+        if any(o["fileId"] == file_id for o in left):
+            return  # another section of the course has the same file
+        text = self.text_db["syllabus_text"].find_one({"_id": file_id}, {"codes": 1})
+        # Without its text the file doesn't say which courses list it, so all offerings are asked.
+        codes = text.get("codes", []) if text else [o["code"] for o in self.offerings_by_file().get(file_id, [])]
+        others = [c for c in codes if c != offering["code"]]
         if others:
-            self.text_db["syllabus_text"].update_one({"_id": file_id}, {"$set": {"codes": others}})
+            if text:
+                self.text_db["syllabus_text"].update_one({"_id": file_id}, {"$set": {"codes": others}})
             return
         self.pool.delete(file_id)
         if offering.get("pdfFileId"):
             self.pool.delete(offering["pdfFileId"])
         self.text_db["syllabus_text"].delete_one({"_id": file_id})
         self.table.delete_item(Key={"PK": "SUMMARY", "SK": file_id})
+
+    def _without_syllabi(self, code):
+        """After a course's last syllabus is gone: a catalog course stays listed without one, any other goes.
+        The API does the same when an admin deletes one (deleteOffering)."""
+        from .listings import dept_key  # listings imports this module's helpers
+
+        course = {"PK": f"COURSE#{code}", "SK": "META"}
+        entry = {"PK": f"DEPT#{dept_key(code)}", "SK": f"COURSE#{code}"}
+        if (self.table.get_item(Key=course).get("Item") or {}).get("inCatalog"):
+            self.table.update_item(Key=entry, UpdateExpression="SET hasSyllabi = :no",
+                                   ExpressionAttributeValues={":no": False})
+        else:
+            self.table.delete_item(Key=course)
+            self.table.delete_item(Key=entry)
 
     def save_text(self, file_id, doc):
         self.text_db["syllabus_text"].replace_one({"_id": file_id}, doc, upsert=True)
@@ -466,6 +519,8 @@ class Store:
         if topic:
             item["topic"] = topic
         self.table.put_item(Item=item)
+        if self._listed is not None:
+            self._listed.add(file_id)
 
     def mark_scraped(self):
         """Records when a full scrape finished, for "Last updated" on the site.
@@ -612,6 +667,9 @@ class Store:
         texts = self.text_db["syllabus_text"]
         count = 0
         for file_id, offerings in self.offerings_by_file().items():
+            if not any(may_name(o) for o in offerings):
+                continue
+            changed = False
             doc = texts.find_one({"_id": file_id}, {"text": 1})
             text = (doc or {}).get("text") or ""
             if not text:
@@ -630,10 +688,12 @@ class Store:
                 )
                 offering["instructors"] = resolved
                 count += 1
-            texts.update_one(
-                {"_id": file_id},
-                {"$set": {"instructors": list(dict.fromkeys(n for o in offerings for n in o["instructors"]))}},
-            )
+                changed = True
+            if changed:
+                texts.update_one(
+                    {"_id": file_id},
+                    {"$set": {"instructors": list(dict.fromkeys(n for o in offerings for n in o["instructors"]))}},
+                )
         return count
 
     def copy_linked_pages(self, fetcher, limit=COPY_PAGES_PER_RUN):
@@ -646,14 +706,16 @@ class Store:
         links = self.pool.stored_files
         if links is None:
             return 0
-        query = {"link": {"$type": "string"}, "storage": {"$exists": False},
-                 "metadata.contentType": {"$regex": "^text/html"}}
+        # The archive keeps its copies. A page that couldn't be copied waits a month, so that others get a turn.
+        now = datetime.now(timezone.utc)
+        query = {"link": {"$type": "string", "$not": re.compile(r"web\.archive\.org")}, "storage": {"$exists": False},
+                 "metadata.contentType": {"$regex": "^text/html"},
+                 "copyTriedAt": {"$not": {"$gt": now - timedelta(days=COPY_AGAIN_DAYS)}}}
         texts = self.text_db["syllabus_text"]
         copied, by_file = 0, None
         for doc in list(links.find(query, {"filename": 1, "metadata": 1, "link": 1}).limit(limit)):
             url = doc["link"]
-            if "web.archive.org" in url:
-                continue  # the archive keeps its copies
+            links.update_one({"_id": doc["_id"]}, {"$set": {"copyTriedAt": now}})
             data, _ = sources.fetch_file(fetcher, url)
             if data and docx.is_docx(data):
                 data = docx.to_html(data, title=doc.get("filename") or "Syllabus")
@@ -668,6 +730,7 @@ class Store:
                 continue
             metadata = {**(doc.get("metadata") or {}), "contentType": content_type, "sourceUrl": url}
             if not self.pool.copy_linked(str(doc["_id"]), data, doc.get("filename") or "syllabus.html", metadata):
+                links.update_one({"_id": doc["_id"]}, {"$unset": {"copyTriedAt": ""}})
                 log.warning("Storage is full; %s stays a link", url)
                 break
             copied += 1
@@ -681,14 +744,14 @@ class Store:
         if not html_files:
             return 0
         by_file = self.offerings_by_file()
+        copies = {f["metadata"]["pdfOf"]: str(f["_id"])
+                  for f in self.pool.find_all({"metadata.pdfOf": {"$exists": True}}, {"metadata.pdfOf": 1})}
         made = 0
         with PdfMaker() as maker:
             for html_file in html_files:
                 html_id = str(html_file["_id"])
-                copy = self.pool.find({"metadata.pdfOf": html_id}, {"_id": 1})
-                if copy:
-                    pdf_id = str(copy["_id"])
-                else:
+                pdf_id = copies.get(html_id)
+                if not pdf_id:
                     stream = self.pool.open(html_id)
                     if stream is None:
                         continue

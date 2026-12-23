@@ -14,7 +14,14 @@ class Links:
         self.docs = docs
 
     def find(self, query, projection=None):
-        return Cursor(d for d in self.docs if d["metadata"]["contentType"].startswith("text/html") and "storage" not in d)
+        tried_after = query["copyTriedAt"]["$not"]["$gt"]
+        return Cursor(d for d in self.docs if d["metadata"]["contentType"].startswith("text/html") and "storage" not in d
+                      and not query["link"]["$not"].search(d["link"])
+                      and not (d.get("copyTriedAt") and d["copyTriedAt"] > tried_after))
+
+    def update_one(self, query, update):
+        doc = next(d for d in self.docs if d["_id"] == query["_id"])
+        doc.update(update.get("$set", {}))
 
 
 class Texts:
@@ -52,3 +59,26 @@ def test_copies_live_pages_that_still_name_their_course(monkeypatch):
 
     assert store.copy_linked_pages(fetcher=None) == 1
     assert list(store.pool.copies) == [str(live)]
+
+
+def test_pages_that_cannot_be_copied_do_not_keep_others_waiting(monkeypatch):
+    archived, gone, live = ObjectId(), ObjectId(), ObjectId()
+    urls = {archived: "https://web.archive.org/web/2010id_/https://x.edu/cs100.html",
+            gone: "https://x.edu/cs200.html", live: "https://x.edu/cs310.html"}
+    docs = [{"_id": key, "link": url, "filename": "a.html", "metadata": {"contentType": "text/html"}}
+            for key, url in urls.items()]
+    page = b"<html><body>CS 310 Data Structures syllabus</body></html>"
+    asked = []
+
+    def fetch_file(fetcher, url, timestamp=None):
+        asked.append(url)
+        return (page if url == urls[live] else None), url
+
+    monkeypatch.setattr(sources, "fetch_file", fetch_file)
+    store = Store.__new__(Store)
+    store.pool = FakePool(docs)
+    store.db = {"syllabus_text": Texts({str(key): ["CS310"] for key in urls})}
+
+    assert store.copy_linked_pages(fetcher=None, limit=1) == 0
+    assert store.copy_linked_pages(fetcher=None, limit=1) == 1
+    assert asked == [urls[gone], urls[live]]
