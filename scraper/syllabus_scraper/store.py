@@ -404,6 +404,15 @@ class Store:
     def save_text(self, file_id, doc):
         self.text_db["syllabus_text"].replace_one({"_id": file_id}, doc, upsert=True)
 
+    def add_text_codes(self, file_id, codes):
+        """Adds newly linked course codes to an existing syllabus_text document."""
+        doc = self.text_db["syllabus_text"].find_one({"_id": file_id}, {"codes": 1})
+        if not doc:
+            return
+        merged = sorted({*(doc.get("codes") or []), *codes})
+        if merged != doc.get("codes"):
+            self.text_db["syllabus_text"].update_one({"_id": file_id}, {"$set": {"codes": merged}})
+
     def has_summary(self, file_id):
         return "Item" in self.table.get_item(Key={"PK": "SUMMARY", "SK": file_id}, ProjectionExpression="SK")
 

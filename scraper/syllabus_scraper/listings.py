@@ -14,7 +14,7 @@ the live file is gone. Then:
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import unquote
 
 from . import docx, rules, sources
@@ -103,8 +103,9 @@ def mentions_course(data, content_type, codes):
     return any(re.search(rf"(?<!\d){re.escape(number)}(?!\d)", text) for number in numbers)
 
 
-def dedupe(items):
-    """Listed files without repeats, in listing order."""
+def dedupe(items, share=False):
+    """Listed files without repeats, in listing order. share: a file listed for several courses, each
+    checked on its own, is saved for all of them; otherwise only the first counts."""
     by_url, by_section = {}, set()
     for item in items:
         row = item.row
@@ -112,6 +113,10 @@ def dedupe(items):
             continue
         url = source_url(row.href)
         if url in by_url:
+            prev = by_url[url]
+            extra = [code for code in row.codes if code not in prev.row.codes]
+            if share and extra:
+                by_url[url] = Listed(replace(prev.row, codes=[*prev.row.codes, *extra]), prev.timestamp)
             continue
         # The same section listed twice (e.g. a term page and a folder) under different file names.
         section = (row.codes[0], row.term.key, row.section, tuple(n.lower() for n in row.instructors))
@@ -122,9 +127,9 @@ def dedupe(items):
     return list(by_url.values())
 
 
-def choose(items, keep_all=KEEP_ALL, special_topics=None):
+def choose(items, keep_all=KEEP_ALL, special_topics=None, share=False):
     """The files worth downloading, in listing order."""
-    chosen = dedupe(items)
+    chosen = dedupe(items, share)
     newest = {}
     for item in chosen:
         if keeps_all(item.row.codes, keep_all, special_topics) or is_special_topics_item(item, special_topics):
@@ -160,11 +165,11 @@ def text_doc(row, codes, text, topic=None):
     return doc
 
 
-def backups(items, keep_all=KEEP_ALL, special_topics=None):
+def backups(items, keep_all=KEEP_ALL, special_topics=None, share=False):
     """Outside KEEP_ALL and special-topics courses: course code -> its other listed files, newest first,
     to try when the newest one can't be used (a Word file, or a dead link)."""
     by_code = {}
-    for item in dedupe(items):
+    for item in dedupe(items, share):
         if not (keeps_all(item.row.codes, keep_all, special_topics) or is_special_topics_item(item, special_topics)):
             by_code.setdefault(item.row.codes[0], []).append(item)
     for listed_items in by_code.values():
@@ -195,8 +200,31 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
     url = source_url(row.href)
     if store.is_curated(url):
         return "exists"
-    if store.file_for(url):
-        return "exists"
+    existing = store.file_for(url)
+    if existing:
+        if not fill_only:
+            return "exists"
+        # Reuse the saved file for cross-listed courses that still have no syllabus, without touching others.
+        missing = [code for code in row.codes if not store.course_offerings(code)]
+        if not missing:
+            return "exists"
+        file_id, content_type = existing
+        if special_topics is None:
+            special_topics = getattr(store, "is_special_topics", None)
+        is_topics = is_special_topics_item(item, special_topics)
+        for code in missing:
+            catalog_title = store.course_title(code)
+            title = row.title or catalog_title or re.sub(r"^(?:[a-z]+:)?([A-Z]+)", r"\1 ", code)
+            offering_row = row if row.title else replace(row, title=title)
+            topic = (extract_topic_from_listing(row.title, catalog_title=catalog_title or "", codes=[code])
+                     if is_topics and row.title else "")
+            if topic:
+                store.save_offering(dept_key(code), code, offering_row, file_id, content_type, url, topic=topic)
+            else:
+                store.save_offering(dept_key(code), code, offering_row, file_id, content_type, url)
+        store.add_text_codes(file_id, missing)
+        log.info("Linked %s %s %s to existing file %s", row.term.label, ",".join(missing), row.section, file_id)
+        return "saved"
     if special_topics is None:
         special_topics = getattr(store, "is_special_topics", None)
     is_topics = is_special_topics_item(item, special_topics)
@@ -237,10 +265,13 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
             raw_text = extract_raw_text(data, content_type) or text
             topic = extract_topic_from_text(raw_text, codes=row.codes, catalog_title=catalog_title or "")
     for code in row.codes:
+        offering_row = row if listing_title or code == row.codes[0] else replace(
+            row, title=store.course_title(code) or re.sub(r"^(?:[a-z]+:)?([A-Z]+)", r"\1 ", code)
+        )
         if topic:
-            store.save_offering(dept_key(code), code, row, file_id, content_type, url, topic=topic)
+            store.save_offering(dept_key(code), code, offering_row, file_id, content_type, url, topic=topic)
         else:
-            store.save_offering(dept_key(code), code, row, file_id, content_type, url)
+            store.save_offering(dept_key(code), code, offering_row, file_id, content_type, url)
 
     store.save_text(file_id, text_doc(row, row.codes, text, topic=topic))
     summary = rules.summarize(text)
@@ -264,8 +295,8 @@ def save_all(store, fetcher, items, limit=0, keep_all=KEEP_ALL, link_only=False,
     if special_topics is None:
         special_topics = getattr(store, "is_special_topics", None)
     counts = {"saved": 0, "exists": 0, "skipped": 0}
-    others = backups(items, keep_all, special_topics=special_topics)
-    for item in choose(items, keep_all, special_topics=special_topics):
+    others = backups(items, keep_all, special_topics=special_topics, share=fill_only)
+    for item in choose(items, keep_all, special_topics=special_topics, share=fill_only):
         result = save_one(store, fetcher, item, keep_all, link_only=link_only, special_topics=special_topics, fill_only=fill_only)
         # Newest per course: when its file can't be used, the next newest one stands in.
         for backup in others.get(item.row.codes[0], []) if result == "unusable" else []:

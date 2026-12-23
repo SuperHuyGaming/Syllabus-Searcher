@@ -139,7 +139,8 @@ def candidates_in(folder, urls, wanted=None):
             url = canonical(original)
             yield Candidate(code, unquote(url), wayback_url(timestamp, url), timestamp, term,
                             rank=(not folder.proposals, bool(NEW.search(name)), term.key if term else "", timestamp),
-                            parts=MIN_PARTS if folder.proposals else FOLDER_PARTS)
+                            parts=MIN_PARTS if folder.proposals else FOLDER_PARTS,
+                            need_subject=not folder.subject)
 
 
 def rows(fetcher, since, cache=None, folders=None):

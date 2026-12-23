@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from . import docx
 from .discover import instructor_in_text, section_in_text
-from .forms import MIN_PARTS, is_full_syllabus
+from .forms import FORM_COURSE, MIN_PARTS, form_course, is_full_syllabus
 from .listings import Listed
 from .parse import Row, Term, parse_term
 from .search import UNKNOWN_TERM, _should_skip_course
@@ -41,6 +41,15 @@ TITLE_STOP = {"with", "from", "into", "introduction", "intro", "advanced", "topi
 NEAR = 250  # characters around the course number where its title should be
 # "Instructor: Adjunct Professor" on a proposal is a job, not a person.
 NOT_A_PERSON = re.compile(r"\b(?:professor|adjunct|faculty|instructor|lecturer|varies|various|multiple)\b", re.I)
+ATTACH_SYLLABUS = re.compile(r"\ba(?:tt|\s)?\s?ach (?:a (?:copy of the )?)?syllabus", re.I)
+# Cross-listed syllabus headings: "GEOL/CHEM 658", "CS 465 / ECE 446", "BIOL 465/565".
+CROSS_SHARED_NUM = re.compile(
+    r"(?<![A-Za-z])([A-Za-z]{2,5}(?:\s*/\s*[A-Za-z]{2,5})+)[\s\-]*(\d{3}(?:\s*/\s*\d{3})*)(?!\d)"
+)
+CROSS_PAIRED = re.compile(
+    r"(?<![A-Za-z])([A-Za-z]{2,5}[\s\-]*\d{3}(?:-[A-Za-z0-9]{1,4})?"
+    r"(?:\s*/\s*(?:[A-Za-z]{2,5}[\s\-]*)?\d{3}(?:-[A-Za-z0-9]{1,4})?)+)(?!\d)"
+)
 
 
 @dataclass
@@ -52,19 +61,73 @@ class Candidate:
     term: Term = None  # when the address names it
     rank: tuple = ()  # the highest is read first
     parts: int = MIN_PARTS  # PARTS it must have
+    need_subject: bool = True  # False only in single-subject folders (oldsites Folder.subject)
 
 
-def fits_title(code, title, text):
+def _names_course(code, text):
+    """True when lowercased `text` names `code` with its subject: "ART 101", "ART-101", "ART101",
+    "ART/AVT 101", "AVT/ART 101", or "ART 100/101"."""
+    match = re.match(r"^([A-Za-z]+)(\d+[A-Za-z]?)$", code)
+    if not match:
+        return False
+    subj, num = match.groups()
+    pattern = (
+        rf"(?<![a-z]){re.escape(subj.lower())}"
+        rf"(?:\s*/\s*[a-z]{{2,5}})*"
+        rf"[\s\-]*"
+        rf"(?:\d{{3}}(?:-[a-z0-9]{{1,4}})?\s*/\s*)*"
+        rf"{re.escape(num.lower())}(?!\d)"
+    )
+    return re.search(pattern, text) is not None
+
+
+def _cross_listed(text, a, b):
+    """True when `text` pairs `a` and `b` in a cross-listed heading ("GEOL/CHEM 658", "CS 465 / ECE 446")."""
+    pair = {a.upper(), b.upper()}
+    for subjects, numbers in CROSS_SHARED_NUM.findall(text):
+        subjs = [s.strip().upper() for s in subjects.split("/")]
+        nums = [n.strip() for n in numbers.split("/")]
+        if pair <= {f"{s}{n}" for s in subjs for n in nums}:
+            return True
+    for group in CROSS_PAIRED.findall(text):
+        codes, last_subj = set(), ""
+        for part in group.split("/"):
+            m = re.match(r"\s*([A-Za-z]{2,5})?[\s\-]*(\d{3})", part)
+            if not m:
+                continue
+            last_subj = (m.group(1) or last_subj).upper()
+            if last_subj:
+                codes.add(f"{last_subj}{m.group(2)}")
+        if pair <= codes:
+            return True
+    return False
+
+
+def fits_form(code, text):
+    """True unless `text` is an approval form for a different course and the attached syllabus
+    isn't headed as cross-listed with `code`."""
+    owner = form_course(text)
+    if owner in (None, code):
+        return True
+    # Ignore the form header itself, which lists prerequisites, corequisites and equivalent courses.
+    ends = [m.end() for m in FORM_COURSE.finditer(text or "")]
+    ends.extend(m.end() for m in ATTACH_SYLLABUS.finditer(text or ""))
+    start = max(ends, default=0)
+    return _cross_listed((text or "")[start:start + TEXT_HEAD], owner, code)
+
+
+def fits_title(code, title, text, need_subject=True):
     """True when the text names the course's number with most of the words of its current title nearby.
-    "Special Topics in ..." titles change every term, so there the number is enough."""
+    When the title says "Topics" or has no usable words, the subject must appear with the number
+    (except in single-subject folders like oldsites Folder.subject, where the number is enough)."""
     text = (text or "")[:TEXT_HEAD].lower()
     number = re.search(r"\d+", code).group()
     spots = [m.start() for m in re.finditer(rf"(?<!\d){number}(?!\d)", text)]
     if not spots:
         return False
-    if not title or re.search(r"\btopics\b", title, re.I):
-        return True
-    words = {w[:5] for w in re.findall(r"[a-z]{4,}", title.lower()) if w not in TITLE_STOP}
+    words = {w[:5] for w in re.findall(r"[a-z]{4,}", (title or "").lower()) if w not in TITLE_STOP}
+    if not words or re.search(r"\btopics\b", title or "", re.I):
+        return True if not need_subject else _names_course(code, text)
     need = math.ceil(len(words) * 0.6)
     # The title often stands alone at the top, with the number further down.
     for near in [text[:400], *(text[max(0, at - NEAR): at + NEAR] for at in spots)]:
@@ -100,7 +163,11 @@ def check(fetcher, candidate, title):
     header = (getattr(res, "headers", None) or {}).get("Content-Type")
     content_type = detect_content_type(data, candidate.url, header_content_type=header)
     text = extract_text(data, content_type) if content_type else ""
-    if not is_full_syllabus(text, candidate.parts) or not fits_title(candidate.code, title, text):
+    if (
+        not is_full_syllabus(text, candidate.parts)
+        or not fits_form(candidate.code, text)
+        or not fits_title(candidate.code, title, text, need_subject=candidate.need_subject)
+    ):
         return True, None
     if hasattr(fetcher, "remember"):
         fetcher.remember(candidate.href, res)
