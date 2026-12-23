@@ -72,25 +72,29 @@ async function main() {
   if (rollups > 0) await updateRollups({ catalog, offerings, limit: rollups, delay, pauseFirst: todo.length + compare > 0, redo });
 }
 
-// Returns false when the free quota is used up. Files that can't be read (kept only as a link) don't count
-// toward the limit, or the same ones would fill every run.
+// Returns false when the free quota is used up. Files that can't be read (kept only as a link, or a scan
+// without text) count for nothing, or the same ones would end every run.
 async function readForCompare({ catalog, files, offerings, limit, delay }) {
   const todo = comparable(offerings, await catalog.getSummaries(offerings.map((o) => o.fileId)));
   let saved = 0;
   let failed = 0;
+  let inARow = 0;
   for (const o of todo) {
-    // Many failures in a row of asking mean the AI is having a bad day.
-    if (saved >= limit || failed >= 20) break;
+    // Many failures in a row mean the AI is having a bad day.
+    if (saved >= limit || inARow >= 10 || failed >= limit) break;
     const result = await summarizeFile({ catalog, files, fileId: o.fileId });
     if (!result.unavailable) {
       saved += 1;
+      inARow = 0;
     } else if (/quota/.test(result.unavailable)) {
       console.log(`Read ${saved} of ${todo.length} for the compare tables. Out of free AI quota; stopping.`);
       return false;
-    } else if (/not stored|missing|download/i.test(result.unavailable)) {
+    } else if (/not stored|missing|download|no text could be read/i.test(result.unavailable)) {
       continue;
     } else {
       failed += 1;
+      inARow += 1;
+      console.log(`- ${o.display} ${o.termLabel}: skipped (${result.unavailable})`);
     }
     await wait(delay);
   }

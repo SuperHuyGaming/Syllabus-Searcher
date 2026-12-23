@@ -93,6 +93,19 @@ test('only says there is no final exam when it cannot be hiding in another part'
   expect(verdict(['Homework', '75%'], ['On the last day of classes', '25%'])).toBe('unclear');
 });
 
+test('a course graded in points is shown in percent', () => {
+  expect(weightsOf(['Midterm Test (2)', '160 points'], ['Final exam (1)', '120 points'], ['Homework (7)', '70 pts.'], ['Paper', '50 points total'])).toMatchObject({
+    exams: 40, final: 30, homework: 17.5, projects: 12.5,
+  });
+  // One part in points and the others not: no telling what the whole is.
+  expect(weightsOf(['Final exam', '100 points'], ['Homework', '40%'])).toBeUndefined();
+  expect(weightsOf(['Final exam', '100 points'], ['Homework', ''])).toBeUndefined();
+  expect(weightsOf(['Final exam', '100 points'])).toBeUndefined();
+  expect(weightsOf(['Quizzes', '10 points each'], ['Final exam', '100 points'])).toBeUndefined();
+  // Extra credit is not part of the total.
+  expect(weightsOf(['Final exam', '50 points'], ['Homework', '50 points'], ['Extra credit', '10 points'])).toMatchObject({ final: 50, homework: 50 });
+});
+
 test('a midterm and final counted together is not a clear breakdown', () => {
   expect(weightsOf(['Midterm and final exams', '60%'], ['Homework', '40%'])).toBeUndefined();
 });
