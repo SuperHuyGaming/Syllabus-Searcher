@@ -72,4 +72,4 @@ function groupByProfessor(offerings) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-module.exports = { professorSlug, groupByProfessor };
+module.exports = { PLACEHOLDERS, professorSlug, groupByProfessor };
