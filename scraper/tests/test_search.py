@@ -1627,3 +1627,12 @@ def test_only_addresses_the_site_can_open_are_saved_as_links(monkeypatch, url, s
                                     compact_code="CS310", delay=0, sleep=lambda _: None, now=None, seen_urls=set(),
                                     seen_hashes=set(), reasons={})
     assert result == saved
+
+
+def test_program_pages_and_portfolios_are_listings():
+    assert search.is_listing_page("https://science.gmu.edu/academics/departments-units/chemistry-biochemistry/seminars")
+    assert search.is_listing_page("https://mason.gmu.edu/~someone/portfolio/public/html/educ897.html")
+    assert search.is_listing_page("https://mcl.gmu.edu/german/syllabi/index.html")
+    assert search.is_listing_page("https://chhs.gmu.edu/nsg/nsg-syllabi.html")
+    assert not search.is_listing_page("https://science.gmu.edu/media/phys-260-fall-2022")
+    assert not search.is_listing_page("https://mason.gmu.edu/~someone/portfolio/public/syllabus/edrs797_syllabus.pdf")

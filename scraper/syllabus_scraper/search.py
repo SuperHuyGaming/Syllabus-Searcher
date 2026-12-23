@@ -142,6 +142,8 @@ COURSE_CODE_RE = re.compile(r"\b([A-Z]{2,4})\s?(\d{3})\b")
 LISTING_HOSTS = {"catalog.gmu.edu", "registrar.gmu.edu", "schedule.gmu.edu", "patriotweb.gmu.edu"}
 LISTING_PATH_RE = re.compile(r"/(schedules?|class-schedule|course-schedule|catalog|catalogarchive|requirements)(/|$)", re.I)
 
+LIST_PAGE_RE = re.compile(r"syllabi(?:/index)?(?:\.html?)?/?$|/portfolio/.*\.html?$", re.I)
+
 LINK_ONLY_HOSTS = {"d101vc9winf8ln.cloudfront.net"}
 WAYBACK_HOST = "web.archive.org"
 COPY_HOSTS = {
@@ -221,6 +223,9 @@ def is_listing_page(url):
     host = (parts.hostname or "").lower().rstrip(".").removeprefix("www.")
     path = parts.path or ""
     if host in LISTING_HOSTS or LISTING_PATH_RE.search(path):
+        return True
+    # A program's own pages, lists of syllabi, and the pages of a student's portfolio, which describe their courses.
+    if host == "science.gmu.edu" and path.startswith("/academics/") or LIST_PAGE_RE.search(path):
         return True
     # "economics.gmu.edu/courses/econ306": the catalog's text again. Old course home pages have other addresses.
     if host.endswith(".gmu.edu") and re.search(r"^/courses/[a-z]{2,4}-?\d{3}(?:/course_sections/\d+)?$", path):
@@ -336,8 +341,14 @@ def build_engine_queries(code, *, engine="Google", title="", school=DEFAULT_SCHO
 
 
 OPENING = 1500  # characters
-SEARCH_PARTS = 2  # of forms.PARTS
+SEARCH_PARTS = 2  # of forms.PARTS; 1 for a file that calls itself a syllabus
 CUT_SHORT = re.compile(r"%(?:23|3f)", re.I)
+
+
+def opens_with(text, compact_code):
+    """True when the course's number is near the top: further down it can be a prerequisite."""
+    number = re.search(r"\d+", compact_code).group()
+    return re.search(rf"(?<!\d){number}(?!\d)", (text or "")[:OPENING]) is not None
 
 
 def detect_file_type(data, url, header_content_type=None):
@@ -418,9 +429,9 @@ def verify_syllabus(data, url, compact_code, header_content_type=None):
     # A syllabus opens with its course and says how it runs. Committee minutes, program sheets, a CV or the
     # syllabus of a course that needs this one name it further down.
     own = without_form(text)
-    number = re.search(r"\d+", compact_code).group()
-    opens_with_it = form_course(text) == compact_code or re.search(rf"(?<!\d){number}(?!\d)", own[:OPENING])
-    if not opens_with_it or not is_full_syllabus(own, SEARCH_PARTS):
+    if form_course(text) != compact_code and not opens_with(own, compact_code):
+        return None
+    if not is_full_syllabus(own, 1 if "syllabus" in own[:OPENING].lower() else SEARCH_PARTS):
         return None
 
     if courses_named(text) > MAX_COURSES_NAMED:
