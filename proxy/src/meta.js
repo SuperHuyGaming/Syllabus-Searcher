@@ -79,7 +79,7 @@ export function professorFromPath(pathname, searchParams) {
 		return null;
 	}
 	if (!/^[a-z0-9-]{1,300}$/i.test(slug)) return null;
-	return { slug, school: schoolParam(searchParams) };
+	return { slug: slug.toLowerCase(), school: schoolParam(searchParams) };
 }
 
 function schoolParam(searchParams) {

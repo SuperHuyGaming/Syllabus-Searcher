@@ -369,13 +369,17 @@ module.exports = ({
         const body = bodyJson(event);
         const old = await offering(body.code, body.id);
         // Compute known codes before deleting so refreshSearch still has them if it deletes the search doc.
-        let codes = await fileCodes(old.fileId);
-        // Search may not have this file yet, or be down. The offerings list still names every course that uses it.
-        if (codes.length === 0) codes = (await catalog.listOfferings()).filter((o) => o.fileId === old.fileId).map((o) => o.code);
-        codes = [...new Set([old.code, ...codes])];
+        let codes = [...new Set([old.code, ...(await fileCodes(old.fileId))])];
         await catalog.markCurated(old.sourceUrl, { action: 'deleted', by: reviewer });
         await catalog.deleteOffering(old);
-        const remaining = await catalog.offeringsForFile(old.fileId, codes);
+        let remaining = await catalog.offeringsForFile(old.fileId, codes);
+        if (remaining.length === 0) {
+          // Search may be down, or not know yet of a course that started using this file later. Before the
+          // file is gone for good, ask the offerings list, which names every course that uses it.
+          const listed = (await catalog.listOfferings()).filter((o) => o.fileId === old.fileId).map((o) => o.code);
+          codes = [...new Set([...codes, ...listed])];
+          remaining = await catalog.offeringsForFile(old.fileId, codes);
+        }
         if (remaining.length === 0) {
           await files.remove('syllabi', old.fileId);
           if (old.pdfFileId) await files.remove('syllabi', old.pdfFileId);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -227,6 +227,31 @@ describe('Upload page file and form resets', () => {
 
     fireEvent.submit(screen.getByRole('button', { name: 'Submit for review' }).closest('form'));
     expect(api.upload).not.toHaveBeenCalled();
+  });
+
+  test('a refused file also takes back what was filled in from the one before it, but not what was typed', async () => {
+    api.detectUpload.mockResolvedValue({ section: '001', instructor: 'Ada Lovelace' });
+    renderUpload('/upload?course=CS211');
+    pick(good);
+    await waitFor(() => expect(screen.getByLabelText(/Section/)).toHaveValue('001'));
+    fireEvent.change(screen.getByLabelText(/Section/), { target: { value: '002' } });
+
+    pick(big);
+    await waitFor(() => expect(screen.getByLabelText(/Professor|Instructor/)).toHaveValue(''));
+    expect(screen.getByLabelText(/Section/)).toHaveValue('002');
+  });
+
+  test('details that arrive after the form was cleared are dropped', async () => {
+    let answer;
+    api.detectUpload.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    api.upload.mockResolvedValue({ id: 'x', status: 'pending' });
+    renderUpload('/upload?course=CS211');
+    pick(good);
+    await screen.findByText('cs211.pdf');
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit for review' }).closest('form'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload another syllabus' }));
+    await act(async () => answer({ section: '001', instructor: 'Ada Lovelace' }));
+    expect(screen.getByLabelText(/Section/)).toHaveValue('');
   });
 
   test.each([

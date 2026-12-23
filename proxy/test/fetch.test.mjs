@@ -68,6 +68,34 @@ test('an address the app has no page for answers 404 with noindex', async () => 
 	}
 });
 
+test('a page seen before is checked again, not answered "not modified" from the unchanged app file', async () => {
+	globalThis.HTMLRewriter = HeadRewriter;
+	const conditional = { 'if-none-match': 'W/"app"', 'if-modified-since': 'Tue, 22 Dec 2026 20:38:01 GMT' };
+	const send = async (path, type) => {
+		let sent;
+		globalThis.fetch = async (url, init) => {
+			sent = init.headers;
+			return new Response('<html><head></head></html>', { headers: { 'content-type': type, etag: 'W/"app"', 'last-modified': conditional['if-modified-since'] } });
+		};
+		const res = await worker.fetch(new Request(`https://${SITE}${path}`, { headers: conditional }), env);
+		return { sent, res };
+	};
+
+	const page = await send('/no-such-page', 'text/html');
+	assert.equal(page.sent.get('if-none-match'), null);
+	assert.equal(page.sent.get('if-modified-since'), null);
+	assert.equal(page.res.status, 404);
+	assert.equal(page.res.headers.get('etag'), null);
+	assert.equal(page.res.headers.get('last-modified'), null);
+
+	// Files and API answers don't depend on anything else, so they may still be "not modified".
+	for (const path of ['/assets/index-abc.js', '/api/courses/CS310']) {
+		const file = await send(path, 'text/javascript');
+		assert.equal(file.sent.get('if-none-match'), 'W/"app"', path);
+		assert.equal(file.res.headers.get('etag'), 'W/"app"', path);
+	}
+});
+
 const PAGE = '<html><head><title>findmysyllabus</title></head><body></body></html>';
 const answer = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 

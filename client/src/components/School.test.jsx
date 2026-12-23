@@ -44,22 +44,25 @@ test.each([
   '/professors/russell-k',
   '/professors',
   '/search?course=CS310',
+  '/search',
+  '/search?q=python',
+  '/topics/Python',
 ])('a first visit to %s opens it for GMU', async (address) => {
   schoolAt(address);
   expect(await screen.findByText('gmu')).toBeInTheDocument();
 });
 
-test.each(['/', '/search', '/upload', '/search?q=python', '/professors?school=nowhere'])('a first visit to %s assumes no school', async (address) => {
+test.each(['/', '/upload', '/professors?school=nowhere'])('a first visit to %s assumes no school', async (address) => {
   schoolAt(address);
   expect(await screen.findByText('none')).toBeInTheDocument();
 });
 
-test('a professor link without a school is GMU even after browsing another school', async () => {
-  schoolAt('/professors/russell-k', 'unc');
+test.each(['/professors/russell-k', '/topics/Python'])('%s is GMU even after browsing another school', async (address) => {
+  schoolAt(address, 'unc');
   expect(await screen.findByText('gmu')).toBeInTheDocument();
 });
 
-test.each(['/professors', '/search?q=python', '/professors/smith-a?school=unc'])('%s stays at the school picked before', async (address) => {
+test.each(['/professors', '/search?q=python', '/professors/smith-a?school=unc', '/topics/Python?school=unc'])('%s stays at the school picked before', async (address) => {
   schoolAt(address, 'unc');
   expect(await screen.findByText('unc')).toBeInTheDocument();
 });
