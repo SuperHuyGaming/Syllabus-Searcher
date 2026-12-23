@@ -280,6 +280,19 @@ describe('catalog routes', () => {
     expect(res.headers['Cache-Control']).toMatch(/stale-while-revalidate/);
   });
 
+  test('a link with only the initial opens the one professor it can mean', async () => {
+    const people = (...names) => {
+      const deps = fakes();
+      deps.catalog.listOfferings.mockResolvedValue(names.map((name) => ({ ...OFFERING, instructors: [name] })));
+      return createApp(deps);
+    };
+    const find = (app, slug) => app(event('GET', '/api/professors', { query: { slug } }));
+
+    const app = people('Russell, Katherine', 'Russell, Dana', 'Russell-Kane, Ali');
+    expect(parse(await find(app, 'russell-k')).professor.name).toBe('Russell, Katherine');
+    expect((await find(people('Lee, Jane', 'Lee, John'), 'lee-j')).statusCode).toBe(404);
+  });
+
   test('returns one professor by slug, accepts a slug only one longer name extends, and 404s otherwise', async () => {
     const deps = fakes();
     deps.catalog.listOfferings = jest.fn().mockResolvedValue([
