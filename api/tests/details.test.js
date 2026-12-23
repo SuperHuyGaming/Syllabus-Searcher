@@ -13,3 +13,8 @@ describe('parseUploadDetails', () => {
     expect(() => parseUploadDetails({ course: 'CS 310', term: 'Fall 2024', section: '<b>', instructor: '' })).toThrow('Section');
   });
 });
+
+test('a curly apostrophe in a name is saved as a straight one', () => {
+  const upload = { course: 'CS 310', term: 'Fall 2024', section: '001' };
+  expect(parseUploadDetails({ ...upload, instructor: 'O’Brien, Kristen' }).instructor).toBe("O'Brien, Kristen");
+});

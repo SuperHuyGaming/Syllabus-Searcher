@@ -35,6 +35,11 @@ describe('course lists from the catalog and DynamoDB', () => {
     expect(mergeCourse(course, null)).toBe(course);
   });
 
+  test('an unknown term is not called the latest', () => {
+    const listed = [{ code: 'CS310', display: 'CS 310', title: 'Data Structures', hasSyllabi: true }];
+    expect(mergeCourses(listed, [], new Map([['CS310', '0000-0']]))).toEqual(listed);
+  });
+
   test('attaches latestTermKey and latestTermLabel when latestByCode is provided', () => {
     const listed = [
       { code: 'CS310', display: 'CS 310', title: 'Data Structures', hasSyllabi: true },

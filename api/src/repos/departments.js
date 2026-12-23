@@ -11,12 +11,25 @@
 const config = require('../config');
 const { getDb } = require('./files');
 const { createCoverage } = require('./coverage');
-const { displayCourse, withoutSchool, schoolOf, DEFAULT_SCHOOL } = require('../lib/terms');
+const { displayCourse, courseInText, deptKey, withoutSchool, schoolOf, DEFAULT_SCHOOL } = require('../lib/terms');
 
 const SEARCH_LIMIT = 20;
 const GMU = { key: DEFAULT_SCHOOL, name: 'George Mason University', short: 'GMU', city: 'Fairfax, VA', departments: 0, courses: 0 };
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// What people add to a course: "linear algebra fall 2024", "cs 310 syllabus".
+const NOT_IN_TITLES = /\b(?:spring|summer|fall|winter)(?:\s+semester)?,?\s+(?:19|20)\d\d\b|\bsyllab(?:us|i)\b/gi;
+
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
+
+// The pattern that finds one typed word in a title. Apostrophes may be left out ("alzheimers"),
+// and with `numerals`, "2" also finds "Calculus II".
+function titleWord(word, numerals) {
+  if (numerals && /^[1-9]$/.test(word)) return `\\b(?:${word}|${ROMAN[word]})\\b`;
+  const letters = word.replace(/['’‘]/g, '') || word;
+  return [...letters].map(escape).join("['’]?");
+}
 
 // MongoDB filter for one school's documents.
 const inSchool = (school) => (school === DEFAULT_SCHOOL ? { school: { $in: [DEFAULT_SCHOOL, null] } } : { school });
@@ -122,29 +135,25 @@ function createDepartments({ db } = {}) {
     },
 
     // One school's courses whose code starts with the query ("math 2", "CS") or whose
-    // title has every word in it ("data struct"). Code matches come first.
+    // title has every word in it ("data struct"). Code matches come first. A term and the word
+    // "syllabus" are left out, and a code may have its title after it ("cs 310 data structures").
     async search(query, school = DEFAULT_SCHOOL, limit = SEARCH_LIMIT) {
       const courses = await collection('courses');
-      const text = String(query).trim();
+      const typed = String(query).trim();
+      const text = typed.replace(NOT_IN_TITLES, ' ').trim() || typed;
       const code = text.replace(/[\s-]+/g, '').toUpperCase();
-      const prefix = school === DEFAULT_SCHOOL ? '' : `${school}:`;
+      const isCode = /^[A-Z]{2,5}\d{0,4}[A-Z]?$/.test(code);
+      const named = isCode ? code : courseInText(text);
       const words = text.split(/\s+/).filter(Boolean).slice(0, 6);
       const projection = { projection: { title: 1, dept: 1 } };
-      const [byCode, byTitle] = await Promise.all([
-        /^[A-Z]{2,5}\d{0,4}[A-Z]?$/.test(code)
-          ? courses.find({ _id: { $regex: `^${escape(prefix)}${code}` } }, projection).sort({ _id: 1 }).limit(limit).toArray()
-          : [],
-        words.length
-          ? courses
-              .find(
-                { $and: [inSchool(school), ...words.map((w) => ({ title: { $regex: escape(w), $options: 'i' } }))] },
-                projection
-              )
-              .sort({ _id: 1 })
-              .limit(limit)
-              .toArray()
-          : [],
-      ]);
+      const byCode = named
+        ? await courses.find({ _id: { $regex: `^${escape(deptKey(named, school))}` } }, projection).sort({ _id: 1 }).limit(limit).toArray()
+        : [];
+      // The "2" of "math 2" is the start of a code; the "2" of "calculus 2" is also "II".
+      const inTitle = words.map((w) => ({ title: { $regex: titleWord(w, byCode.length === 0), $options: 'i' } }));
+      const byTitle = words.length
+        ? await courses.find({ $and: [inSchool(school), ...inTitle] }, projection).sort({ _id: 1 }).limit(limit).toArray()
+        : [];
       const seen = new Set();
       return [...byCode, ...byTitle]
         .filter((doc) => !seen.has(doc._id) && seen.add(doc._id))

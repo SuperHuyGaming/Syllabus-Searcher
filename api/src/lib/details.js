@@ -37,7 +37,7 @@ function parseSection(input) {
 }
 
 function parseInstructor(input) {
-  const instructor = String(input || '').trim();
+  const instructor = String(input || '').trim().replace(/[‘’]/g, "'");
   if (!INSTRUCTOR.test(instructor)) throw new HttpError(400, 'Enter the instructor name');
   return instructor;
 }

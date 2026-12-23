@@ -241,3 +241,16 @@ describe('files that are hard to read', () => {
     expect(deps.catalog.getCourse.mock.calls.length).toBeLessThanOrEqual(25);
   });
 });
+
+test('reads names with accents and curly apostrophes', async () => {
+  const instructor = async (text) => (await detectSyllabusFields({ text })).instructor;
+  expect(await instructor('Taught by Dr. José García')).toBe('José García');
+  expect(await instructor('Office of Dr. Ana José, room 12')).toBe('Ana José');
+  expect(await instructor('Instructor: Dr. Patrick O’Brien')).toBe("Patrick O'Brien");
+});
+
+test('reads "Spring Semester 2025", and Winter as Spring', async () => {
+  const term = async (text) => (await detectSyllabusFields({ text })).term;
+  expect(await term('CS 310 Spring Semester 2025')).toBe('Spring 2025');
+  expect(await term('Winter 2025')).toBe('Spring 2025');
+});

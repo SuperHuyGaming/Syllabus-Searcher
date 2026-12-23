@@ -143,8 +143,10 @@ export default {
 	},
 };
 
-// An address without a file extension is a page of the app; the rest are files, API answers and the like.
-const isAppPage = (pathname) => !pathname.startsWith('/api/') && !/\.[a-z0-9]+$/i.test(pathname);
+// The same rule as CloudFront (SpaRewrite in infra/template.yaml): everything but these files and
+// the API is a page of the app, also with a dot in it ("/topics/Node.js").
+const isFile = (pathname) => /^\/(assets|fonts)\/|^\/[^/]+\.(css|html|ico|js|json|map|png|svg|txt|webmanifest|xml)$/.test(pathname);
+const isAppPage = (pathname) => !pathname.startsWith('/api/') && !isFile(pathname);
 
 // The API's own "no such course": a 404 (or 400, for text that can't be one) with a JSON body.
 // Anything else that goes wrong says nothing about whether the page exists.
