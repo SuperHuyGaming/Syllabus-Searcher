@@ -35,6 +35,7 @@ from bs4 import BeautifulSoup
 import requests
 
 from . import docx
+from .forms import is_full_syllabus, without_form
 from .listings import KEEP_ALL, Listed, dept_of
 from .parse import SEASONS, Row, Term, parse_term, year_of
 from .names import instructor_in
@@ -370,8 +371,11 @@ FILE_CODE = re.compile(r"(?<![a-z])([a-z]{2,4})[-_ ]?(\d{3})(?!\d)", re.I)
 def looks_like_syllabus(text):
     """Two syllabus markers (grading, office hours, ...), where calling itself a syllabus near the top
     counts as one: "CHEMISTRY 211 Laboratory Syllabus" plus its attendance rules is enough."""
-    head = (text or "")[:1500].lower()
-    return is_syllabus_text(text) or ("syllab" in head and is_syllabus_text(text + " grading"))
+    called_one = "syllab" in (text or "")[:1500].lower()
+    if not (is_syllabus_text(text) or (called_one and is_syllabus_text(text + " grading"))):
+        return False
+    # Pages that list syllabi or programs name grading or policies too, but have no more than one part of a syllabus.
+    return is_full_syllabus(without_form(text), 1 if called_one else 2)
 
 
 def instructor_in_text(text):

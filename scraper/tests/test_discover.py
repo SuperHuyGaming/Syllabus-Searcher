@@ -915,3 +915,9 @@ def test_dead_links_at_the_start_do_not_stop_the_run(monkeypatch):
 
     assert len(list(discover.rows(Archive({saved: SYLLABUS_HTML, new: SYLLABUS_HTML}), listings.SINCE, cache=cache))) == 2
     assert cache.pages[f"discover:file:{dead[0]}"]["unanswered"] == 1
+
+
+def test_a_page_that_lists_syllabi_is_not_one():
+    listing = "PUAD - Spring 2017 Syllabi. PUAD 502 Administration. PUAD 540 Policy. Grading and attendance rules are in each file."
+    assert not discover.looks_like_syllabus(listing.replace("Grading and attendance rules are in each file.", "Grading, final exam."))
+    assert not discover.looks_like_syllabus("MPA program. Grading and attendance rules follow the catalog. Honor code.")
