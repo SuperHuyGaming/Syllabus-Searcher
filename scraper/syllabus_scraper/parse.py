@@ -40,11 +40,16 @@ class Row:
     source: str = "gmu-cs"
 
 
-def parse_term(text):
-    match = re.search(r"\b(spring|summer|fall)\s*(\d{4})\b", text or "", re.I)
+IN_SPANISH = {"primavera": "spring", "verano": "summer", "otoño": "fall", "otono": "fall"}
+
+
+def parse_term(text, spanish=False):
+    seasons = "|".join(["spring", "summer", "fall", *(IN_SPANISH if spanish else ())])
+    match = re.search(rf"\b({seasons})\s*(\d{{4}})\b", text or "", re.I)
     if not match:
         return None
-    return Term(match.group(1).capitalize(), int(match.group(2)))
+    season = match.group(1).lower()
+    return Term(IN_SPANISH.get(season, season).capitalize(), int(match.group(2)))
 
 
 def parse_codes(text):

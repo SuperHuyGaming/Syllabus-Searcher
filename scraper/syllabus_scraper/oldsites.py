@@ -5,10 +5,11 @@ their files are named only by course ("CONF300SP07.pdf", "DANC251_001.doc", "Zha
 and Art's folder is misspelled "Sylabbi". The sites are gone, but the Internet Archive has the files.
 
 Each FOLDERS entry is one address prefix, listed with one archive query (kept for REFRESH_DAYS,
-wayback.py). Two kinds:
+wayback.py). Three kinds:
 
 - syllabus folders of departments and schools: Schar and the School of Public Policy, the Carter
   School (ICAR, S-CAR), Art, Dance, Theater, Film, Nursing, Public Health, Languages, Statistics, ...
+- personal pages of faculty on classweb and mason.gmu.edu: the course's page, but also notes and student work;
 - course proposals sent to the Graduate Council (2005-2012, every college) and the CHSS curriculum
   committee: an approval form, for a new course usually with the syllabus attached.
 
@@ -43,6 +44,7 @@ class Folder:
     prefix: str
     subject: str = ""  # for files named by number only: "08FA_300-2.pdf" is CONF 300
     proposals: bool = False
+    personal: bool = False  # faculty and student pages: also lecture notes, essays and portfolios
     filters: tuple = FILTERS
 
     @property
@@ -75,6 +77,7 @@ FOLDERS = [
     Folder("nursing.gmu.edu/"),
     Folder("chhs.gmu.edu/"),
     Folder("rht.gmu.edu/"),
+    Folder("classweb.gmu.edu/cnhs/"),
     # Humanities, Business, Statistics.
     Folder("mcl.gmu.edu/"),
     Folder("som.gmu.edu/"),
@@ -86,6 +89,28 @@ FOLDERS = [
     Folder("chss.gmu.edu/curriculum/docs/", proposals=True),
     # The College of Science committee's old address; coscc.py reads the files its new site still lists.
     Folder("cos.gmu.edu/coscc/wp-content/uploads/", proposals=True),
+    # Departments, before they had a site of their own.
+    Folder("www.gmu.edu/departments/music/"),
+    Folder("www.gmu.edu/departments/comm/"),
+    Folder("www.gmu.edu/depts/comm/"),
+    Folder("www.gmu.edu/departments/pia/syllabi/"),
+    Folder("www.gmu.edu/departments/theatre/"),
+    Folder("www.gmu.edu/departments/theater/"),
+    Folder("www.gmu.edu/departments/mmb/biodefense/"),
+    Folder("www.gmu.edu/depts/chemistry/"),
+    Folder("www.gmu.edu/departments/ICAR/", subject="CONF", filters=CONF_FILTERS),
+    Folder("www.gmu.edu/departments/fld/"),
+    Folder("www.gmu.edu/departments/religious_studies/"),
+    Folder("www.gmu.edu/departments/philosophy/"),
+    Folder("www.gmu.edu/departments/cultural/"),
+    Folder("www.gmu.edu/departments/t-phd/"),
+    Folder("www.gmu.edu/depts/chhs/"),
+    Folder("historyarthistory.gmu.edu/documents/syllabi/"),
+    Folder("civil.gmu.edu/"),
+    # Personal pages of faculty (and some students). The longest lists, so they come last.
+    Folder("classweb.gmu.edu/", personal=True),
+    Folder("osf1.gmu.edu/", personal=True),
+    Folder("mason.gmu.edu/", personal=True),
 ]
 
 DOCUMENT = re.compile(r"\.(pdf|docx?|html?)$", re.I)
@@ -95,6 +120,13 @@ NUMBER_ONLY = re.compile(r"^(?P<yy>\d{2})(?P<season>FA|SP|SU)_(?P<num>\d{3})(?!\
 NUMBERED_TERM = re.compile(r"/(?P<year>20\d{2})_(?P<n>[123])/")  # policy.gmu.edu/syllabi/2007_3/ is Fall 2007
 YEAR_FIRST = re.compile(r"(?<!\d)(?P<year>20\d{2})[-_ ](?P<season>Fall|Spring|Summer)(?![a-z])", re.I)
 REMOVED = re.compile(r"(?<![a-z])(del|delete[sd]?|deletion|inact\w*)(?![a-z])", re.I)
+# One page of a course's site, class material and student work.
+NOT_SYLLABUS = re.compile(
+    r"(?<![a-z])(?:policies|text ?books?|objectives|slides?|lectures?|lec[-_ ]?\d+|chap(?:ter)?[-_ ]?\d+|home ?works?"
+    r"|hws?|problem[-_ ]?sets?|solutions?|proposal|contract[-_ ]?draft|papers?|essays?|reflections?|study[-_ ]?guide"
+    r"|mid-?terms?|exams?|quiz(?:zes)?|lab[-_ ]?\d\d?(?!\d)|assignments?|handouts?|worksheets?|notes)(?![a-z])", re.I)
+SAYS_SYLLABUS = re.compile(r"s[yi]ll?[ae]b", re.I)
+STUDENT_WORK = re.compile(r"/(?:portfolio|documentation)/", re.I)
 NEW = re.compile(r"(?<![a-z])new(?![a-z])", re.I)
 
 
@@ -129,6 +161,10 @@ def candidates_in(folder, urls, wanted=None):
         name = path.rsplit("/", 1)[-1]
         if not DOCUMENT.search(name) or (folder.proposals and REMOVED.search(name)):
             continue
+        if NOT_SYLLABUS.search(name) and not SAYS_SYLLABUS.search(name) and not folder.proposals:
+            continue
+        if folder.personal and STUDENT_WORK.search(path):
+            continue
         term = None if folder.proposals else term_of(path)
         # "CONF801FA21.pdf", archived in 2003, isn't Fall 2021: the syllabus itself says which term it is.
         if term and term.year > int(timestamp[:4]) + 1:
@@ -138,8 +174,8 @@ def candidates_in(folder, urls, wanted=None):
                 continue
             url = canonical(original)
             yield Candidate(code, unquote(url), wayback_url(timestamp, url), timestamp, term,
-                            rank=(not folder.proposals, bool(NEW.search(name)), term.key if term else "", timestamp),
-                            parts=MIN_PARTS if folder.proposals else FOLDER_PARTS,
+                            rank=(0 if folder.proposals else 1 if folder.personal else 2, bool(NEW.search(name)), term.key if term else "", timestamp),
+                            parts=MIN_PARTS if folder.proposals or folder.personal else FOLDER_PARTS,
                             need_subject=not folder.subject)
 
 
@@ -150,7 +186,7 @@ def rows(fetcher, since, cache=None, folders=None):
     if wanted is not None and not wanted:
         log.info("oldsites: no missing courses to look for (no coverage report yet?)")
         return
-    found, offline = [], 0
+    found, offline = {}, 0  # one folder can hold another; the first one listed says how its files are read
     for folder in FOLDERS if folders is None else folders:
         urls = listed_urls(fetcher, folder.harvest, cache=cache)
         if urls is None:
@@ -158,9 +194,10 @@ def rows(fetcher, since, cache=None, folders=None):
             if offline >= 2:  # each unanswered query already waited minutes
                 break
             continue
-        found.extend(candidates_in(folder, urls, wanted))
+        for candidate in candidates_in(folder, urls, wanted):
+            found.setdefault((candidate.code, candidate.url), candidate)
         if cache is None and found:
             break  # a dry run only shows how it reads one folder
     if offline:
         log.warning("oldsites: the Internet Archive didn't list %d folders; they wait for the next run", offline)
-    yield from verified(fetcher, "oldsites", found, cache=cache)
+    yield from verified(fetcher, "oldsites", found.values(), cache=cache)
