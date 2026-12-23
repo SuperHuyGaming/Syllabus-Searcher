@@ -25,7 +25,7 @@ on:
         description: Oldest CS term to scrape
         default: Fall 2022
       sources:
-        description: Syllabus sources (ocr = only OCR scanned PDFs; cs, math, science, cehd, chss, masonkorea, seor, law, hapi, csarchive, ece, ite, ist, schar, discover, oldsites, coscc); blank = the weekly set
+        description: Syllabus sources (ocr = only OCR scanned PDFs; cs, math, science, cehd, chss, masonkorea, seor, law, hapi, csarchive, ece, ite, ist, schar, discover, oldsites, coscc, lawold); blank = the weekly set
         default: ''
       limit:
         description: Most new files per source this run (0 = no limit)
