@@ -13,6 +13,7 @@ const offering = (name, termKey, grading) => ({
   termLabel: `Term ${termKey}`,
   instructors: [name],
   fileId: `file-${name}`,
+  contentType: 'application/pdf',
   summary: { summary: { grading: grading.map(([item, weight]) => ({ item, weight })) } },
 });
 
@@ -38,6 +39,14 @@ test('puts professors side by side and opens the syllabus behind each row', () =
   expect(screen.getByRole('link', { name: 'Lee, Ann' })).toHaveAttribute('href', '/professors/lee-ann');
   fireEvent.click(screen.getByRole('button', { name: 'Open the Term 2026-3 syllabus of Lee, Ann' }));
   expect(onPreview).toHaveBeenCalledWith({ fileId: 'file-Lee, Ann', offering: lee });
+});
+
+test('previews the PDF copy of a web page, and opens a syllabus that has none', () => {
+  const page = { ...offering('Lee, Ann', '2026-3', [['Final', '100%']]), contentType: 'text/html', pdfFileId: 'copy' };
+  const onPreview = show([page, { ...offering('Diaz, Bo', '2025-3', [['Final', '100%']]), contentType: 'text/html' }]);
+  fireEvent.click(screen.getByRole('button', { name: /syllabus of Lee, Ann/ }));
+  expect(onPreview).toHaveBeenCalledWith({ fileId: 'copy', offering: page });
+  expect(screen.getByRole('link', { name: /syllabus of Diaz, Bo/ })).toHaveAttribute('href', expect.stringContaining('file-Diaz'));
 });
 
 test('shows six professors first, and nothing at all for one', () => {

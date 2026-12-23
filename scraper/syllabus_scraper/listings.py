@@ -15,6 +15,7 @@ the live file is gone. Then:
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 from urllib.parse import unquote
 
@@ -43,6 +44,7 @@ BIGGEST = frozenset("""
     MGMT303 MIS303 MKTG303 NUTR295 PHYS160 PHYS260 PSYC300 PSYC301 RELI235 SOCI101 STAT250 UNIV100
 """.split())
 PROFESSORS_KEPT = 5
+PLACEHOLDERS = {"staff", "all", "all instructors", "all professors", "tba"}
 FOUND = "gmu-discover"  # files found on the open web (discover.py) instead of in a department's listing
 MAX_FILE_BYTES = 4 * 1024 * 1024  # same cap as the API (Lambda response limit)
 
@@ -139,21 +141,47 @@ def dedupe(items, share=False):
     return list(by_url.values())
 
 
+def people(names):
+    """Spelling -> (surname, first name) of the person it stands for, matched as api/src/lib/professors.js does:
+    "Zhu, Z" and "Zhu" are "Zhu, Ziwei" when nobody else fits. None for "Staff" and a surname several share."""
+    parts = {}
+    for name in names:
+        plain = unicodedata.normalize("NFD", name).encode("ascii", "ignore").decode().lower().replace(".", " ")
+        last, _, first = plain.partition(",")
+        parts[name] = (" ".join(last.split()), (first.split() or [""])[0])
+    full = {who for who in parts.values() if len(who[1]) > 1}
+    found = {}
+    for name, (last, first) in parts.items():
+        matches = {who for who in full if who[0] == last and who[1].startswith(first)} if len(first) == 1 else set()
+        found[name] = matches.pop() if len(matches) == 1 else (last, first)
+    for name, (last, first) in parts.items():
+        if last in PLACEHOLDERS or not last:
+            found[name] = None
+        elif not first:
+            matches = {who for who in found.values() if who and who[0] == last and who[1]}
+            found[name] = (last, "") if not matches else matches.pop() if len(matches) == 1 else None
+    return found
+
+
 def one_per_professor(entries, term_key, instructors):
-    """The newest entry of each professor, newest first, at most PROFESSORS_KEPT. Entries before SINCE only
-    count when there is nothing newer."""
+    """The newest entry, then the newest of each other professor, at most PROFESSORS_KEPT professors. Entries
+    before SINCE, or that name no professor, only count when there is nothing newer."""
+    first_named = lambda entry: (instructors(entry) or ["Staff"])[0]  # noqa: E731
+    who_is = people({first_named(entry) for entry in entries})
     kept, seen = [], set()
     for entry in sorted(entries, key=term_key, reverse=True):
-        who = " ".join((instructors(entry) or ["Staff"])[0].lower().split())
-        if who in seen or (kept and term_key(entry) < SINCE.key):
+        who = who_is[first_named(entry)]
+        if kept and (who is None or who in seen or len(seen) == PROFESSORS_KEPT or term_key(entry) < SINCE.key):
             continue
-        seen.add(who)
+        if who:
+            seen.add(who)
         kept.append(entry)
-    return kept[:PROFESSORS_KEPT]
+    return kept
 
 
 def choose(items, keep_all=KEEP_ALL, special_topics=None, share=False):
-    """The files worth downloading, in listing order."""
+    """The files worth downloading, in listing order. share: for sources that only fill empty courses, where
+    the BIGGEST courses get their newest file like any other, since the first one saved ends it."""
     chosen = dedupe(items, share)
     newest, by_big = {}, {}
     for item in chosen:
@@ -161,7 +189,7 @@ def choose(items, keep_all=KEEP_ALL, special_topics=None, share=False):
             continue
         # Every course it is listed for: the newest file of one may be an older one of another.
         for code in item.row.codes:
-            if code in BIGGEST:
+            if code in BIGGEST and not share:
                 by_big.setdefault(code, []).append(item)
             elif code not in newest or item.row.term.key > newest[code].row.term.key:
                 newest[code] = item
@@ -206,6 +234,19 @@ def backups(items, keep_all=KEEP_ALL, special_topics=None, share=False):
     for listed_items in by_code.values():
         listed_items.sort(key=lambda item: item.row.term.key, reverse=True)
     return by_code
+
+
+def stand_ins(others, item, fill_only=False):
+    """The files to try when `item` can't be used, newest first. In the BIGGEST courses each professor's own
+    file was chosen, so only the same professor's older ones."""
+    code = item.row.codes[0]
+    listed_items = [other for other in others.get(code, []) if other is not item and other.row.term.key <= item.row.term.key]
+    if code not in BIGGEST or fill_only:
+        return listed_items
+    first_named = lambda one: (one.row.instructors or ["Staff"])[0]  # noqa: E731
+    who_is = people({first_named(one) for one in others.get(code, [])} | {first_named(item)})
+    who = who_is[first_named(item)]
+    return [other for other in listed_items if who is None or who_is[first_named(other)] == who]
 
 
 def has_newer(store, code, term):
@@ -352,9 +393,7 @@ def save_all(store, fetcher, items, limit=0, keep_all=KEEP_ALL, link_only=False,
     for item in choose(items, keep_all, special_topics=special_topics, share=fill_only):
         result = save_one(store, fetcher, item, keep_all, link_only=link_only, special_topics=special_topics, fill_only=fill_only)
         # Newest per course: when its file can't be used, the next newest one stands in.
-        for backup in others.get(item.row.codes[0], []) if result == "unusable" else []:
-            if backup is item or backup.row.term.key > item.row.term.key:
-                continue
+        for backup in stand_ins(others, item, fill_only) if result == "unusable" else []:
             result = save_one(store, fetcher, backup, keep_all, link_only=link_only, special_topics=special_topics, fill_only=fill_only)
             if result != "unusable":
                 break

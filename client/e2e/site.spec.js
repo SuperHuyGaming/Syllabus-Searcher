@@ -310,7 +310,8 @@ test('the footer says when the data was last updated, and home links to uploads'
 });
 
 test('landing page Browse George Mason University link selects GMU', async ({ page }) => {
-  await page.goto('/');
+  // The landing asks for the school when the address names one the site doesn't know.
+  await page.goto('/?school=nowhere');
   await expect(page.getByLabel('Your school')).toBeVisible();
   await expect(page.getByTestId('landing-course-preview')).toHaveCount(0);
 

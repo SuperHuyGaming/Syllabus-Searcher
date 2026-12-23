@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, Card, Link, Typography } from '@mui/material';
 import { useSchool } from './School';
+import { syllabusUrl } from '../api';
 import { compareProfessors } from '../lib/compare';
 import { schoolOf } from '../lib/courses';
 import { countLabel } from '../lib/plural';
+import { previewFileId } from '../lib/preview';
 import { professorPath, professorSlug } from '../lib/professors';
 
 const FIRST_ROWS = 6;
@@ -19,6 +21,13 @@ const COLUMNS = [
 ];
 
 const pct = (n) => `${Math.round(n * 10) / 10}%`;
+
+// The preview when the page can show the syllabus, and otherwise a link that opens it.
+function openSyllabus(offering, onPreview) {
+  const fileId = previewFileId(offering);
+  if (fileId) return { onClick: () => onPreview({ fileId, offering }) };
+  return { href: syllabusUrl(offering.fileId), target: '_blank', rel: 'noopener' };
+}
 
 // How each professor of a course grades, side by side. Shown once two of them have a clear breakdown on file.
 export default function CompareProfessors({ code, display, offerings, onPreview }) {
@@ -96,7 +105,7 @@ export default function CompareProfessors({ code, display, offerings, onPreview 
                   )}
                   <Button
                     size="small"
-                    onClick={() => onPreview({ fileId, offering })}
+                    {...openSyllabus(offering, onPreview)}
                     aria-label={`Open the ${termLabel} syllabus of ${instructors[0]}`}
                     sx={{ ml: -0.75, px: 0.75, minHeight: { xs: 44, sm: 30 }, fontWeight: 400 }}
                   >

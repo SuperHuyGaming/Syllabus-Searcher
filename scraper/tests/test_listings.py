@@ -51,6 +51,34 @@ def test_the_biggest_courses_keep_the_newest_syllabus_of_five_professors():
     assert [i.row.term.year for i in listings.choose(old)] == [2015]
 
 
+def test_one_professor_spelled_three_ways_takes_one_place_and_staff_none():
+    names = ["Zhu, Ziwei", "Zhu, Z", "Zhu", "Staff", "Bo, B", "Cy, C", "Di, D", "Ed, E", "Flo, F"]
+    items = [listed("IT104", Term("Fall", 2026 - n), f"00{n}", names=(name,)) for n, name in enumerate(names)]
+    kept = lambda items: [i.row.instructors[0] for i in listings.choose(items)]  # noqa: E731
+    assert kept(items) == ["Zhu, Ziwei", "Bo, B", "Cy, C", "Di, D", "Ed, E"]
+    # The newest syllabus always stays, whoever it is by.
+    assert kept(items[3:6]) == ["Staff", "Bo, B", "Cy, C"]
+
+
+def test_a_big_course_with_nothing_yet_gets_the_newest_file_from_a_fill_only_source():
+    items = [listed("ACCT203", Term("Fall", 2019), names=("Ada, A",)), listed("ACCT203", Term("Fall", 2024), names=("Bo, B",))]
+    assert [i.row.term.year for i in listings.choose(items, share=True)] == [2024]
+
+
+def test_a_dead_file_of_a_big_course_is_replaced_by_the_same_professors_older_one(monkeypatch):
+    dead = listed("IT104", Term("Fall", 2024), names=("Ada, A",))
+    bo = listed("IT104", Term("Fall", 2023), names=("Bo, B",))
+    older = listed("IT104", Term("Fall", 2022), names=("Ada, A",))
+    fake_fetch(monkeypatch)
+    monkeypatch.setattr(listings.sources, "fetch_file",
+                        lambda fetcher, href, timestamp=None: (None if href == dead.row.href else PDF, href))
+    store = FakeStore()
+    store.files[bo.row.href] = ("bo", "application/pdf")
+    counts = listings.save_all(store, None, [dead, bo, older])
+    assert (counts["saved"], counts["exists"]) == (1, 1)
+    assert older.row.href in store.files
+
+
 def test_saving_for_a_big_course_replaces_only_the_same_professors_older_syllabus(monkeypatch):
     fake_fetch(monkeypatch)
     have = lambda year, who, **more: {"termKey": f"{year}-3", "termLabel": f"Fall {year}", "instructors": [who],  # noqa: E731
