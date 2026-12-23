@@ -218,8 +218,13 @@ class SupabaseMember:
         res = self.session.post(self._object(file_id), data=data, timeout=120, headers={
             "Content-Type": metadata.get("contentType") or "application/octet-stream", "x-upsert": "true"})
         res.raise_for_status()
-        self.index.replace_one({"_id": ObjectId(file_id)}, {"_id": ObjectId(file_id), "filename": filename,
-                                                            "length": len(data), "metadata": metadata}, upsert=True)
+        try:
+            self.index.replace_one({"_id": ObjectId(file_id)}, {"_id": ObjectId(file_id), "filename": filename,
+                                                                "length": len(data), "metadata": metadata}, upsert=True)
+        except Exception:
+            # Without its record the object would never count against the cap, nor be deleted.
+            self.session.delete(self._object(file_id), timeout=30)
+            raise
         return str(file_id)
 
     def find(self, query, projection=None):
@@ -276,6 +281,7 @@ class R2Member:
         self.usage = usage
         self.cap = min(cap, R2_MAX_BYTES)
         self._now = now or (lambda: datetime.now(timezone.utc))
+        self._warned = False
         self.client = client or boto3.client(
             "s3",
             endpoint_url=self.endpoint,
@@ -287,21 +293,40 @@ class R2Member:
     def _month(self):
         return self._now().strftime("%Y-%m")
 
-    def month_usage(self):
-        doc = self.usage.find_one({"_id": self._month()}) or {}
-        return int(doc.get("classA", 0)), int(doc.get("classB", 0))
+    def _every_site(self, collection):
+        """The collection of this name in each database on the cluster: production and staging write to one
+        bucket, so its limits count both. Only this site's if listing databases isn't allowed."""
+        try:
+            client = collection.database.client
+            names = [name for name in client.list_database_names() if name not in ("admin", "local", "config")]
+            return [client[name][collection.name] for name in names]
+        except Exception as err:  # noqa: BLE001 - a usage check must not stop the scrape
+            if not self._warned:
+                log.warning("Couldn't list databases for Cloudflare R2 (%s); counting this site only", err)
+                self._warned = True
+            return [collection]
 
-    def db_bytes(self):
-        total = list(self.index.aggregate([
+    def month_usage(self):
+        docs = [usage.find_one({"_id": self._month()}) or {} for usage in self._every_site(self.usage)]
+        return sum(int(doc.get("classA", 0)) for doc in docs), sum(int(doc.get("classB", 0)) for doc in docs)
+
+    @staticmethod
+    def _bytes_in(index):
+        total = list(index.aggregate([
             {"$match": {"storage": "r2"}},
             {"$group": {"_id": None, "bytes": {"$sum": "$length"}}},
         ]))
         return total[0]["bytes"] if total else 0
 
-    cluster_bytes = db_bytes
+    def db_bytes(self):
+        return self._bytes_in(self.index)
+
+    def cluster_bytes(self):
+        """Everything in the bucket, from both sites."""
+        return sum(self._bytes_in(index) for index in self._every_site(self.index))
 
     def has_room_for(self, size):
-        used = self.db_bytes()
+        used = self.cluster_bytes()
         if used + size > min(self.cap, R2_MAX_BYTES):
             return False
         class_a, _ = self.month_usage()
@@ -315,7 +340,7 @@ class R2Member:
         return link.rsplit("/", 1)[-1] if "/" in link else None
 
     def upload(self, data, filename, metadata, file_id=None):
-        used = self.db_bytes()
+        used = self.cluster_bytes()
         limit = min(self.cap, R2_MAX_BYTES)
         if used + len(data) > limit:
             raise R2CapExceeded(f"R2 storage cap exceeded ({used + len(data)} > {limit})")
@@ -335,20 +360,25 @@ class R2Member:
             {"$inc": {"classA": 1}, "$setOnInsert": {"classB": 0}},
             upsert=True,
         )
-        self.index.replace_one(
-            {"_id": file_id},
-            {
-                "_id": file_id,
-                "filename": filename,
-                "length": len(data),
-                "metadata": metadata,
-                "link": f"{self.public_url}/{key}",
-                "storage": "r2",
-                "key": key,
-                "uploadDate": self._now(),
-            },
-            upsert=True,
-        )
+        try:
+            self.index.replace_one(
+                {"_id": file_id},
+                {
+                    "_id": file_id,
+                    "filename": filename,
+                    "length": len(data),
+                    "metadata": metadata,
+                    "link": f"{self.public_url}/{key}",
+                    "storage": "r2",
+                    "key": key,
+                    "uploadDate": self._now(),
+                },
+                upsert=True,
+            )
+        except Exception:
+            # Without its record the object would never count against the cap, nor be deleted.
+            self.client.delete_object(Bucket=self.bucket, Key=key)
+            raise
         return str(file_id)
 
     def find(self, query, projection=None):
@@ -459,11 +489,10 @@ class Pool:
             return False
         if isinstance(member, R2Member):
             # Always measure live from stored_files aggregation before every R2 write (AGENTS.md 9.95 GB hard cap).
-            used = member.db_bytes()
-            self._usage[member.name] = [used, used]
+            used, mine = self._usage[member.name] = [member.cluster_bytes(), member.db_bytes()]
             if used + size > min(member.cap, R2_MAX_BYTES):
                 return False
-            if self.budget is not None and used + size > self.budget:
+            if self.budget is not None and mine + size > self.budget:
                 return False
             class_a, _ = member.month_usage()
             return class_a + 1 <= R2_MAX_CLASS_A

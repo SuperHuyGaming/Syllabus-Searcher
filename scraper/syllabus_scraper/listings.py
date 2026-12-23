@@ -33,6 +33,7 @@ log = logging.getLogger("scraper")
 SINCE = Term("Spring", 2018)
 # Subjects where every syllabus is kept; the rest keep the newest one per course (user's choice, 2026-11-09).
 KEEP_ALL = {"MATH", "CS"}
+FOUND = "gmu-discover"  # files found on the open web (discover.py) instead of in a department's listing
 MAX_FILE_BYTES = 4 * 1024 * 1024  # same cap as the API (Lambda response limit)
 
 
@@ -134,9 +135,10 @@ def choose(items, keep_all=KEEP_ALL, special_topics=None, share=False):
     for item in chosen:
         if keeps_all(item.row.codes, keep_all, special_topics) or is_special_topics_item(item, special_topics):
             continue
-        code = item.row.codes[0]
-        if code not in newest or item.row.term.key > newest[code].row.term.key:
-            newest[code] = item
+        # Every course it is listed for: the newest file of one may be an older one of another.
+        for code in item.row.codes:
+            if code not in newest or item.row.term.key > newest[code].row.term.key:
+                newest[code] = item
     keep = {id(item) for item in newest.values()}
     return [
         item for item in chosen
@@ -182,11 +184,13 @@ def has_newer(store, code, term):
     return any(o["termKey"] >= term.key for o in store.course_offerings(code))
 
 
-def remove_older(store, code, term):
+def remove_older(store, code, term, source=""):
     """Removes the course's scraped syllabi older than `term` (student uploads and admin fixes stay)."""
     for offering in store.course_offerings(code):
         if offering["termKey"] >= term.key:
             continue
+        if source == FOUND and offering.get("source") != FOUND:
+            continue  # its course and term are only a good guess, so the department's own copy stays beside it
         if offering.get("source") == "upload" or store.is_curated(offering.get("sourceUrl", "")):
             continue
         store.remove_offering(offering)
@@ -194,13 +198,15 @@ def remove_older(store, code, term):
 
 
 def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_topics=None, fill_only=False):
-    """Returns "saved", "exists", "skipped" (a newer one is saved, or any offering exists under
-    fill_only), "unusable" (missing or not a PDF or web page) or "full"."""
+    """Returns "saved", "exists", "skipped" (each of its courses has a newer one, or any at all
+    under fill_only), "unusable" (missing or not a PDF or web page) or "full"."""
     row = item.row
     url = source_url(row.href)
     if store.is_curated(url):
         return "exists"
     existing = store.file_for(url)
+    if existing and store.drop_if_unlisted(existing[0]):
+        existing = None
     if existing:
         if not fill_only:
             return "exists"
@@ -229,10 +235,13 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
         special_topics = getattr(store, "is_special_topics", None)
     is_topics = is_special_topics_item(item, special_topics)
     keep_one = not (keeps_all(row.codes, keep_all, special_topics) or is_topics)
+    # The courses this file is for: under fill_only those without a syllabus, else those without a newer one.
+    codes = row.codes
     if fill_only:
-        if any(store.course_offerings(code) for code in row.codes):
-            return "skipped"
-    elif keep_one and has_newer(store, row.codes[0], row.term):
+        codes = [code for code in codes if not store.course_offerings(code)]
+    elif keep_one:
+        codes = [code for code in codes if not has_newer(store, code, row.term)]
+    if not codes:
         return "skipped"
 
     data, _ = sources.fetch_file(fetcher, row.href, item.timestamp)
@@ -250,9 +259,6 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
     file_id = keep_file(store, data, url, content_type, link_only=link_only)
     if not file_id:
         return "full"
-    # Only now, so a dead or unusable newer link never costs the course the copy it has.
-    if keep_one and not fill_only:
-        remove_older(store, row.codes[0], row.term)
     text = extract_text(data, content_type)
     catalog_title = store.course_title(row.codes[0])
     listing_title = row.title
@@ -264,7 +270,7 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
         if not topic:
             raw_text = extract_raw_text(data, content_type) or text
             topic = extract_topic_from_text(raw_text, codes=row.codes, catalog_title=catalog_title or "")
-    for code in row.codes:
+    for code in codes:
         offering_row = row if listing_title or code == row.codes[0] else replace(
             row, title=store.course_title(code) or re.sub(r"^(?:[a-z]+:)?([A-Z]+)", r"\1 ", code)
         )
@@ -273,11 +279,15 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
         else:
             store.save_offering(dept_key(code), code, offering_row, file_id, content_type, url)
 
-    store.save_text(file_id, text_doc(row, row.codes, text, topic=topic))
+    store.save_text(file_id, text_doc(row, codes, text, topic=topic))
+    # Only now: neither a dead newer link nor a run that stops halfway costs a course the copy it has.
+    if keep_one and not fill_only:
+        for code in codes:
+            remove_older(store, code, row.term, row.source)
     summary = rules.summarize(text)
     if summary:
         store.save_summary(file_id, summary, rules.PROVIDER)
-    log.info("Saved %s %s %s (%s)", row.term.label, ",".join(row.codes), row.section,
+    log.info("Saved %s %s %s (%s)", row.term.label, ",".join(codes), row.section,
              "summary from rules" if summary else "no summary")
     return "saved"
 

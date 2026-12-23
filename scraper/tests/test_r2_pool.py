@@ -391,3 +391,54 @@ def test_move_to_r2_keeps_ids_and_respects_cap_and_limit():
     assert pool2.move_to_supabase() == (1, 1000)
     assert main.files == {}
     assert len(s3.objects) == 2
+
+
+def two_sites():
+    """The stored_files and r2_usage collections of production and staging on one cluster."""
+    client = {}
+
+    class Cluster:
+        def list_database_names(self):
+            return ["admin", "syllabus_searcher", "syllabus_searcher_staging"]
+
+        def __getitem__(self, name):
+            return client[name]
+
+    for site in ("syllabus_searcher", "syllabus_searcher_staging"):
+        client[site] = {}
+        for name in ("stored_files", "r2_usage"):
+            collection = FakeCollection()
+            collection.name = name
+            collection.database = type("Database", (), {"client": Cluster()})()
+            client[site][name] = collection
+    return client["syllabus_searcher"], client["syllabus_searcher_staging"]
+
+
+def test_the_bucket_limits_count_both_sites():
+    production, staging = two_sites()
+    production["stored_files"].docs["a"] = {"_id": "a", "storage": "r2", "length": 6_000_000_000}
+    staging["stored_files"].docs["b"] = {"_id": "b", "storage": "r2", "length": 3_900_000_000}
+    production["r2_usage"].docs["2026-11"] = {"_id": "2026-11", "classA": R2_MAX_CLASS_A - 1}
+    member = make_r2(index=staging["stored_files"], usage=staging["r2_usage"])
+    assert (member.cluster_bytes(), member.db_bytes()) == (9_900_000_000, 3_900_000_000)
+    assert member.has_room_for(50_000_000) and not member.has_room_for(50_000_001)
+    staging["r2_usage"].docs["2026-11"] = {"_id": "2026-11", "classA": 1}
+    assert not member.has_room_for(1)
+    # Staging's own budget counts only its own files.
+    pool = Pool([member, FakeMember("1", 0, 0)], budget=4_000_000_000)
+    assert not pool.has_room(member, 1)
+    staging["r2_usage"].docs.clear()
+    production["r2_usage"].docs.clear()
+    assert pool.has_room(member, 1)
+
+
+def test_an_upload_without_a_record_is_taken_back():
+    member = make_r2()
+
+    def no_answer(*args, **kwargs):
+        raise ConnectionError("no answer")
+
+    member.index.replace_one = no_answer
+    with pytest.raises(ConnectionError):
+        member.upload(b"%PDF-", "a.pdf", {"contentType": "application/pdf"})
+    assert member.client.objects == {}

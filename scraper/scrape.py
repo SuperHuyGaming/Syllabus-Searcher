@@ -383,6 +383,7 @@ def main(argv=None):
                 kwargs["hosts"] = args.host
             if name in ("chss", "masonkorea") and args.term:
                 kwargs["term"] = args.term
+            fetcher.memo.clear()  # files the source before this one read and didn't save
             # Before the crawl, so a full database doesn't cost a long walk of the listing.
             if not args.dry_run and not room_left():
                 continue
