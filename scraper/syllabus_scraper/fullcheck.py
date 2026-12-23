@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from . import docx
 from .discover import instructor_in_text, section_in_text
-from .forms import FORM_COURSE, MIN_PARTS, form_course, is_full_syllabus
+from .forms import FORM_COURSE, MIN_PARTS, form_course, is_full_syllabus, parts_in
 from .listings import Listed
 from .parse import Row, Term, parse_term
 from .search import UNKNOWN_TERM, _should_skip_course
@@ -176,6 +176,20 @@ def instructors_in(text):
     return names or ["Staff"]
 
 
+def refusal(candidate, title, text):
+    """Why `text` is not the full syllabus of the candidate's course, in a few words; "" when it is."""
+    if not text.strip():
+        return "no text"
+    if not is_full_syllabus(text, candidate.parts):
+        found = parts_in(text)
+        return f"{len(found)} of {candidate.parts} syllabus parts" + (f" ({', '.join(found)})" if found else "")
+    if not fits_form(candidate.code, text):
+        return f"a form for {form_course(text)}"
+    if not fits_title(candidate.code, title, text, need_subject=candidate.need_subject):
+        return "not about today's course"
+    return ""
+
+
 def check(fetcher, candidate, title):
     """(answered, Row or None) for one file. The download is kept in fetcher.memo for saving it."""
     res = fetcher.get(candidate.href, retries=2)
@@ -185,11 +199,9 @@ def check(fetcher, candidate, title):
     header = (getattr(res, "headers", None) or {}).get("Content-Type")
     content_type = detect_content_type(data, candidate.url, header_content_type=header)
     text = extract_text(data, content_type) if content_type else ""
-    if (
-        not is_full_syllabus(text, candidate.parts)
-        or not fits_form(candidate.code, text)
-        or not fits_title(candidate.code, title, text, need_subject=candidate.need_subject)
-    ):
+    why_not = refusal(candidate, title, text)
+    if why_not:
+        log.info("Not kept %s %s: %s", candidate.code, candidate.url, why_not)
         return True, None
     if hasattr(fetcher, "remember"):
         fetcher.remember(candidate.href, res)
