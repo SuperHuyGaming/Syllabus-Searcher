@@ -307,6 +307,7 @@ def test_index_reading_stops_at_the_time_limit():
 def no_seeds(monkeypatch):
     """Other tests count every file read; the live seed list, Common Crawl and people pages would add to them."""
     monkeypatch.setattr(discover, "SEEDS", [])
+    monkeypatch.setattr(discover, "COURSE_SITES", {})
     monkeypatch.setattr(discover, "CC_CRAWLS", 0)
     monkeypatch.setattr(discover, "PEOPLE_PAGES", [])
     monkeypatch.setattr(discover, "CHHS_PATHS", [])
@@ -930,3 +931,76 @@ def test_a_retired_course_is_not_filed_under_its_prerequisite():
     assert row is None
     row = discover._row_of(None, "https://mason.gmu.edu/~p/617syllb.html", "x", None, page, lambda code: code == "CHEM617")
     assert row.codes == ["CHEM617"]
+
+
+def test_a_course_website_that_never_says_its_number_gets_the_course_checked_by_hand(monkeypatch):
+    site = "https://gd.example.org/junior24-spring/"
+    text = ("George Mason University Junior Core Spring 24 Semester: Spring 2024 Instructor: Pat Doe Office hours: Thursdays. Grading: projects 80%, "
+            "attendance 20%. Course schedule by week. Prerequisites: AVT 110 and AVT 180. Late work policy.")
+    pages = {site: f"<html><body>{text}</body></html>".encode()}
+    known = {"AVT110", "AVT180", "AVT303"}.__contains__
+    assert discover.classify(FakeFetcher(pages), site, None, known)[1].codes == ["AVT110"]  # a prerequisite
+
+    monkeypatch.setattr(discover, "COURSE_SITES", {site: ("AVT303", "Spring 2024")})
+    row = discover.classify(FakeFetcher(pages), site, None, known)[1]
+    assert (row.codes, row.term.label) == (["AVT303"], "Spring 2024")
+    # Neither a course that left the catalog nor a site that now shows something else.
+    assert discover.classify(FakeFetcher(pages), site, None, {"AVT180"}.__contains__)[1] is None
+    moved = {site: b"<html><body>AVT 303 has a new website. Office hours moved.</body></html>"}
+    assert discover.classify(FakeFetcher(moved), site, None, known)[1] is None
+
+
+def test_course_websites_are_read_on_every_host_and_judged_again_after_a_refusal(monkeypatch):
+    site = "https://gd.example.org/web22-spring/"
+    monkeypatch.setattr(discover, "COURSE_SITES", {site: ("AVT420 AVT619", "Spring 2022")})
+    pages = {site: b"<html><body>Syllabus. Office hours: Monday. Grading: projects. Course schedule. AVT 415.</body></html>"}
+    cache = FakeCache(catalog={"AVT415", "AVT420", "AVT619"})
+    cache.pages[f"discover:file:{site}"] = {"syllabus": False, "rules": discover.RULES}
+    items = list(discover.rows(FakeFetcher(pages), listings.SINCE, cache=cache, pages_per_run=0, sleep=lambda s: None))
+    assert [(i.row.codes, i.row.term.label) for i in items] == [(["AVT420", "AVT619"], "Spring 2022")]
+
+
+REAL_COURSE_SITES = dict(discover.COURSE_SITES)  # before no_seeds empties it
+
+
+def test_the_course_websites_are_well_formed():
+    assert REAL_COURSE_SITES
+    for url, (codes, term) in REAL_COURSE_SITES.items():
+        assert discover.canonical(url) == url
+        assert all(discover.CODE.fullmatch(code) for code in codes.split()) and (not term or discover.parse_term(term))
+
+
+def test_a_syllabus_on_an_outside_site_must_name_the_university():
+    text = "<html><body>BIOL 213 Syllabus. Office hours: Monday. Grading: exams 60%. Course schedule. {}</body></html>"
+    site = "https://pat-doe.org/teaching/biol213.html"
+    other = {site: text.format("University of Somewhere").encode()}
+    ours = {site: text.format("Email: pdoe@gmu.edu").encode()}
+    assert discover.classify(FakeFetcher(other), site, None, lambda c: True)[1] is None
+    assert discover.classify(FakeFetcher(ours), site, None, lambda c: True)[1].codes == ["BIOL213"]
+    own = "https://mason.gmu.edu/~pdoe/biol213.html"
+    assert discover.classify(FakeFetcher({own: other[site]}), own, None, lambda c: True)[1].codes == ["BIOL213"]
+
+
+def test_only_home_pages_linked_from_a_profile_are_read_as_personal_sites():
+    for url in ["https://robertmatz.com/", "http://elizabethsgpaul.com", "https://jdoe.github.io/teaching",
+                "https://www.indiana.edu/~jdoe/home.html", "https://sites.google.com/view/jdoe/teaching"]:
+        assert discover._is_home_page(url), url
+    for url in ["https://www.cnn.com/2018/08/22/opinions/some-story/index.html", "https://uncpress.org/book/9781469625362/a/",
+                "https://news.example.com/view.php?ud=2023", "https://example.org/cv.pdf", "http://Watershed Lit",
+                "https://example.org/a-very-long-title-of-a-news-story"]:
+        assert not discover._is_home_page(url), url
+
+
+def test_outside_sites_give_only_links_that_look_like_courses():
+    people_url = "https://english.gmu.edu/people/all_faculty"
+    pages = {
+        people_url: b'<a href="/people/pdoe">Pat Doe</a>',
+        "https://english.gmu.edu/people/pdoe": b'<a href="https://pat-doe.org/">Site</a>'
+                                               b'<a href="https://news.example.com/2020/01/02/story/">Story</a>',
+        "https://pat-doe.org/": b'<a href="/english-324/">English 324</a><a href="/about/">About</a>'
+                                b'<a href="/files/f19.pdf">Syllabus</a><a href="/files/paper.pdf">Paper</a>',
+    }
+    fetcher = FakeFetcher(pages)
+    urls = discover.faculty_candidates(fetcher, cache=FakeCache(), people_pages=[people_url], pages_per_run=5)
+    assert urls == ["https://pat-doe.org/english-324/", "https://pat-doe.org/files/f19.pdf"]
+    assert not any("news.example.com" in url for url in fetcher.calls)
