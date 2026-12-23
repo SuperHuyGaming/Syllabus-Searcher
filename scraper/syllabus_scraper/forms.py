@@ -57,8 +57,12 @@ def form_course(text):
     return "".join(part for part in match.groups() if part) if match else None
 
 
+def parts_in(text):
+    return [name for name, pattern in PARTS.items() if pattern.search(text or "")]
+
+
 def is_full_syllabus(text, parts=MIN_PARTS):
-    return sum(1 for pattern in PARTS.values() if pattern.search(text or "")) >= parts
+    return len(parts_in(text)) >= parts
 
 
 def looks_like_form(text):
