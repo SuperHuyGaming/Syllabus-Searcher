@@ -285,6 +285,26 @@ def test_a_department_folder_may_hold_a_short_syllabus():
     assert found(oldsites.Folder("provost.gmu.edu/council/courses/", proposals=True), "AVT685")[0].parts == 3
 
 
+def test_personal_pages_need_as_many_syllabus_parts_as_a_proposal():
+    # They also hold lecture notes, essays and student portfolios named after the course.
+    parts = {}
+    for folder in oldsites.FOLDERS:
+        if folder.prefix.startswith(("classweb.", "mason.")):
+            [file] = oldsites.candidates_in(folder, [("20070102030405", f"http://{folder.prefix}a/NURS-305-F06.pdf")])
+            parts[folder.prefix] = file.parts
+    assert parts == {"classweb.gmu.edu/cnhs/": 2, "classweb.gmu.edu/": 3, "mason.gmu.edu/": 3}
+
+
+def test_a_file_in_two_folders_is_read_once(monkeypatch):
+    monkeypatch.setattr(oldsites, "listed_urls", lambda fetcher, harvest, cache=None: [
+        ("20070102030405", "http://classweb.gmu.edu/cnhs/nurs305/NURS-305-F06.pdf")])
+    fetcher = FakeFetcher({})
+    folders = [f for f in oldsites.FOLDERS if f.prefix.startswith("classweb.")]
+    assert len(folders) == 2
+    assert list(oldsites.rows(fetcher, SINCE, cache=FakeCache({"NURS305": "Nursing Techniques"}), folders=folders)) == []
+    assert len(fetcher.calls) == 1
+
+
 def test_a_file_without_a_term_sorts_before_any_dated_one():
     cache = FakeCache({"AVT363": "Sculpture II"})
     fetcher = FakeFetcher({"AVT363": page(f"AVT 363 Sculpture II {SYLLABUS}")})

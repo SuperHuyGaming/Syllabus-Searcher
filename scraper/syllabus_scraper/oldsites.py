@@ -5,10 +5,11 @@ their files are named only by course ("CONF300SP07.pdf", "DANC251_001.doc", "Zha
 and Art's folder is misspelled "Sylabbi". The sites are gone, but the Internet Archive has the files.
 
 Each FOLDERS entry is one address prefix, listed with one archive query (kept for REFRESH_DAYS,
-wayback.py). Two kinds:
+wayback.py). Three kinds:
 
 - syllabus folders of departments and schools: Schar and the School of Public Policy, the Carter
   School (ICAR, S-CAR), Art, Dance, Theater, Film, Nursing, Public Health, Languages, Statistics, ...
+- personal pages of faculty on classweb and mason.gmu.edu: the course's page, but also notes and student work;
 - course proposals sent to the Graduate Council (2005-2012, every college) and the CHSS curriculum
   committee: an approval form, for a new course usually with the syllabus attached.
 
@@ -43,6 +44,7 @@ class Folder:
     prefix: str
     subject: str = ""  # for files named by number only: "08FA_300-2.pdf" is CONF 300
     proposals: bool = False
+    personal: bool = False  # faculty and student pages: also lecture notes, essays and portfolios
     filters: tuple = FILTERS
 
     @property
@@ -75,10 +77,14 @@ FOLDERS = [
     Folder("nursing.gmu.edu/"),
     Folder("chhs.gmu.edu/"),
     Folder("rht.gmu.edu/"),
+    Folder("classweb.gmu.edu/cnhs/"),
     # Humanities, Business, Statistics.
     Folder("mcl.gmu.edu/"),
     Folder("som.gmu.edu/"),
     Folder("statistics.gmu.edu/"),
+    # Personal pages of faculty (and some students).
+    Folder("classweb.gmu.edu/", personal=True),
+    Folder("mason.gmu.edu/", personal=True),
     # Course proposals.
     Folder("provost.gmu.edu/council/courses/", proposals=True),
     Folder("provost.gmu.edu/wp-content/uploads/", proposals=True),
@@ -138,8 +144,8 @@ def candidates_in(folder, urls, wanted=None):
                 continue
             url = canonical(original)
             yield Candidate(code, unquote(url), wayback_url(timestamp, url), timestamp, term,
-                            rank=(not folder.proposals, bool(NEW.search(name)), term.key if term else "", timestamp),
-                            parts=MIN_PARTS if folder.proposals else FOLDER_PARTS,
+                            rank=(not (folder.proposals or folder.personal), bool(NEW.search(name)), term.key if term else "", timestamp),
+                            parts=MIN_PARTS if folder.proposals or folder.personal else FOLDER_PARTS,
                             need_subject=not folder.subject)
 
 
@@ -150,7 +156,7 @@ def rows(fetcher, since, cache=None, folders=None):
     if wanted is not None and not wanted:
         log.info("oldsites: no missing courses to look for (no coverage report yet?)")
         return
-    found, offline = [], 0
+    found, offline = {}, 0  # one folder can hold another; the first one listed says how its files are read
     for folder in FOLDERS if folders is None else folders:
         urls = listed_urls(fetcher, folder.harvest, cache=cache)
         if urls is None:
@@ -158,9 +164,10 @@ def rows(fetcher, since, cache=None, folders=None):
             if offline >= 2:  # each unanswered query already waited minutes
                 break
             continue
-        found.extend(candidates_in(folder, urls, wanted))
+        for candidate in candidates_in(folder, urls, wanted):
+            found.setdefault((candidate.code, candidate.url), candidate)
         if cache is None and found:
             break  # a dry run only shows how it reads one folder
     if offline:
         log.warning("oldsites: the Internet Archive didn't list %d folders; they wait for the next run", offline)
-    yield from verified(fetcher, "oldsites", found, cache=cache)
+    yield from verified(fetcher, "oldsites", found.values(), cache=cache)
