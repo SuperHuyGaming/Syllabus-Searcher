@@ -22,6 +22,18 @@ test('leaves syllabi an AI already read, an admin edited, or nobody could read',
   expect(pick(list, [read([], { provider: 'gemini' }), read([], { editedAt: '2026-01-01' }), undefined, read([])])).toEqual(['D']);
 });
 
+test('undergraduate courses come before graduate and law courses', () => {
+  const list = [
+    offering('LAW203', '2026-3', 'Lee, A', 'law'),
+    offering('LAW203', '2026-3', 'Roy, B', 'law2'),
+    offering('CS583', '2026-3', 'Lee, A', 'graduate'),
+    offering('CS583', '2026-1', 'Roy, B', 'graduate2'),
+    offering('BIOL103', '2022-3', 'Ng, D', 'undergraduate'),
+    offering('BIOL103', '2021-3', 'Poe, E', 'undergraduate2'),
+  ];
+  expect(pick(list, list.map(() => read(['10%']))).slice(0, 2)).toEqual(['undergraduate', 'undergraduate2']);
+});
+
 test('courses without a table yet come first, then the newest, and each file once', () => {
   const list = [
     offering('MATH113', '2026-3', 'Lee, A', 'has-table'),
