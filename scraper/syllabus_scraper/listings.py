@@ -41,6 +41,7 @@ MAX_FILE_BYTES = 4 * 1024 * 1024  # same cap as the API (Lambda response limit)
 class Listed:
     row: Row
     timestamp: str = None  # archive capture of the listing, or None for a live listing
+    checked: bool = False  # its course was checked by hand, so its page need not name it
 
 
 def dept_of(code):
@@ -117,7 +118,7 @@ def dedupe(items, share=False):
             prev = by_url[url]
             extra = [code for code in row.codes if code not in prev.row.codes]
             if share and extra:
-                by_url[url] = Listed(replace(prev.row, codes=[*prev.row.codes, *extra]), prev.timestamp)
+                by_url[url] = replace(prev, row=replace(prev.row, codes=[*prev.row.codes, *extra]))
             continue
         # The same section listed twice (e.g. a term page and a folder) under different file names.
         section = (row.codes[0], row.term.key, row.section, tuple(n.lower() for n in row.instructors))
@@ -252,7 +253,7 @@ def save_one(store, fetcher, item, keep_all=KEEP_ALL, link_only=False, special_t
     if not content_type or len(data) > MAX_FILE_BYTES:
         log.warning("Skipped %s (%s)", url, "not found" if not data else "unsupported type or over 4 MB")
         return "unusable"
-    if not mentions_course(data, content_type, row.codes):
+    if not item.checked and not mentions_course(data, content_type, row.codes):
         log.warning("Skipped %s (a web page that never mentions %s, likely a redirect)", url, ",".join(row.codes))
         return "unusable"
 

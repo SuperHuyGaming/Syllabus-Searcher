@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from syllabus_scraper import listings
 from syllabus_scraper.listings import Listed
 from syllabus_scraper.parse import Row, Term
@@ -230,6 +232,16 @@ def test_save_one_link_only_still_validates_type_size_and_mentions_course(monkey
     fake_fetch(monkeypatch, data=b"<html><body>Department home page</body></html>")
     assert listings.save_one(store, None, listed("HIST121", FALL), link_only=True) == "unusable"
     assert store.linked == {} and store.saved == []
+
+
+def test_a_page_whose_course_was_checked_by_hand_need_not_name_it(monkeypatch):
+    fake_fetch(monkeypatch, data=b"<html><body>Letterpress Printing. Grading: projects.</body></html>")
+    item = listed("AVT347", FALL)
+    assert listings.save_one(FakeStore(), None, item) == "unusable"
+    assert listings.save_one(FakeStore(), None, replace(item, checked=True)) == "saved"
+    again = listed("AVT348", FALL, href=item.row.href)
+    # Still true after the same file is listed for a second course.
+    assert [i.checked for i in listings.dedupe([replace(item, checked=True), again])] == [True]
 
 
 def test_save_all_link_only_passes_flag_to_primary_and_backup(monkeypatch):
