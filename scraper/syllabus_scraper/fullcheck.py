@@ -31,7 +31,7 @@ from .wayback import OLDEST
 
 log = logging.getLogger("scraper")
 
-READS_PER_RUN = 150
+READS_PER_RUN = 400  # under two hours when the archive takes 15 seconds a file
 TRIES_PER_COURSE = 4  # files read for one course in one run
 DRY_READS = 8  # without a database there are no missing courses to aim at, so only a few are read
 FAILURES_IN_A_ROW = 5  # then the site may be down (outage)
