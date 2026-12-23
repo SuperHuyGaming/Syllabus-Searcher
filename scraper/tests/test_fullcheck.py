@@ -92,6 +92,13 @@ def test_fits_title_requires_subject_for_topics_or_empty_word_titles():
     assert found(oldsites.Folder("schar.gmu.edu/"), "PUBP503")[0].need_subject is True
 
 
+@pytest.mark.parametrize("syllabus_term, term", [("Fall 2025", "Fall 2025"), ("Spring/Fall 20XX", "Spring 2025")])
+def test_the_term_comes_from_the_attached_syllabus_before_the_form(syllabus_term, term):
+    form = f"Course Change Request Viewing: COS 100 : Science Effective Term: Spring 2025 Attach Syllabus a.pdf Comments: COS 101 is planned for Fall 2026. Key: 19207 COS 100 Science {syllabus_term} {SYLLABUS}"
+    _, row = fullcheck.check(FakeFetcher({"u": page(form)}), Candidate("COS100", "https://x/u.html", "https://x/u.html"), "Science")
+    assert row.term.label == term
+
+
 def test_check_rejects_form_for_another_course_unless_cross_listed():
     # Form for GEOL 458 listing CHEM 458 as equivalent, with a GEOL 458 syllabus only: reject for CHEM 458.
     other_form = (

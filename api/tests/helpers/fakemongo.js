@@ -1,3 +1,8 @@
+const { BSON } = require('mongodb');
+
+// What a document looks like once stored and read back: a Buffer returns as the driver's Binary, for example.
+const stored = (doc) => BSON.deserialize(BSON.serialize(doc));
+
 // A tiny in-memory stand-in for the MongoDB calls repos/offeringssnapshot.js makes.
 function fakeMongo() {
   const collections = new Map();
@@ -35,7 +40,7 @@ function fakeMongo() {
           if (docs.has(_id) && at && (missing || docs.get(_id).at > at.$lte)) {
             throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
           }
-          docs.set(_id, { _id, ...doc });
+          docs.set(_id, stored({ _id, ...doc }));
         },
         async deleteMany({ at }) {
           for (const [id, d] of docs) if (d.at < at.$lt) docs.delete(id);
