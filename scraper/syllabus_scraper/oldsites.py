@@ -130,6 +130,9 @@ def candidates_in(folder, urls, wanted=None):
         if not DOCUMENT.search(name) or (folder.proposals and REMOVED.search(name)):
             continue
         term = None if folder.proposals else term_of(path)
+        # "CONF801FA21.pdf", archived in 2003, isn't Fall 2021: the syllabus itself says which term it is.
+        if term and term.year > int(timestamp[:4]) + 1:
+            term = None
         for code in codes_of(name, folder.subject):
             if wanted is not None and code not in wanted:
                 continue
