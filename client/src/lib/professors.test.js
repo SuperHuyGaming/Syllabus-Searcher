@@ -43,6 +43,20 @@ describe('matchProfessors', () => {
   test('an empty search lists everyone, up to the limit', () => {
     expect(matchProfessors(professors, '  ', 2)).toHaveLength(2);
   });
+
+  test("ignores straight and curly apostrophes without falsely matching split words", () => {
+    const withApostrophes = [
+      { name: "O'Brien, Kristen", slug: 'o-brien-kristen' },
+      { name: 'O’Brien, Kevin', slug: 'o-brien-kevin' },
+      { name: 'Brien, Oliver', slug: 'brien-oliver' },
+    ];
+    for (const q of ['obrien', "o'brien", 'O’Brien']) {
+      expect(matchProfessors(withApostrophes, q).map((p) => p.name)).toEqual([
+        'O’Brien, Kevin',
+        "O'Brien, Kristen",
+      ]);
+    }
+  });
 });
 
 describe('likelySpellings', () => {
@@ -72,5 +86,32 @@ describe('likelySpellings', () => {
 
   test('a single spelling is not a group', () => {
     expect(likelySpellings(['Zhu, Ziwei', 'Yu, Craig'])).toEqual([]);
+  });
+
+  test("does not group unrelated people sharing O', D', De, Van, La or similar surname prefixes", () => {
+    const names = [
+      "O'Brien, Kristen",
+      "O'Connor, K",
+      "D'Angelo, Maria",
+      "D'Amico, M",
+      'De La Cruz, Maria',
+      'De Vries, Maria',
+      'De, M',
+      'Van Der Berg, Jan',
+      'Van Dijk, Jan',
+      'La Rosa, Anna',
+      'La Tour, A',
+      'Le, Minh',
+      'Le Blanc, M',
+      'St. Clair, Mark',
+      'St. John, M',
+    ];
+    expect(likelySpellings(names)).toEqual([]);
+  });
+
+  test("still groups real duplicates with apostrophes or compound surname prefixes", () => {
+    expect(likelySpellings(["O'Brien, K", 'O’Brien, Kristen'])).toEqual([['O’Brien, Kristen', "O'Brien, K"]]);
+    expect(likelySpellings(['De La Cruz, M', 'De La Cruz, Maria'])).toEqual([['De La Cruz, Maria', 'De La Cruz, M']]);
+    expect(likelySpellings(['Van Dijk, J', 'Van Dijk, Jan'])).toEqual([['Van Dijk, Jan', 'Van Dijk, J']]);
   });
 });

@@ -108,3 +108,21 @@ test('lists broken links with course, URL, and status', async () => {
   );
   expect(screen.getByText(/3 consecutive failures/)).toBeInTheDocument();
 });
+
+test('labels unknown-term offering reports as Unknown term', async () => {
+  api.adminFeedback.mockResolvedValue({
+    openReports: 1,
+    reports: [{
+      id: 'cccccccccccccccccccccccc',
+      code: 'CS310',
+      offeringId: 'TERM#0000-0#SEC#001#x',
+      reason: 'wrong-course',
+      note: 'Missing semester',
+      createdAt: '2026-12-04T10:00:00Z',
+    }],
+    requests: [],
+  });
+  renderTab();
+  expect(await screen.findByText(/Unknown term, section 001/)).toBeInTheDocument();
+  expect(screen.queryByText(/undefined 0000/)).not.toBeInTheDocument();
+});

@@ -23,10 +23,10 @@ const screenSize = (device) =>
 
 // Admin: open problem reports (fix the syllabus in Published syllabi, then resolve) and the courses
 // students asked for most.
-export default function FeedbackTab({ token }) {
+export default function FeedbackTab({ token, scope = token }) {
   const client = useQueryClient();
   const { data, isPending, error } = useQuery({
-    queryKey: ['admin-feedback'],
+    queryKey: ['admin-feedback', scope],
     queryFn: () => api.adminFeedback(token),
     staleTime: 0,
   });

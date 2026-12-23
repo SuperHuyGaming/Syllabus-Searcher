@@ -87,6 +87,14 @@ describe('Search page special-topics formatting', () => {
     expect(screen.getByText('Landing stub')).toBeInTheDocument();
   });
 
+  test('the course filter says what it does and goes away with the keyboard', async () => {
+    api.search.mockResolvedValue({ query: 'Java', school: 'gmu', results: [] });
+    renderSearch('Java', '/search?school=gmu&course=CS310&q=Java');
+    const chip = await screen.findByRole('button', { name: 'Course: CS 310, remove filter' });
+    fireEvent.keyDown(chip, { key: 'Enter' });
+    expect(screen.queryByText('Course: CS 310')).not.toBeInTheDocument();
+  });
+
   test('pre-fills and clears course filter from ?course= query param', async () => {
     api.search.mockResolvedValue({ query: 'Java', school: 'gmu', course: 'CS310', results: [] });
     renderSearch('Java', '/search?school=gmu&course=CS310&q=Java');

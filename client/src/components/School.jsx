@@ -25,6 +25,14 @@ function remember(key) {
   }
 }
 
+function decodeSafe(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 const SchoolContext = createContext(null);
 
 // The school being browsed, read from the address when it says: a course page's code
@@ -40,7 +48,7 @@ export function SchoolProvider({ children }) {
   // Links to a department, a professor or a topic name the school unless it is GMU (professorPath).
   const unnamed = (pathname === '/' && params.get('dept')) || /^\/(professors|topics)\/./.test(pathname) ? DEFAULT_SCHOOL : null;
   const fromAddress = course
-    ? schoolOf(decodeURIComponent(course[1]))
+    ? schoolOf(decodeSafe(course[1]))
     : params.get('school')?.toLowerCase() || (searched ? schoolOf(searched) : unnamed);
 
   const [picked, setPicked] = useState(() => fromAddress || remembered() || null);

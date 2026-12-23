@@ -64,3 +64,12 @@ test.each(['/professors', '/search?q=python', '/professors/smith-a?school=unc', 
   schoolAt(address, 'unc');
   expect(await screen.findByText('unc')).toBeInTheDocument();
 });
+
+test.each([
+  ['/courses/CS%2', 'gmu'],
+  ['/courses/%E0%A4%A', 'gmu'],
+  ['/courses/unc:COMP%2', 'unc'],
+])('malformed course link %s does not throw and resolves school %s', async (address, expected) => {
+  schoolAt(address);
+  expect(await screen.findByText(expected)).toBeInTheDocument();
+});

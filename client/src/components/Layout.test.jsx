@@ -5,6 +5,9 @@ import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import Layout from './Layout';
+import ErrorBoundary from './ErrorBoundary';
+import Course from '../pages/Course';
+import { api } from '../api';
 import { theme } from '../theme';
 
 globalThis.React = React;
@@ -18,6 +21,7 @@ vi.mock('../api', () => ({
       ],
     }),
     status: vi.fn().mockResolvedValue({ lastUpdated: null }),
+    course: vi.fn(),
   },
 }));
 
@@ -64,13 +68,16 @@ function renderLayout(entries = ['/']) {
     <ThemeProvider theme={theme} defaultMode="system">
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={entries}>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route index element={<div>Home stub</div>} />
-              <Route path="privacy" element={<Link to="/search">Go on</Link>} />
-              <Route path="search" element={<><input aria-label="Search box" autoFocus /><BackButton /></>} />
-            </Route>
-          </Routes>
+          <ErrorBoundary>
+            <Routes>
+              <Route element={<Layout />}>
+                <Route index element={<div>Home stub</div>} />
+                <Route path="courses/:code" element={<Course />} />
+                <Route path="privacy" element={<Link to="/search">Go on</Link>} />
+                <Route path="search" element={<><input aria-label="Search box" autoFocus /><BackButton /></>} />
+              </Route>
+            </Routes>
+          </ErrorBoundary>
         </MemoryRouter>
       </QueryClientProvider>
     </ThemeProvider>
@@ -193,4 +200,19 @@ describe('Footer visitor counts', () => {
     expect(screen.queryByText(/14 today/)).not.toBeInTheDocument();
     visitCounts.current = null;
   });
+});
+
+test('a malformed course link keeps the header and shows the normal invalid-course message', async () => {
+  const err = new Error('Course code should look like "CS 310"');
+  err.status = 400;
+  api.course.mockRejectedValueOnce(err);
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    renderLayout(['/courses/CS%2']);
+    expect(await screen.findByText('Course code should look like "CS 310"')).toBeInTheDocument();
+    expect(screen.getByRole('banner')).toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong/)).not.toBeInTheDocument();
+  } finally {
+    consoleError.mockRestore();
+  }
 });

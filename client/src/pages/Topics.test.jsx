@@ -86,6 +86,20 @@ describe('Topics and Topic pages', () => {
     expect(document.head.querySelector('meta[name="robots"]')).toBeNull();
   });
 
+  test('tag page hides the course count while the topic index is still building', async () => {
+    api.topic.mockResolvedValue({
+      school: 'gmu',
+      building: true,
+      tag: 'Python',
+      count: 0,
+      courses: [],
+    });
+
+    renderTopics('/topics/Python');
+    expect(await screen.findByText(/Gathering topics from every syllabus/)).toBeInTheDocument();
+    expect(screen.queryByText(/0 courses/)).not.toBeInTheDocument();
+  });
+
   test('only a topic the API says is missing is kept out of search engines', async () => {
     const robots = () => document.head.querySelector('meta[name="robots"]')?.content;
     api.topic.mockRejectedValue(Object.assign(new Error('Something went wrong'), { status: 500 }));

@@ -1,11 +1,12 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import Admin, { passedAllChecks } from './Admin';
 import { SchoolProvider } from '../components/School';
 import { api } from '../api';
+import { supabase } from '../supabase';
 
 globalThis.React = React;
 
@@ -29,6 +30,7 @@ vi.mock('../api', () => ({
     findCourses: vi.fn().mockResolvedValue({ courses: [] }),
     professorNames: vi.fn().mockResolvedValue({ professors: [] }),
     pendingUploads: vi.fn(),
+    adminCoverage: vi.fn(),
     approve: vi.fn(),
     reject: vi.fn(),
     regenerateSummary: vi.fn().mockResolvedValue({}),
@@ -53,21 +55,29 @@ function makeUpload(id, course, { fileStatus = 'clean', scan = 'clean', aiVerdic
   };
 }
 
-function renderAdmin() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <SchoolProvider>
-          <Admin />
-        </SchoolProvider>
-      </MemoryRouter>
-    </QueryClientProvider>
-  );
+function renderAdmin(staleTime = 0) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <SchoolProvider>
+            <Admin />
+          </SchoolProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    ),
+  };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  supabase.auth.getSession.mockResolvedValue({
+    data: { session: { access_token: 't', user: { email: 'admin@gmu.edu' } } },
+  });
+  supabase.auth.onAuthStateChange.mockImplementation(() => ({ data: { subscription: { unsubscribe: vi.fn() } } }));
+  supabase.auth.signOut.mockResolvedValue({});
 });
 
 afterEach(cleanup);
@@ -153,5 +163,140 @@ describe('Admin speed: keyboard shortcuts and bulk approve', () => {
     await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(2));
     expect(api.approve).toHaveBeenCalledWith('u1', expect.objectContaining({ course: 'CS 310' }), 't');
     expect(api.approve).toHaveBeenCalledWith('u3', expect.objectContaining({ course: 'CS 211' }), 't');
+  });
+
+  test('renders unknown terms as Unknown term and keeps them last in the term dropdown', async () => {
+    api.pendingUploads.mockResolvedValue({
+      uploads: [{ ...makeUpload('u1', 'CS310'), term_key: 'unknown' }],
+    });
+    renderAdmin();
+    expect(await screen.findByText(/Student entered: CS 310 · Unknown term · Section 001/)).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Term' }));
+    const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    expect(options.at(-1)).toBe('Unknown term');
+  });
+});
+
+describe('Admin session isolation on sign-out and user switch', () => {
+  const FIVE_MINUTES = 5 * 60 * 1000;
+  const adminSession = { access_token: 'admin-token', user: { id: 'u-admin', email: 'admin@gmu.edu' } };
+  const studentSession = { access_token: 'student-token', user: { id: 'u-student', email: 'student@gmu.edu' } };
+
+  function mockAuth(initialSession = adminSession) {
+    let listener = null;
+    supabase.auth.getSession.mockResolvedValue({ data: { session: initialSession } });
+    supabase.auth.onAuthStateChange.mockImplementation((cb) => {
+      listener = cb;
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    });
+    supabase.auth.signOut.mockImplementation(async () => {
+      listener?.('SIGNED_OUT', null);
+    });
+    return {
+      emit: (event, session) => act(() => listener?.(event, session)),
+    };
+  }
+
+  test('signing out clears cached admin queries so a later non-admin never sees the previous admin data', async () => {
+    const auth = mockAuth(adminSession);
+    const forbidden = Object.assign(new Error('Forbidden'), { status: 403 });
+    api.pendingUploads.mockImplementation(async (token) => {
+      if (token === 'admin-token') return { uploads: [makeUpload('u1', 'CS310')] };
+      throw forbidden;
+    });
+    api.adminCoverage.mockImplementation(async (token) => {
+      if (token === 'admin-token') {
+        return {
+          school: 'gmu',
+          coverage: {
+            school: 'gmu',
+            computedAt: '2026-12-01T00:00:00Z',
+            totals: { courses: 10, withSyllabi: 5, withoutSyllabi: 5 },
+            departments: [{ dept: 'CS', courses: 10, withSyllabi: 5, withoutSyllabi: 5, missingCourses: ['CS 499'] }],
+          },
+          hints: [{ code: 'CS 499', host: 'studocu.com', title: 'Secret admin hint' }],
+        };
+      }
+      throw forbidden;
+    });
+
+    renderAdmin(FIVE_MINUTES);
+    expect(await screen.findByText(/Student entered: CS 310/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Coverage' }));
+    expect(await screen.findByText('1 online hint')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: 'Admin sign-in' })).toBeInTheDocument();
+
+    auth.emit('SIGNED_IN', studentSession);
+    expect(await screen.findByText('Forbidden')).toBeInTheDocument();
+    expect(screen.queryByText(/Student entered: CS 310/)).not.toBeInTheDocument();
+    expect(api.pendingUploads).toHaveBeenCalledWith('student-token');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Coverage' }));
+    expect(await screen.findByText('Forbidden')).toBeInTheDocument();
+    expect(screen.queryByText('1 online hint')).not.toBeInTheDocument();
+    expect(api.adminCoverage).toHaveBeenCalledWith('student-token', 'gmu');
+  });
+
+  test('switching users in another tab clears previous data and late-finishing requests do not bring it back', async () => {
+    const auth = mockAuth(adminSession);
+    let resolveAdminUploads;
+    const forbidden = Object.assign(new Error('Forbidden'), { status: 403 });
+    api.pendingUploads.mockImplementation((token) => {
+      if (token === 'admin-token') {
+        return new Promise((resolve) => {
+          resolveAdminUploads = resolve;
+        });
+      }
+      return Promise.reject(forbidden);
+    });
+
+    renderAdmin(FIVE_MINUTES);
+    await waitFor(() => expect(api.pendingUploads).toHaveBeenCalledWith('admin-token'));
+
+    // Another tab switches directly to a different user while the first request is still in flight.
+    auth.emit('SIGNED_IN', studentSession);
+    expect(await screen.findByText('Forbidden')).toBeInTheDocument();
+
+    // The first user's slow request finally finishes: it must not bring back their uploads.
+    await act(async () => {
+      resolveAdminUploads({ uploads: [makeUpload('u1', 'CS310')] });
+    });
+    expect(screen.queryByText(/Student entered: CS 310/)).not.toBeInTheDocument();
+    expect(screen.getByText('Forbidden')).toBeInTheDocument();
+  });
+
+  test('a late-finishing request from before sign-out does not repopulate a later sign-in', async () => {
+    const auth = mockAuth(adminSession);
+    let resolveFirst;
+    let calls = 0;
+    api.pendingUploads.mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve({ uploads: [] });
+    });
+
+    renderAdmin(FIVE_MINUTES);
+    await waitFor(() => expect(calls).toBe(1));
+
+    // Sign out from another tab while request #1 is still in flight.
+    auth.emit('SIGNED_OUT', null);
+    expect(await screen.findByRole('heading', { name: 'Admin sign-in' })).toBeInTheDocument();
+
+    // Sign back in (e.g. same account in a fresh session) and load empty queue.
+    auth.emit('SIGNED_IN', { ...adminSession, access_token: 'admin-token-2' });
+    expect(await screen.findByText('Nothing to review.')).toBeInTheDocument();
+
+    // Request #1 finishes late: it must not overwrite the new session.
+    await act(async () => {
+      resolveFirst({ uploads: [makeUpload('stale', 'CS310')] });
+    });
+    expect(screen.queryByText(/Student entered: CS 310/)).not.toBeInTheDocument();
+    expect(screen.getByText('Nothing to review.')).toBeInTheDocument();
   });
 });
