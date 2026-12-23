@@ -6,7 +6,7 @@ import pytest
 
 import scrape
 from syllabus_scraper import coscc, forms, fullcheck, oldsites
-from syllabus_scraper.fullcheck import Candidate, fits_title, is_full_syllabus, verified
+from syllabus_scraper.fullcheck import RULES, Candidate, fits_title, is_full_syllabus, refusal, verified
 from syllabus_scraper.listings import SINCE
 from syllabus_scraper.parse import Term, parse_term
 from syllabus_scraper.search import UNKNOWN_TERM
@@ -59,6 +59,28 @@ def test_a_bare_approval_form_is_not_a_full_syllabus():
     boxes = "100% face-to-face, 50% electronically delivered, 100% electronically delivered. "
     assert not any(forms.PARTS[part].search(log + boxes) for part in ("schedule", "grading"))
     assert forms.PARTS["schedule"].search("1/24 Intro 1/31 Cells 2/7 Exam 2/14 Genes 2/21 Lab 2/28 Review")
+
+
+# Cut from a real file: its dates have the month's name, and it gives the share of the grade per exam.
+REVOLUTIONS = """GOVT 447 Comparative Revolutions Spring 2005 W 4:30-7:10 p.m. Office Hours: TR 11:45-12:30
+Requirements: Two midterm exams (30% of grade each) and one final exam (40% of grade).
+Jan. 26 Introduction Feb. 2 Theories, pp. 1-40 Feb. 9 France Feb. 16 Russia, pp. 90-120 Feb. 23 MIDTERM
+Apr. 13 ROLE PLAYING GAME Apr. 20 Graduate Student Presentations May 11 FINAL EXAM"""
+
+
+def test_dates_with_month_names_are_a_schedule_and_a_share_of_the_grade_is_grading():
+    assert forms.parts_in(REVOLUTIONS) == ["office hours", "grading", "schedule"]
+    log = "Approved May 28, 2020 9:01 pm, Aug 25, 2020, Sep. 16, 2020, Dec 1, 2020, 28 May 2020, 14 Dec 2020, Jan 27, 2021. "
+    assert forms.parts_in(log + "In May 2004, June 2005, July 2006, March 2007, April 2008, May 2009.") == []
+
+
+def test_a_course_with_another_topic_each_term_needs_its_code_and_not_todays_title():
+    file = Candidate(code="HIST525", url="u", href="u")
+    music = "HIST 525: Popular Music in the Americas Fall 2009. " + SYLLABUS
+    assert refusal(file, "Problems in Latin American History", music) == "not about today's course"
+    assert refusal(file, "Problems in Latin American History", music, changes_topic=True) == ""
+    other = "HIST 615: Popular Music, room 525. " + SYLLABUS
+    assert refusal(file, "Problems in Latin American History", other, changes_topic=True)
 
 
 def test_fits_title_wants_todays_title_near_the_course_number():
@@ -280,10 +302,35 @@ def test_a_long_outage_ends_the_run(monkeypatch):
     assert counted(cache) == []
 
 
+def test_the_catalog_says_which_courses_change_their_topic():
+    cache, files, _ = outage(gone=(), total=1)
+    pages = {"BIOL300": page("BIOL 300: Frogs. " + SYLLABUS.replace("Animal Physiology", "Frogs"))}
+    assert list(verified(FakeFetcher(pages), "t", files, cache=cache)) == []
+    cache.pages.clear()
+    cache.is_special_topics = lambda code: code == "BIOL300"
+    assert len(list(verified(FakeFetcher(pages), "t", files, cache=cache))) == 1
+
+
+def test_a_file_refused_by_older_rules_is_read_once_more():
+    cache, files, pages = outage(gone=(), total=1)
+    key = f"t:file:{files[0].url}#BIOL300"
+    cache.save_listing_page(key, {"syllabus": False})
+    assert len(list(verified(FakeFetcher(pages), "t", files, cache=cache))) == 1
+
+    cache.save_listing_page(key, {"syllabus": False})
+    refused = {"BIOL300": page("nothing here")}
+    fetcher = FakeFetcher(refused)
+    assert list(verified(fetcher, "t", files, cache=cache)) == []
+    assert cache.listing_page(key)["rules"] == RULES
+    calls = len(fetcher.calls)
+    assert list(verified(fetcher, "t", files, cache=cache)) == []
+    assert len(fetcher.calls) == calls
+
+
 def test_a_dead_file_that_once_answered_does_not_stop_every_run(monkeypatch):
     monkeypatch.setattr(fullcheck.time, "sleep", lambda seconds: None)
     cache, files, pages = outage(gone=range(0, 6))
-    cache.save_listing_page(f"t:file:{files[0].url}#BIOL300", {"syllabus": False})
+    cache.save_listing_page(f"t:file:{files[0].url}#BIOL300", {"syllabus": False, "rules": RULES})
     saved = [len(list(verified(FakeFetcher(pages), "t", files, cache=cache))) for _ in range(4)]
     assert saved[-1] == 6
 
