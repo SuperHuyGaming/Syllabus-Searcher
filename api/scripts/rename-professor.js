@@ -4,26 +4,31 @@
 //
 //   node scripts/rename-professor.js "Yu, L" "Yu, Craig"           # dry run
 //   node scripts/rename-professor.js "Yu, L" "Yu, Craig" --apply
+//   PAIRS="Yu, L => Yu, Craig; Walter Morris => Morris, Walter" node scripts/rename-professor.js
 //
 // Uses TABLE_NAME, AWS_REGION, MONGODB_URI and MONGODB_DB like the API. In GitHub,
 // run it from Actions → "Rename professor", which sets them for each environment.
 const { createCatalog } = require('../src/repos/catalog');
 const { createOfferingsSnapshot } = require('../src/repos/offeringssnapshot');
 const { createSearch } = require('../src/repos/search');
-const { renameProfessor } = require('../src/lib/rename');
+const { renameProfessor, parsePairs } = require('../src/lib/rename');
 
 async function main() {
   const args = process.argv.slice(2);
   const apply = args.includes('--apply');
   const [from, to] = args.filter((a) => a !== '--apply');
-  if (!from || !to) throw new Error('Usage: rename-professor.js "Old, Name" "New, Name" [--apply]');
+  const pairs = process.env.PAIRS ? parsePairs(process.env.PAIRS) : [[from, to]];
+  if (pairs.length === 0 || !pairs[0][0] || !pairs[0][1]) throw new Error('Usage: rename-professor.js "Old, Name" "New, Name" [--apply]');
 
-  const changes = await renameProfessor({ catalog: createCatalog({ snapshot: createOfferingsSnapshot() }), search: createSearch() }, from, to, { apply });
-  for (const c of changes) {
-    console.log(`${c.code} ${c.term} sec ${c.section}: ${c.before.join('; ')} -> ${c.after.join('; ')}`);
-  }
+  const deps = { catalog: createCatalog({ snapshot: createOfferingsSnapshot() }), search: createSearch() };
   const verb = apply ? 'Renamed' : 'Would rename (dry run, add --apply)';
-  console.log(`${verb}: ${changes.length} syllabus listing(s) from "${from}" to "${to}".`);
+  for (const [oldName, newName] of pairs) {
+    const changes = await renameProfessor(deps, oldName, newName, { apply });
+    for (const c of changes) {
+      console.log(`${c.code} ${c.term} sec ${c.section}: ${c.before.join('; ')} -> ${c.after.join('; ')}`);
+    }
+    console.log(`${verb}: ${changes.length} syllabus listing(s) from "${oldName}" to "${newName}".`);
+  }
 }
 
 main().then(
