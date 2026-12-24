@@ -5,17 +5,29 @@ const { termOf, deptOf, schoolOf } = require('./terms');
 const { parseInstructor } = require('./details');
 
 // With `school`, only that school's syllabi change: the same name at two schools is two people.
-async function renameProfessor({ catalog, search }, from, to, { apply = false, by = 'rename-professor', school } = {}) {
-  const oldName = String(from || '').trim();
-  const newName = parseInstructor(to);
-  if (!oldName) throw new Error('Give the current name to replace');
-  if (oldName === newName) throw new Error('The new name is the same as the old one');
+function renameProfessor(deps, from, to, options) {
+  return renameProfessors(deps, [[from, to]], options);
+}
 
-  const offerings = (await catalog.offeringsByInstructor(oldName)).filter((o) => !school || schoolOf(o.code) === school);
+// Several [from, to] renames. Together they read the table once (a full read uses up its read
+// limit) and change each syllabus once, so two renames on one syllabus can't undo each other.
+async function renameProfessors({ catalog, search }, pairs, { apply = false, by = 'rename-professor', school } = {}) {
+  const newNames = new Map();
+  for (const [from, to] of pairs) {
+    const oldName = String(from || '').trim();
+    const newName = parseInstructor(to);
+    if (!oldName) throw new Error('Give the current name to replace');
+    if (oldName === newName) throw new Error('The new name is the same as the old one');
+    newNames.set(oldName, newName);
+  }
+
+  const names = [...newNames.keys()];
+  const found = names.length === 1 ? await catalog.offeringsByInstructor(names[0]) : await catalog.offeringsByInstructors(names);
+  const offerings = found.filter((o) => !school || schoolOf(o.code) === school);
   const changes = offerings
     .map((old) => ({
       old,
-      instructors: [...new Set(old.instructors.map((name) => (name === oldName ? newName : name)))],
+      instructors: [...new Set(old.instructors.map((name) => newNames.get(name) ?? name))],
     }))
     .sort((a, b) => a.old.code.localeCompare(b.old.code) || b.old.termKey.localeCompare(a.old.termKey));
 
@@ -68,4 +80,4 @@ function parsePairs(text) {
   return pairs;
 }
 
-module.exports = { renameProfessor, parsePairs };
+module.exports = { renameProfessor, renameProfessors, parsePairs };

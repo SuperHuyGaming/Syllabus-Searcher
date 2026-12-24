@@ -384,6 +384,16 @@ function createCatalog({ client, tableName = config.tableName, snapshot } = {}) 
       });
     },
 
+    // The same for several names, with one read of the table.
+    async offeringsByInstructors(names) {
+      const wanted = new Set(names);
+      const offerings = await readAll(ScanCommand, {
+        FilterExpression: 'begins_with(SK, :term)',
+        ExpressionAttributeValues: { ':term': 'TERM#' },
+      });
+      return offerings.filter((o) => (o.instructors || []).some((name) => wanted.has(name)));
+    },
+
     // Rewrites an offering with new details. Course, term and section are part of the key,
     // so a change to any of them writes a new item and deletes the old one.
     async updateOffering(old, { dept, code, title, term, section, instructors }) {

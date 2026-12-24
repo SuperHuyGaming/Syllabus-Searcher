@@ -21,6 +21,9 @@ on:
       pairs:
         description: Several renames instead ("Yu, L => Yu, Craig; Walter Morris => Morris, Walter")
         default: ''
+      school:
+        description: Only this school, e.g. "gmu" (empty = every school)
+        default: ''
       apply:
         description: Make the change (off = dry run)
         type: boolean
@@ -39,10 +42,12 @@ jobs:
           cache-dependency-path: api/package-lock.json
       - name: Rename
         working-directory: api
+        shell: bash # pipefail, so a failed rename fails the job despite tee
         env:
           FROM: ${{ inputs.from }}
           TO: ${{ inputs.to }}
           PAIRS: ${{ inputs.pairs }}
+          SCHOOL: ${{ inputs.school }}
           APPLY: ${{ inputs.apply && '--apply' || '' }}
           # Same names the deploy workflow gives each environment's stack and database.
           MONGODB_URI: ${{ secrets.MONGODB_URI }}

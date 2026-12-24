@@ -1,4 +1,4 @@
-const { renameProfessor, parsePairs } = require('../src/lib/rename');
+const { renameProfessor, renameProfessors, parsePairs } = require('../src/lib/rename');
 
 const offering = (code, termKey, termLabel, instructors, extra = {}) => ({
   PK: `COURSE#${code}`,
@@ -104,6 +104,25 @@ describe('renameProfessor', () => {
     // The command-line script gives no school and renames everywhere.
     const all = await renameProfessor(fakes(both()), 'Smith, J', 'Smith, Jo');
     expect(all).toHaveLength(2);
+  });
+});
+
+describe('renameProfessors', () => {
+  test('several renames read the table once and change a shared syllabus once', async () => {
+    const deps = fakes([]);
+    deps.catalog.offeringsByInstructors = jest
+      .fn()
+      .mockResolvedValue([offering('CS351', '2023-3', 'Fall 2023', ['Yu, L', 'Walter Morris', 'Smith, J'])]);
+    const pairs = [
+      ['Yu, L', 'Yu, Craig'],
+      ['Walter Morris', 'Morris, Walter'],
+    ];
+    const changes = await renameProfessors(deps, pairs, { apply: true });
+    expect(changes[0].after).toEqual(['Yu, Craig', 'Morris, Walter', 'Smith, J']);
+    expect(deps.catalog.offeringsByInstructors).toHaveBeenCalledTimes(1);
+    expect(deps.catalog.offeringsByInstructor).not.toHaveBeenCalled();
+    expect(deps.catalog.updateOffering).toHaveBeenCalledTimes(1);
+    expect(deps.catalog.updateOffering.mock.calls[0][1].instructors).toEqual(['Yu, Craig', 'Morris, Walter', 'Smith, J']);
   });
 });
 
