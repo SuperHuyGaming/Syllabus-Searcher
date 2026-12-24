@@ -487,8 +487,11 @@ def test_rate_limiter_respects_elapsed_time():
     assert all(s == pytest.approx(0.6) for s in sleeps)
 
 
-def test_an_archived_file_is_asked_again_only_after_a_refusal():
+def test_an_archived_file_is_asked_again_only_after_a_refusal(monkeypatch):
+    from syllabus_scraper import sources
     from syllabus_scraper.sources import fetch_file
+
+    monkeypatch.setattr(sources, "ARCHIVE_PACE", 0)
 
     class Archive:
         def __init__(self, answers):
@@ -510,3 +513,22 @@ def test_an_archived_file_is_asked_again_only_after_a_refusal():
     assert waits == [60, 120, 240] * 3 and archive.unanswered == 0
     archive = Archive(["missing"])
     assert fetch_file(archive, url, sleep=waits.append) == (None, url) and archive.calls == [url]
+
+
+def test_archived_files_are_asked_for_at_a_steady_pace():
+    from syllabus_scraper.sources import ARCHIVE_PACE, fetch_file
+
+    class Archive:
+        memo, refused, unanswered = {"https://web.archive.org/web/2023id_/https://x.gmu.edu/read.pdf": b""}, False, 0
+
+        def get(self, url, retries=3):
+            return type("Res", (), {"content": b"%PDF"})()
+
+    archive, waits = Archive(), []
+    get = lambda name, host="https://web.archive.org/web/2023id_/": fetch_file(archive, f"{host}https://x.gmu.edu/{name}", sleep=waits.append)  # noqa: E731
+    get("a.pdf")
+    get("live.pdf", host="")
+    get("read.pdf")  # downloaded before
+    assert waits == []
+    get("b.pdf")
+    assert len(waits) == 1 and ARCHIVE_PACE - 1 < waits[0] <= ARCHIVE_PACE
