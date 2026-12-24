@@ -11,7 +11,7 @@
 const { createCatalog } = require('../src/repos/catalog');
 const { createOfferingsSnapshot } = require('../src/repos/offeringssnapshot');
 const { createSearch } = require('../src/repos/search');
-const { renameProfessor, parsePairs } = require('../src/lib/rename');
+const { renameProfessors, parsePairs } = require('../src/lib/rename');
 
 async function main() {
   const args = process.argv.slice(2);
@@ -21,14 +21,14 @@ async function main() {
   if (pairs.length === 0 || !pairs[0][0] || !pairs[0][1]) throw new Error('Usage: rename-professor.js "Old, Name" "New, Name" [--apply]');
 
   const deps = { catalog: createCatalog({ snapshot: createOfferingsSnapshot() }), search: createSearch() };
-  const verb = apply ? 'Renamed' : 'Would rename (dry run, add --apply)';
-  for (const [oldName, newName] of pairs) {
-    const changes = await renameProfessor(deps, oldName, newName, { apply });
-    for (const c of changes) {
-      console.log(`${c.code} ${c.term} sec ${c.section}: ${c.before.join('; ')} -> ${c.after.join('; ')}`);
-    }
-    console.log(`${verb}: ${changes.length} syllabus listing(s) from "${oldName}" to "${newName}".`);
+  const changes = await renameProfessors(deps, pairs, { apply, school: process.env.SCHOOL || undefined });
+  for (const c of changes) {
+    console.log(`${c.code} ${c.term} sec ${c.section}: ${c.before.join('; ')} -> ${c.after.join('; ')}`);
   }
+  const seen = new Set(changes.flatMap((c) => c.before));
+  for (const [oldName] of pairs.filter(([name]) => !seen.has(name))) console.log(`Not found: "${oldName}"`);
+  const verb = apply ? 'Renamed' : 'Would rename (dry run, add --apply)';
+  console.log(`${verb}: ${pairs.length} name(s) on ${changes.length} syllabus listing(s).`);
 }
 
 main().then(
