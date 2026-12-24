@@ -409,6 +409,15 @@ def course_in_text(text, known, url=""):
 FILE_CODE = re.compile(r"(?<![a-z])([a-z]{2,4})[-_ ]?(\d{3})(?!\d)", re.I)
 
 
+def reading_rank(url, missing, subjects=None):
+    """0 for a file whose address names a course without a syllabus ("~c/csi-899/syllabus.pdf"), 1 when it
+    names no course, 2 when it only names courses that have one. `missing` holds codes like "CSI 899"."""
+    subjects = subjects if subjects is not None else {code.split()[0] for code in missing}
+    named = {(m.group(1).upper(), m.group(2)) for m in FILE_CODE.finditer(unquote(urlsplit(url).path))}
+    named = {f"{subject} {number}" for subject, number in named if subject in subjects}
+    return 1 if not named else 0 if named & missing else 2
+
+
 def looks_like_syllabus(text):
     """Two syllabus markers (grading, office hours, ...), where calling itself a syllabus near the top
     counts as one: "CHEMISTRY 211 Laboratory Syllabus" plus its attendance rules is enough."""
@@ -1383,11 +1392,16 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
         return known_codes[code]
 
     found = candidates(fetcher, cache=cache, pages_per_run=pages_per_run, sleep=sleep)
-    read, reread, waiting, syllabi, not_syllabi = 0, 0, 0, 0, 0
+    read, reread, waiting, syllabi, not_syllabi = 0, 0, [0, 0, 0], 0, 0
     docs = _saved_pages(cache, "discover:file:")
     silent = Unanswered(fetcher, lambda key, times: cache is not None and cache.save_listing_page(key, {"unanswered": times}))
     deadline = time.monotonic() + CLASSIFY_MINUTES * 60
+    missing = cache.missing_courses() if cache is not None and hasattr(cache, "missing_courses") else set()
+    subjects = {code.split()[0] for code in missing}
+    ranks = {url: reading_rank(url, missing, subjects) for url in found}
+    # Files named after a course without a syllabus first, then the newest.
     queue = sorted(found.items(), key=lambda item: item[1] or "9", reverse=True)
+    queue.sort(key=lambda item: ranks[item[0]])
     # A file read in an earlier run tells an outage from a few dead links at the start of this one.
     before = (docs(f"discover:file:{url}") or {} for url in found)
     silent.works = next((doc["href"] for doc in before if "web.archive.org/" in (doc.get("href") or "")), None)
@@ -1407,7 +1421,7 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
         unanswered = (doc or {}).get("unanswered", 0)
         if doc is None or old or 0 < unanswered < GIVE_UP_AFTER:
             if read >= classify_per_run or (old and reread >= REREAD_PER_RUN) or silent.down or time.monotonic() > deadline:
-                waiting += 1
+                waiting[ranks[url]] += 1
                 continue
             read += 1
             reread += old
@@ -1443,4 +1457,6 @@ def rows(fetcher, since, cache=None, classify_per_run=CLASSIFY_PER_RUN, pages_pe
     if silent.down:
         log.warning("discover: %d files in a row didn't answer; the rest waits for the next run", FAILURES_IN_A_ROW)
     log.info("discover: %d candidate files, %d read this run, %d wait for the next run; %d syllabi, %d not syllabi",
-             len(found), read, waiting, syllabi, not_syllabi)
+             len(found), read, sum(waiting), syllabi, not_syllabi)
+    log.info("discover: of those waiting, %d are named after a course without a syllabus, %d after no course, "
+             "%d after a course that has one", *waiting)
