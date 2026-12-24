@@ -35,7 +35,8 @@ SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "phd", "ph.d", "md", "m.d", "ed.d", "
 NOT_A_NAME = {"office", "hours", "email", "e-mail", "phone", "tel", "telephone", "tba", "tbd", "staff", "course", "class",
               "room", "location", "section", "name", "contact", "information", "info", "website", "zoom", "virtual",
               "professor", "prof", "associate", "assistant", "adjunct", "faculty", "instructor", "lecturer", "term",
-              "varies", "various", "multiple", "department", "school", "college", "credits", "time", "to"}
+              "varies", "various", "multiple", "preferred", "pronoun", "pronouns", "teaching", "student", "students",
+              "career", "counseling", "professional", "program", "sections", "department", "school", "college", "credits", "time", "to"}
 
 NAME_CHARS = "A-Za-zÀ-ÖØ-öø-ÿ'’\\-"
 # What usually comes right after a full name: its email, contact labels, or a bracket.

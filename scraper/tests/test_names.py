@@ -71,6 +71,10 @@ def test_a_double_surname_still_counts_when_it_repeats():
     ("Instructor: Office Hours: Tue 2-4", None),
     ("Instructor: Associate Prof", None),
     ("no names here", None),
+    # Blank templates and stand-ins.
+    ("Instructor: Preferred Pronouns: He, Him, His Email:", None),
+    ("Instructor: Teaching Students, M.A. You may refer to me as Prof. Students.", None),
+    ("Instructor: Counseling Professional Pronouns: she/hers", None),
 ])
 def test_the_name_after_instructor(text, name):
     assert instructor_in(text) == name

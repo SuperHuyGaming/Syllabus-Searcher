@@ -14,10 +14,13 @@ on:
         default: staging
       from:
         description: Current name, exactly as listed (e.g. "Yu, L")
-        required: true
+        default: ''
       to:
         description: New name (e.g. "Yu, Craig")
-        required: true
+        default: ''
+      pairs:
+        description: Several renames instead ("Yu, L => Yu, Craig; Walter Morris => Morris, Walter")
+        default: ''
       apply:
         description: Make the change (off = dry run)
         type: boolean
@@ -39,6 +42,7 @@ jobs:
         env:
           FROM: ${{ inputs.from }}
           TO: ${{ inputs.to }}
+          PAIRS: ${{ inputs.pairs }}
           APPLY: ${{ inputs.apply && '--apply' || '' }}
           # Same names the deploy workflow gives each environment's stack and database.
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
