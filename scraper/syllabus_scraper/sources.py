@@ -76,6 +76,7 @@ class Fetcher:
         # of downloading the same file again when it is saved.
         self.memo = {}
         self.refused = False  # the last address had no answer, or "later": it may well exist
+        self.archive_at = None  # when fetch_file last asked the archive for a file
         self.unanswered = 0  # archived files in a row that every pause didn't help
 
     def remember(self, url, res):
@@ -174,6 +175,9 @@ def live_index_page(fetcher, url=f"{SITE}{INDEX_PATH}"):
     return res.text if res else None
 
 
+# Seconds from one archived file to the next: a file can take three requests (its nearest copy, then where that
+# leads), and the archive refuses from about 15 a minute on.
+ARCHIVE_PACE = 15
 ARCHIVE_PAUSES = (60, 120, 240)  # seconds; the archive refuses for a few minutes when it is asked too much
 ARCHIVE_DOWN = 3  # files in a row without an answer: then it is down, and waiting for each would take hours
 
@@ -186,8 +190,14 @@ def fetch_file(fetcher, href, timestamp=None, sleep=time.sleep):
     robots = getattr(fetcher, "robots", None)
     if robots and not robots.allowed(url):
         return None, url
+    archived = url.startswith("https://web.archive.org/web/")
+    if archived and url not in getattr(fetcher, "memo", ()):
+        last = getattr(fetcher, "archive_at", None)
+        if last is not None and time.monotonic() - last < ARCHIVE_PACE:
+            sleep(ARCHIVE_PACE - (time.monotonic() - last))
+        fetcher.archive_at = time.monotonic()
     res = fetcher.get(url, retries=1)
-    if url.startswith("https://web.archive.org/web/"):
+    if archived:
         for pause in ARCHIVE_PAUSES:
             if res is not None or not getattr(fetcher, "refused", False) or fetcher.unanswered >= ARCHIVE_DOWN:
                 break
