@@ -4,13 +4,16 @@ schar.gmu.edu had one page per subject and term ("govt-spring-2023") that listed
 and a link to its syllabus. The pages are gone and so is the server behind the links (mymasonportal), but the
 archive has both. schar.py's newer files are found by wayback.py ("schar").
 
-A page never changes any more, so each is read once and what it lists is kept in MongoDB ("listing_pages").
+The archive's index says which files it has, about 800 of the 1,070. A page never changes any more, so each is
+read once and what it lists is kept in MongoDB ("listing_pages"), like the index.
 Numbers get reused, so a class only counts when it had the title the course has today, or when the course is a
 special-topics one, whose classes each have their own.
 """
 
 import logging
 import re
+import time
+from urllib.parse import unquote
 
 from bs4 import BeautifulSoup, NavigableString
 
@@ -19,12 +22,14 @@ from .lawold import same_course
 from .listings import Listed
 from .parse import Row, parse_term
 from .sources import wayback_url
+from .wayback import cdx_query
 
 log = logging.getLogger("scraper")
 
 FAILURES_IN_A_ROW = 3  # pages; then the archive is down and the rest waits for the next run
 SITE = "https://schar.gmu.edu/{}/academic-advising-student-services/course-syllabi/{}"
 FILES = "/orgs/AU_Schar_Web/"
+INDEX_ID = "scharold:index"
 # "timestamp:page" of the pages that link to files the archive has, newest term first.
 PAGES = tuple(tuple(page.split(":")) for page in """
     20240606205023:biod-syllabi-fall-2024 20240520080659:gcp-syllabi-fall-2024 20240606205023:govt-syllabi-fall-2024
@@ -114,9 +119,35 @@ def names_course(code):
     return lambda text: len(text.strip()) < 200 or re.search(rf"(?<!\d){number}(?!\d)", text) is not None
 
 
-def rows(fetcher, since, cache=None):
-    """Listed rows of every page. `since` is ignored: the oldest page is newer."""
-    failed = waiting = found = renamed = 0
+def file_key(href):
+    """The part of a file's address that is the same in the pages and in the index."""
+    return unquote(href).rpartition(FILES)[2].lower()
+
+
+def archived_files(fetcher, cache=None, sleep=time.sleep):
+    """file_key of every file the archive has, or None while it is offline. The file server sent every reader on
+    to another address, so the index has its files as redirects."""
+    doc = cache.listing_page(INDEX_ID) if cache is not None else None
+    listed = (doc or {}).get("files")  # file_keys
+    if not listed:
+        listed = cdx_query(fetcher, [("url", f"mymasonportal.gmu.edu/bbcswebdav{FILES}"), ("matchType", "prefix"),
+                                     ("output", "json"), ("fl", "original"), ("filter", "statuscode:302"),
+                                     ("collapse", "urlkey")], "the Schar files", sleep=sleep)
+        listed = [file_key(row[0]) for row in (listed or [])[1:]]  # first row is the header
+        if not listed:
+            return None
+        if cache is not None:
+            cache.save_listing_page(INDEX_ID, {"files": listed})
+    return set(listed)
+
+
+def rows(fetcher, since, cache=None, sleep=time.sleep):
+    """Listed rows of every page whose file is archived. `since` is ignored: the oldest page is newer."""
+    archived = archived_files(fetcher, cache=cache, sleep=sleep)
+    if archived is None:
+        log.warning("scharold: the Internet Archive's index is offline; everything waits for the next run")
+        return
+    failed = waiting = found = renamed = gone = 0
     for timestamp, slug in PAGES if cache is not None else PAGES[:1]:
         key, term = f"scharold:{slug}", page_term(slug)
         doc = cache.listing_page(key) if cache is not None else None
@@ -143,7 +174,10 @@ def rows(fetcher, since, cache=None):
                     continue
                 row.title = ""  # listings.py fills in today's title
             row.source = "gmu-schar"
+            if file_key(row.href) not in archived:
+                gone += 1
+                continue
             found += 1
             yield Listed(row, accepts=names_course(code))
-    log.info("scharold: %d syllabi listed, %d of courses with another title today or none, %d pages wait for the next run",
-             found, renamed, waiting)
+    log.info("scharold: %d syllabi listed, %d not archived, %d of courses with another title today or none, "
+             "%d pages wait for the next run", found, gone, renamed, waiting)

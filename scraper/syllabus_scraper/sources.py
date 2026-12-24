@@ -75,6 +75,8 @@ class Fetcher:
         # Responses a source already downloaded to read (discover.py), handed out once instead
         # of downloading the same file again when it is saved.
         self.memo = {}
+        self.refused = False  # the last address had no answer, or "later": it may well exist
+        self.unanswered = 0  # archived files in a row that every pause didn't help
 
     def remember(self, url, res):
         self.memo[url] = res
@@ -83,6 +85,7 @@ class Fetcher:
 
     def get(self, url, retries=3):
         """Returns a Response for a 200, None for anything else, or when robots.txt forbids it. Backs off on 429/5xx and slow answers."""
+        self.refused = False
         if url in self.memo:
             return self.memo.pop(url)
         if self.robots and not self.robots.allowed(url):
@@ -108,6 +111,7 @@ class Fetcher:
                 return None
             if attempt + 1 < retries:
                 time.sleep(max(self.delay * 5 * (attempt + 1), retry_after(res)))
+        self.refused = True
         return None
 
     def _may_read(self, url, res):
@@ -170,7 +174,11 @@ def live_index_page(fetcher, url=f"{SITE}{INDEX_PATH}"):
     return res.text if res else None
 
 
-def fetch_file(fetcher, href, timestamp=None):
+ARCHIVE_PAUSES = (60, 120, 240)  # seconds; the archive refuses for a few minutes when it is asked too much
+ARCHIVE_DOWN = 3  # files in a row without an answer: then it is down, and waiting for each would take hours
+
+
+def fetch_file(fetcher, href, timestamp=None, sleep=time.sleep):
     """Downloads a syllabus file from the live site, falling back to the archive.
     Returns (bytes, source_url) or (None, source_url). Doesn't fall back to the archive
     when the live site's robots.txt forbids the address."""
@@ -179,6 +187,13 @@ def fetch_file(fetcher, href, timestamp=None):
     if robots and not robots.allowed(url):
         return None, url
     res = fetcher.get(url, retries=1)
-    if res is None:
+    if url.startswith("https://web.archive.org/web/"):
+        for pause in ARCHIVE_PAUSES:
+            if res is not None or not getattr(fetcher, "refused", False) or fetcher.unanswered >= ARCHIVE_DOWN:
+                break
+            sleep(pause)
+            res = fetcher.get(url, retries=1)
+        fetcher.unanswered = fetcher.unanswered + 1 if getattr(fetcher, "refused", False) else 0
+    elif res is None:
         res = fetcher.get(wayback_url(timestamp or "2", url))
     return (res.content if res else None), url
