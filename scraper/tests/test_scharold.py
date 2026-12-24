@@ -15,9 +15,17 @@ Instructor: Bo Lee</p>
 </div><!-- sidebar --><footer>Contact, Apply</footer>"""
 
 
+# As the archive's index has them: another case, other escapes.
+INDEX = [["original"], [f"{BASE}Bolling-GOVT-304-001-SP-23.pdf"], [f"{BASE}Lee%2DGOVT-319-001-SP-23.PDF"],
+         [f"{BASE}Smith-GOVT-133-001-SP-23.pdf"]]
+
+
 class Res:
     def __init__(self, text):
         self.text = text
+
+    def json(self):
+        return INDEX
 
 
 class Fetcher:
@@ -26,7 +34,7 @@ class Fetcher:
 
     def get(self, url, retries=3):
         self.calls.append(url)
-        return Res(self.text) if self.text else None
+        return Res(self.text) if self.text or "/cdx/" in url else None
 
 
 class Cache:
@@ -78,11 +86,12 @@ def test_pages_are_read_once_and_reused_numbers_are_left_out(monkeypatch):
     cache, fetcher = Cache(), Fetcher(PAGE)
     for _ in range(2):
         items = list(scharold.rows(fetcher, None, cache=cache))
-        # GOVT 133 had another title; each class of a topics course has its own.
-        assert [(i.row.codes[0], i.row.title) for i in items] == [
-            ("GOVT304", ""), ("GOVT318", ""), ("GOVT319", "Virginia Elections")]
+        # GOVT 133 had another title; each class of a topics course has its own. GOVT 318's file isn't archived.
+        assert [(i.row.codes[0], i.row.title) for i in items] == [("GOVT304", ""), ("GOVT319", "Virginia Elections")]
+        assert items[0].row.href == f"https://web.archive.org/web/20230207220222id_/{BASE}Bolling-GOVT-304-001-SP-23.pdf"
         assert all(i.row.source == "gmu-schar" for i in items)
-    assert fetcher.calls == ["https://web.archive.org/web/20230207220222id_/https://schar.gmu.edu/current-students/"
+    assert len(fetcher.calls) == 2 and "/cdx/" in fetcher.calls[0]
+    assert fetcher.calls[1:] == ["https://web.archive.org/web/20230207220222id_/https://schar.gmu.edu/current-students/"
                              "academic-advising-student-services/course-syllabi/govt-spring-2023"]
     assert items[0].accepts("GOVT 304 Syllabus " + "x " * 200) and items[0].accepts("")  # a scan
     assert not items[0].accepts("GOVT 500 Syllabus " + "x " * 200)
@@ -91,5 +100,11 @@ def test_pages_are_read_once_and_reused_numbers_are_left_out(monkeypatch):
 def test_stops_asking_when_the_archive_is_down(monkeypatch):
     monkeypatch.setattr(scharold, "PAGES", tuple(("20230207220222", f"govt-spring-20{y}") for y in range(19, 25)))
     cache, fetcher = Cache(), Fetcher("")
-    assert list(scharold.rows(fetcher, None, cache=cache)) == [] and not cache.pages
-    assert len(fetcher.calls) == scharold.FAILURES_IN_A_ROW
+    assert list(scharold.rows(fetcher, None, cache=cache)) == [] and list(cache.pages) == [scharold.INDEX_ID]
+    assert len(fetcher.calls) == 1 + scharold.FAILURES_IN_A_ROW
+
+
+def test_without_the_index_everything_waits(monkeypatch):
+    monkeypatch.setattr(scharold, "cdx_query", lambda *a, **k: None)
+    cache, fetcher = Cache(), Fetcher(PAGE)
+    assert list(scharold.rows(fetcher, None, cache=cache)) == [] and not cache.pages and not fetcher.calls

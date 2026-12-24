@@ -485,3 +485,28 @@ def test_rate_limiter_respects_elapsed_time():
     limiter.wait()
     assert len(sleeps) == 2
     assert all(s == pytest.approx(0.6) for s in sleeps)
+
+
+def test_an_archived_file_is_asked_again_only_after_a_refusal():
+    from syllabus_scraper.sources import fetch_file
+
+    class Archive:
+        def __init__(self, answers):
+            self.answers, self.calls, self.refused, self.unanswered = list(answers), [], False, 0
+
+        def get(self, url, retries=3):
+            self.calls.append(url)
+            answer = self.answers.pop(0)
+            self.refused = answer == "refused"
+            return type("Res", (), {"content": answer})() if isinstance(answer, bytes) else None
+
+    url, waits = "https://web.archive.org/web/2023id_/https://x.gmu.edu/a.pdf", []
+    archive = Archive(["refused", "refused", b"%PDF"])
+    assert fetch_file(archive, url, sleep=waits.append) == (b"%PDF", url) and waits == [60, 120]
+    # Down: it waits for three files, then for none until one is answered.
+    waits.clear()
+    archive = Archive(["refused"] * 13 + [b"%PDF"])
+    assert [fetch_file(archive, url, sleep=waits.append)[0] for _ in range(5)] == [None] * 4 + [b"%PDF"]
+    assert waits == [60, 120, 240] * 3 and archive.unanswered == 0
+    archive = Archive(["missing"])
+    assert fetch_file(archive, url, sleep=waits.append) == (None, url) and archive.calls == [url]
