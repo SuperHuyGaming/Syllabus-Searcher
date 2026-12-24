@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
-from syllabus_scraper import business, cehd, chss, cos, coscc, coverage, csarchive, discover, formreport, gatech, hapi, law, lawold, linkcheck, listings, math, ocr, oldsites, search, seor, sources, textsize, wayback
+from syllabus_scraper import business, cehd, chss, cos, coscc, coverage, csarchive, discover, formreport, gatech, hapi, law, lawold, linkcheck, listings, math, ocr, oldsites, scharold, search, seor, sources, textsize, wayback
 from syllabus_scraper.catalog import fetch_catalog, fetch_departments
 from syllabus_scraper.pool import text_full
 from syllabus_scraper.robots import Robots
@@ -59,13 +59,15 @@ LISTING_SOURCES = {
     "coscc": coscc.rows,
     # The Law School's schedules of earlier years, in the Internet Archive.
     "lawold": lawold.rows,
+    # The Schar School's syllabus pages of 2019-2024, in the Internet Archive.
+    "scharold": scharold.rows,
     # Other schools' public syllabus libraries.
     "gatech": gatech.rows,
 }
 # Sources that get the store: to keep what they read from pages that no longer change, and to
 # drop courses missing from the catalog (seor, law, the archive harvests and discover).
 CACHED_SOURCES = {"business", "cehd", "chss", "masonkorea", "seor", "law", "hapi", "csarchive", "discover", "oldsites",
-                  "coscc", "lawold", "gatech", *wayback.HARVESTS}
+                  "coscc", "lawold", "scharold", "gatech", *wayback.HARVESTS}
 # Sources whose files stay on their public host; only a link (plus text and summary) is stored.
 LINK_ONLY_SOURCES = {"chss", "masonkorea", "gatech"}
 # Sources of generic master syllabi, old files and course proposals: only saved when a course has no syllabus
