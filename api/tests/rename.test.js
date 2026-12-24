@@ -1,4 +1,4 @@
-const { renameProfessor } = require('../src/lib/rename');
+const { renameProfessor, parsePairs } = require('../src/lib/rename');
 
 const offering = (code, termKey, termLabel, instructors, extra = {}) => ({
   PK: `COURSE#${code}`,
@@ -104,5 +104,19 @@ describe('renameProfessor', () => {
     // The command-line script gives no school and renames everywhere.
     const all = await renameProfessor(fakes(both()), 'Smith, J', 'Smith, Jo');
     expect(all).toHaveLength(2);
+  });
+});
+
+describe('parsePairs', () => {
+  test('reads a list of renames', () => {
+    expect(parsePairs('Yu, L => Yu, Craig; Walter Morris => Morris, Walter;\n')).toEqual([
+      ['Yu, L', 'Yu, Craig'],
+      ['Walter Morris', 'Morris, Walter'],
+    ]);
+  });
+
+  test('refuses a list with half a rename in it', () => {
+    expect(() => parsePairs('Yu, L => Yu, Craig; Walter Morris')).toThrow('Walter Morris');
+    expect(() => parsePairs('Yu, L =>')).toThrow('Not "Old, Name');
   });
 });

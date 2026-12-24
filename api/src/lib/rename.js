@@ -57,4 +57,15 @@ async function renameProfessor({ catalog, search }, from, to, { apply = false, b
   }));
 }
 
-module.exports = { renameProfessor };
+// "Yu, L => Yu, Craig; Walter Morris => Morris, Walter" as [from, to] pairs.
+function parsePairs(text) {
+  const pairs = String(text || '')
+    .split(/[;\n]/)
+    .filter((line) => line.trim())
+    .map((line) => line.split('=>').map((name) => name.trim()));
+  const bad = pairs.find((pair) => pair.length !== 2 || !pair[0] || !pair[1]);
+  if (bad) throw new Error(`Not "Old, Name => New, Name": ${bad.join(' => ')}`);
+  return pairs;
+}
+
+module.exports = { renameProfessor, parsePairs };
