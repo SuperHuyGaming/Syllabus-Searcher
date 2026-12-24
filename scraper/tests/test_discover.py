@@ -1036,3 +1036,15 @@ def test_a_file_accepted_by_older_rules_is_judged_again_before_saving():
     assert not item.accepts("PUAD 741 Policy Analysis Syllabus." + parts + "x " * 900 + "Covered in PUAD 622.")
     assert cache.pages[key]["syllabus"] is False
     assert not item.accepts("Course Syllabi and Schedule. Skip to content. PUAD 622 Fall 2006")
+
+
+def test_files_named_after_a_missing_course_are_read_first():
+    urls = ["https://mason.gmu.edu/~a/math113.pdf", "https://mason.gmu.edu/~b/syllabus.pdf",
+            "https://mason.gmu.edu/~c/fall2023/hist387_syl.pdf", "https://mason.gmu.edu/~d/csi-899/syllabus.pdf",
+            "https://mason.gmu.edu/~e/room101.pdf"]
+    missing = {"CSI 899", "HIST 387", "MATH 999"}
+    assert sorted(urls, key=lambda url: discover.reading_rank(url, missing)) == [urls[2], urls[3], urls[1], urls[4], urls[0]]
+
+
+def test_without_a_coverage_report_the_order_stays():
+    assert {discover.reading_rank(url, set()) for url in ("https://a.edu/math113.pdf", "https://a.edu/x.pdf")} == {1}
