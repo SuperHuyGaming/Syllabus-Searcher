@@ -3,8 +3,8 @@
 Test data: SyllabusQA (Fernandez, Scarlatos and Lan, ACL 2024), 5,078 questions people wrote about 63 real
 syllabi, with the answers marked in the text. Its train, validation and test sets share no syllabus.
 
-    python passage_search.py --data SyllabusQA --out results            # compare the ready-made models
-    python passage_search.py --data SyllabusQA --out results --seed 1   # also fine-tune one on the train set
+    python passage_search.py --data SyllabusQA --out results            # the ready-made models
+    python passage_search.py --data SyllabusQA --out results --seed 1   # the embedder fine-tuned on the train set
 
 Settings are chosen on the validation set only. The test set is scored for the report, never to pick anything.
 """
@@ -20,7 +20,10 @@ import passages as p
 
 EMBEDDER = "BAAI/bge-small-en-v1.5"  # 384 numbers a vector, MIT license
 ASK = "Represent this sentence for searching relevant passages: "  # what its authors say to put before a question
-RERANKER = "cross-encoder/ms-marco-MiniLM-L6-v2"
+RERANKERS = {
+    "small": "cross-encoder/ms-marco-MiniLM-L6-v2",  # 23 million weights
+    "large": "BAAI/bge-reranker-base",  # 278 million; the one Cloudflare hosts, so the one the site could use
+}
 RERANK_TOP = 10
 SPANS = [f"answer_span_{i}" for i in range(1, 6)]
 
@@ -129,7 +132,7 @@ def fine_tune(questions, texts, seed):
     return model, len(rows["anchor"])
 
 
-def compare(searcher, questions, models, reranker):
+def compare(searcher, questions, label, model, rerankers):
     """Every way's ranking for these questions, and how many milliseconds a question took."""
     out, took = {}, {}
 
@@ -138,12 +141,15 @@ def compare(searcher, questions, models, reranker):
         out[name] = make()
         took[name] = 1000 * (time.perf_counter() - start) / len(questions)
 
-    timed("keyword (BM25)", lambda: searcher.keyword(questions))
-    for label, model in models.items():
-        timed(f"meaning ({label})", lambda: searcher.meaning(model, questions))
-        timed(f"both ({label})", lambda: [p.fuse(pair) for pair in zip(out["keyword (BM25)"], out[f"meaning ({label})"])])
-        timed(f"both + reranker ({label})", lambda: searcher.rerank(reranker, questions, out[f"both ({label})"]))
-    timed("keyword + reranker", lambda: searcher.rerank(reranker, questions, out["keyword (BM25)"]))
+    keyword, meaning, both = "keyword (BM25)", f"meaning ({label})", f"both ({label})"
+    timed(keyword, lambda: searcher.keyword(questions))
+    timed(meaning, lambda: searcher.meaning(model, questions))
+    timed(both, lambda: [p.fuse(pair) for pair in zip(out[keyword], out[meaning])])
+    for size, reranker in rerankers.items():
+        if size == "small":  # the large one takes many minutes here, so it only gets the ranking the site can make
+            timed(f"{both} + {size} reranker", lambda: searcher.rerank(reranker, questions, out[both]))
+        if label == "ready-made":  # the same for every seed, so once is enough
+            timed(f"{keyword} + {size} reranker", lambda: searcher.rerank(reranker, questions, out[keyword]))
     return out, took
 
 
@@ -151,7 +157,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--seed", type=int, help="also fine-tune the embedder, with this random seed")
+    ap.add_argument("--seed", type=int, help="fine-tune the embedder with this random seed")
     args = ap.parse_args()
 
     from sentence_transformers import CrossEncoder, SentenceTransformer
@@ -159,29 +165,33 @@ def main():
     syllabi = read_syllabi(args.data)
     chunks = {name: p.chunk(text) for name, text in syllabi.items()}
     texts = {name: [syllabi[name][a:b] for a, b in spans] for name, spans in chunks.items()}
-    report = {"seed": args.seed, "embedder": EMBEDDER, "reranker": RERANKER, "data": {}, "results": {}}
+    report = {"seed": args.seed, "embedder": EMBEDDER, "rerankers": RERANKERS, "data": {}, "results": {}}
     data = {s: read_questions(args.data, s, chunks, syllabi, report["data"]) for s in ("train", "val", "test")}
     report["pieces_per_syllabus"] = float(np.mean([len(t) for t in texts.values()]))
     print(json.dumps(report["data"], indent=1), flush=True)
 
-    models = {"ready-made": SentenceTransformer(EMBEDDER, device="cpu")}
-    if args.seed is not None:
+    if args.seed is None:
+        label, model = "ready-made", SentenceTransformer(EMBEDDER, device="cpu")
+        rerankers = {size: CrossEncoder(name, device="cpu") for size, name in RERANKERS.items()}
+    else:
         start = time.perf_counter()
-        models["fine-tuned"], report["training_pairs"] = fine_tune(data["train"], texts, args.seed)
+        label = "fine-tuned"
+        model, report["training_pairs"] = fine_tune(data["train"], texts, args.seed)
         report["training_minutes"] = (time.perf_counter() - start) / 60
-    reranker = CrossEncoder(RERANKER, device="cpu")
+        rerankers = {"small": CrossEncoder(RERANKERS["small"], device="cpu")}
 
     searcher = Searcher(texts)
     for split in ("val", "test"):
         questions = data[split]
-        rankings, took = compare(searcher, questions, models, reranker)
+        rankings, took = compare(searcher, questions, label, model, rerankers)
         report["results"][split] = {
             name: {"ms_per_question": took[name], "scores": [p.score(r, q["gold"]) for r, q in zip(ranks, questions)]}
             for name, ranks in rankings.items()
         }
-        report["results"][split + "_questions"] = [{"syllabus": q["syllabus"], "type": q["type"]} for q in questions]
+        report[split + "_questions"] = [{"syllabus": q["syllabus"], "type": q["type"]} for q in questions]
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / f"seed-{args.seed}.json").write_text(json.dumps(report), encoding="utf-8")
+    name = "ready-made" if args.seed is None else f"seed-{args.seed}"
+    (args.out / f"{name}.json").write_text(json.dumps(report), encoding="utf-8")
 
 
 if __name__ == "__main__":

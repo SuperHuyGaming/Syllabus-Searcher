@@ -17,11 +17,12 @@ concurrency:
 jobs:
   passage-search:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        seed: [1, 2, 3]
+        # The first run has the ready-made models; the others each train one from a different random start.
+        run: [ready-made, 1, 2, 3]
     defaults:
       run:
         working-directory: ml
@@ -39,10 +40,10 @@ jobs:
           repository: umass-ml4ed/SyllabusQA
           ref: 969f807bc29b5bb1af58e7aad387162f862cb253
           path: ml/SyllabusQA
-      - run: python passage_search.py --data SyllabusQA --out results --seed ${{ matrix.seed }}
+      - run: python passage_search.py --data SyllabusQA --out results ${{ matrix.run != 'ready-made' && format('--seed {0}', matrix.run) || '' }}
       - uses: actions/upload-artifact@v7
         with:
-          name: seed-${{ matrix.seed }}
+          name: run-${{ matrix.run }}
           path: ml/results
           retention-days: 30
 

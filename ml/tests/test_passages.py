@@ -87,10 +87,15 @@ def test_summary_picks_the_winner_on_validation_not_on_test():
         "data": {"test": {"scored": 4, "syllabi": 2}},
         "pieces_per_syllabus": 9,
         "results": {
-            "val": {"keyword (BM25)": scores(3), "x": scores(1), "y": scores(2)}, "val_questions": questions,
-            "test": {"keyword (BM25)": scores(4), "x": scores(2), "y": scores(1)}, "test_questions": questions,
+            "val": {"keyword (BM25)": scores(3), "x": scores(1), "y": scores(2)},
+            "test": {"keyword (BM25)": scores(4), "x": scores(2), "y": scores(1)},
         },
+        "test_questions": questions,
     }
-    text = summary([run, run])
+    tuned = {**run, "training_pairs": 5, "training_minutes": 1.0, "results": {
+        split: {"keyword (BM25)": ways["keyword (BM25)"], "z (fine-tuned)": scores(5)} for split, ways in run["results"].items()
+    }}
+    text = summary([run, tuned])
     assert "**x** (best on validation)" in text and "**y**" not in text
     assert "mrr@10: +25.0 (+25.0 to +25.0) points" in text
+    assert "average 1 training runs" in text and "z (fine-tuned)" in text
