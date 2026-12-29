@@ -52,6 +52,11 @@ export default function Privacy() {
             <strong>How long:</strong> the records used to count unique visitors are deleted automatically after about
             40 days; only daily and monthly totals are kept.
           </li>
+          <li>
+            <strong>Questions about a course:</strong> an AI model run by Cloudflare, which hosts part of this site, reads
+            your question to find the right part of a syllabus. The answer is kept for about an hour so the next person
+            gets it faster, without anything about who asked.
+          </li>
         </Box>
         <Paper variant="outlined" sx={{ p: 2.5 }}>
           <Stack spacing={1.5}>
