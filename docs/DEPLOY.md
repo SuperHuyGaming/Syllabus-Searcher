@@ -160,7 +160,7 @@ GitHub turns off scheduled workflows in a repo with no commits for 60 days. If t
 |---|---|---|
 | Lambda | 1M requests, 400k GB-seconds a month (shared by both stacks) | CloudFront shares course pages for a minute and files forever |
 | DynamoDB | 25 read and 25 write units, 25 GB | Each stack's table is provisioned at 5/5 (10/10 total), so it slows down instead of billing |
-| Cloudflare Workers AI (questions about a course) | 10,000 neurons a day, thousands of questions | Past it the model only answers with an error on the Workers Free plan, and visitors get the keyword order |
+| Cloudflare Workers AI (questions about a course) | 10,000 neurons a day, thousands of questions | The API takes at most 300 new questions an hour (`api/src/routes/courses.js`), under the allowance |
 | CloudFront Free plan | $0 a month, no overage | Flat rate |
 | CloudWatch Logs | 5 GB | Logs are kept for 7 days |
 | Atlas M0 / Supabase / Azure F0 | Free tiers | Files capped at 4 MB; Azure reads the first pages only |

@@ -464,6 +464,13 @@ describe('catalog routes', () => {
     expect(res.statusCode).toBe(429);
     expect(deps.catalog.hitRateLimit).toHaveBeenCalledWith(expect.stringMatching(/^ask:[a-f0-9]{64}$/), 150);
     expect(deps.search.courseTexts).not.toHaveBeenCalled();
+
+    // And everyone together, so the model never goes past its free allowance.
+    deps.catalog.hitRateLimit.mockImplementation(async (key) => key !== 'ask:all');
+    const busy = await createApp(deps)(event('GET', '/api/courses/CS310/passages', { query: { q: 'final exam' } }));
+    expect(busy.statusCode).toBe(429);
+    expect(deps.catalog.hitRateLimit).toHaveBeenCalledWith('ask:all', 300);
+    expect(deps.search.courseTexts).not.toHaveBeenCalled();
   });
 
   test('validates the course code and question length for passages', async () => {
