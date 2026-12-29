@@ -6,6 +6,7 @@ const { courseFromPath } = require('../lib/details');
 const { mergeCourses, mergeCourse } = require('../lib/courselist');
 const { groupByProfessor, professorSlug } = require('../lib/professors');
 const { buildSitemap, newerIso, resolveSiteUrl } = require('../lib/sitemap');
+const { topPassages } = require('../lib/passages');
 
 // Browsers re-check every time (max-age=0), so an admin's approve or edit shows up
 // on the next page load. CloudFront shares one copy for up to a minute, which keeps
@@ -193,6 +194,19 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
           { dept, display: bare, school, name: info?.name || bare, courses: mergeCourses(listed, official, latestByCode) },
           CATALOG_CACHE
         );
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/courses\/([^/]+)\/passages$/,
+      async handler({ params, query }) {
+        const code = courseFromPath(params[0]);
+        const q = String(query.q || '').trim();
+        if (q.length < 3) throw new HttpError(400, 'Type at least 3 characters');
+        if (q.length > 200) throw new HttpError(400, 'Question is limited to 200 characters');
+        const docs = search?.courseTexts ? await search.courseTexts(code) : [];
+        const passages = docs.length ? topPassages(q, docs) : [];
+        return json(200, { code, query: q, passages }, CATALOG_CACHE);
       },
     },
     {

@@ -19,6 +19,7 @@ import {
 	topicFromPath,
 	topicMeta,
 } from './meta.js';
+import { isPassages, rerank } from './rerank.js';
 import { dispatchScrapes } from './scheduler.js';
 
 const API_TIMEOUT_MS = 1500; // a slow API never holds up the page: it goes out with the generic title
@@ -79,6 +80,7 @@ export default {
 			out.headers.set('location', `https://${url.hostname}${location.slice(origin.length + 8)}`);
 		}
 
+		if (request.method === 'GET' && isPassages(url.pathname)) return rerank(out, env.AI);
 		// API responses are data and files, not app pages. Some syllabi are HTML and must arrive as they are.
 		if (url.pathname.startsWith('/api/')) return out;
 

@@ -90,6 +90,32 @@ function createSearch({ db, textDb } = {}) {
       }));
     },
 
+    // The newest syllabus texts of one course, for passage ranking (lib/passages.js). The limit keeps a popular
+    // course from using up the free database's transfer allowance. Index: store.py, index_text.
+    async courseTexts(code, { limit = 20 } = {}) {
+      const collection = (await database()).collection('syllabus_text');
+      const docs = await collection
+        .find(
+          { codes: code, text: { $type: 'string', $ne: '' } },
+          { projection: { title: 1, termKey: 1, termLabel: 1, section: 1, instructors: 1, text: 1 } }
+        )
+        .sort({ termKey: -1 })
+        .limit(limit)
+        .toArray();
+
+      return docs
+        .filter((d) => typeof d.text === 'string' && d.text.trim().length > 0)
+        .map(({ _id, title, termKey, termLabel, section, instructors, text }) => ({
+          fileId: _id,
+          title,
+          termKey,
+          termLabel,
+          section,
+          instructors,
+          text,
+        }));
+    },
+
     // Course codes that currently point at this file in the search index, or [] if none.
     async codesForFile(fileId) {
       const collection = (await database()).collection('syllabus_text');

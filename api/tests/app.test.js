@@ -131,7 +131,12 @@ function fakes() {
     checkUpload: jest.fn().mockResolvedValue(AI),
     virusScan: jest.fn().mockResolvedValue({ status: 'not-scanned' }),
     summarize: jest.fn().mockResolvedValue(SUMMARY_RESULT),
-    search: { search: jest.fn(), refresh: jest.fn().mockResolvedValue(), codesForFile: jest.fn().mockResolvedValue([]) },
+    search: {
+      search: jest.fn(),
+      courseTexts: jest.fn().mockResolvedValue([]),
+      refresh: jest.fn().mockResolvedValue(),
+      codesForFile: jest.fn().mockResolvedValue([]),
+    },
   };
 }
 
@@ -399,6 +404,71 @@ describe('catalog routes', () => {
     const app = createApp({ ...fakes(), search: { search: jest.fn() } });
     expect((await app(event('GET', '/api/search', { query: { q: 'a' } }))).statusCode).toBe(400);
     expect((await app(event('GET', '/api/search', { query: { q: 'x'.repeat(101) } }))).statusCode).toBe(400);
+  });
+
+  test('returns ranked passages for a course, including other schools, with CATALOG_CACHE', async () => {
+    const deps = fakes();
+    deps.search.courseTexts.mockResolvedValue([
+      {
+        fileId: FILE_ID,
+        title: 'Data Structures',
+        termKey: '2025-3',
+        termLabel: 'Fall 2025',
+        section: '001',
+        instructors: ['Ada Lovelace'],
+        text: 'Late work policy: homework loses 10% per day.',
+      },
+      {
+        fileId: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+        title: 'Data Structures',
+        termKey: '2024-3',
+        termLabel: 'Fall 2024',
+        section: '002',
+        instructors: ['Grace Hopper'],
+        text: 'Office hours are in Engineering 4456 on Mondays.',
+      },
+    ]);
+
+    const res = await createApp(deps)(event('GET', '/api/courses/CS%20310/passages', { query: { q: ' late policies ' } }));
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['Cache-Control']).toBe('public, max-age=0, s-maxage=60');
+    expect(deps.search.courseTexts).toHaveBeenCalledWith('CS310');
+    expect(parse(res)).toEqual({
+      code: 'CS310',
+      query: 'late policies',
+      passages: [
+        {
+          fileId: FILE_ID,
+          title: 'Data Structures',
+          termKey: '2025-3',
+          termLabel: 'Fall 2025',
+          section: '001',
+          instructors: ['Ada Lovelace'],
+          text: 'Late work policy: homework loses 10% per day.',
+          score: expect.any(Number),
+        },
+      ],
+    });
+
+    deps.search.courseTexts.mockResolvedValue([]);
+    const unc = await createApp(deps)(event('GET', '/api/courses/unc%3ACOMP%20110/passages', { query: { q: 'grading scale' } }));
+    expect(unc.statusCode).toBe(200);
+    expect(deps.search.courseTexts).toHaveBeenCalledWith('unc:COMP110');
+    expect(parse(unc)).toEqual({ code: 'unc:COMP110', query: 'grading scale', passages: [] });
+  });
+
+  test('validates the course code and question length for passages', async () => {
+    const deps = fakes();
+    const app = createApp(deps);
+    expect((await app(event('GET', '/api/courses/CS310/passages'))).statusCode).toBe(400);
+    expect((await app(event('GET', '/api/courses/CS310/passages', { query: { q: '  ab  ' } }))).statusCode).toBe(400);
+    expect((await app(event('GET', '/api/courses/CS310/passages', { query: { q: 'x'.repeat(201) } }))).statusCode).toBe(400);
+    expect((await app(event('GET', '/api/courses/%ZZ/passages', { query: { q: 'late work' } }))).statusCode).toBe(400);
+    expect(deps.search.courseTexts).not.toHaveBeenCalled();
+
+    // Boundary lengths (3 and 200) are accepted.
+    expect((await app(event('GET', '/api/courses/CS310/passages', { query: { q: 'abc' } }))).statusCode).toBe(200);
+    expect((await app(event('GET', '/api/courses/CS310/passages', { query: { q: 'x'.repeat(200) } }))).statusCode).toBe(200);
   });
 
   test('serves a syllabus file as base64', async () => {

@@ -413,7 +413,7 @@ describe('Course page extras (freshness, share, prerequisites, PDF preview)', ()
     renderCourse('CS211');
     expect(await screen.findByText('Latest: Fall 2024')).toBeInTheDocument();
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(['Fall 2024', 'Unknown term']);
+    expect(headings).toEqual(['Ask about CS 211', 'Fall 2024', 'Unknown term']);
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Term' }));
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
     expect(options).toEqual(['All terms', 'Fall 2024', 'Unknown term']);

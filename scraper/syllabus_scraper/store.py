@@ -626,6 +626,8 @@ class Store:
         collection = self.text_db["syllabus_text"]
         collection.create_index([("codes", "text"), ("title", "text"), ("text", "text")],
                                 weights={"codes": 10, "title": 5, "text": 1}, name="search")
+        # One course's newest texts, for questions about it (api/src/repos/search.js: courseTexts).
+        collection.create_index([("codes", 1), ("termKey", -1)], name="course")
         done = set() if reindex else {doc["_id"] for doc in collection.find({}, {"_id": 1})}
 
         count = 0
