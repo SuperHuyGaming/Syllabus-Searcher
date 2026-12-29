@@ -43,7 +43,7 @@ export default function AskCourse({ code, display, offerings, onPreview }) {
   return (
     <Card component="section" aria-labelledby="ask-heading" sx={{ mb: { xs: 2, sm: 3 }, p: { xs: 2, sm: 2.5 } }}>
       <Typography id="ask-heading" variant="h6" component="h2">
-        Ask about {display}
+        Ask about this course
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         See what past syllabi say, in their own words.

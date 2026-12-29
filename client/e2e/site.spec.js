@@ -94,7 +94,7 @@ test('a course page links back to its department', async ({ page }) => {
 test('course page groups syllabi by term, newest first', async ({ page }, testInfo) => {
   await page.goto('/courses/CS310');
   const terms = page.getByRole('heading', { level: 2 });
-  await expect(terms).toHaveText(['Ask about CS 310', 'Fall 2024', 'Spring 2023']);
+  await expect(terms).toHaveText(['Ask about this course', 'Fall 2024', 'Spring 2023']);
 
   const views = page.getByRole('link', { name: 'View syllabus' });
   await expect(views.first()).toHaveAttribute('href', `/api/syllabi/${FILE_A}`);
@@ -198,7 +198,7 @@ test('filter a course by professor', async ({ page }, testInfo) => {
   await page.getByLabel('Professor', { exact: true }).click();
   await page.getByRole('option', { name: 'Masri, W' }).click();
 
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Ask about CS 310', 'Fall 2024']);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Ask about this course', 'Fall 2024']);
   await expect(page.getByRole('link', { name: 'View syllabus' })).toHaveCount(1);
 });
 
