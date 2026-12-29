@@ -57,7 +57,7 @@ HOSTS = [
     # "-Accessible" files.
     "webdocs.gmu.edu",
     "people-ece.vse.gmu.edu",
-    "mason.gmu.edu", "mymasonportal.gmu.edu", "chhs.gmu.edu", "publichealth.gmu.edu", "nursing.gmu.edu",
+    "mason.gmu.edu", "chhs.gmu.edu", "publichealth.gmu.edu", "nursing.gmu.edu",
     "civil.gmu.edu", "statistics.gmu.edu", "law.gmu.edu", "business.gmu.edu", "som.gmu.edu",
     "cvpa.gmu.edu", "music.gmu.edu", "soa.gmu.edu", "art.gmu.edu", "dance.gmu.edu", "theater.gmu.edu", "honors.gmu.edu",
     "english.gmu.edu", "history.gmu.edu", "economics.gmu.edu", "philosophy.gmu.edu", "psychology.gmu.edu",
@@ -303,8 +303,10 @@ COURSE_SITES = {
     "https://vadimsokolov.github.io/courses/610.html": ("OR610", "Spring 2022"),
     "https://vadimsokolov.github.io/courses/664.html": ("SYST664 OR664", "Spring 2025"),
 }
-# Sites other sources already read; their files would only be read twice.
+# Sites other sources already read; their files would only be read twice. And the old course portal, whose robots.txt
+# said "Disallow: /" (checked in the archive's copies of 2021 and 2023); saved syllabi from it stay.
 SKIP_HOSTS = {
+    "mymasonportal.gmu.edu",
     "cs.gmu.edu", "cehd.gmu.edu", "education.gmu.edu", "science.gmu.edu", "math.gmu.edu", "binf.gmu.edu",
     "ece.gmu.edu", "ite.gmu.edu", "ist.gmu.edu", "www3.gmu.edu", "catalog.gmu.edu",
     "coscc.science.gmu.edu", "masonkorea.gmu.edu", "registrar.gmu.edu", "stearnscenter.gmu.edu",
