@@ -29,6 +29,8 @@ export const api = {
   // One school's courses whose code or title matches, e.g. "math 2" or "data struct".
   findCourses: (q, school) => json(`/courses?${withSchool({ q }, school)}`),
   course: (code) => json(`/courses/${encodeURIComponent(code)}`),
+  // The parts of a course's syllabi that best fit a question.
+  passages: (code, q) => json(`/courses/${encodeURIComponent(code)}/passages?${new URLSearchParams({ q })}`),
   professors: (school) => json(`/professors?${withSchool({}, school)}`),
   // Names, links and course codes only, for search suggestions.
   // One professor's page: just that professor, not the whole list.

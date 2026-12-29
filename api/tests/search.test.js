@@ -127,6 +127,74 @@ describe('codesForFile', () => {
   });
 });
 
+describe('courseTexts', () => {
+  function mockFind(docs) {
+    const toArray = jest.fn(async () => docs);
+    const limit = jest.fn(() => ({ toArray }));
+    const sort = jest.fn(() => ({ limit }));
+    const find = jest.fn(() => ({ sort }));
+    return { col: { find }, find, sort, limit, toArray };
+  }
+
+  test('fetches newest syllabi first, projects only passage fields, and drops empty text', async () => {
+    const { col, find, sort, limit } = mockFind([
+      {
+        _id: 'f2',
+        codes: ['CS310'],
+        title: 'Data Structures',
+        topic: 'Extra Field',
+        termKey: '2026-3',
+        termLabel: 'Fall 2026',
+        section: '001',
+        instructors: ['Ada Lovelace'],
+        text: 'Late work loses 10% per day.',
+      },
+      { _id: 'f3', codes: ['CS310'], title: 'Data Structures', termKey: '2025-3', text: '' },
+      { _id: 'f4', codes: ['CS310'], title: 'Data Structures', termKey: '2025-1', text: '   \n\t  ' },
+      { _id: 'f5', codes: ['CS310'], title: 'Data Structures', termKey: '2024-3' },
+    ]);
+    const search = createSearch({ db: { collection: () => col } });
+    const docs = await search.courseTexts('CS310');
+
+    expect(find).toHaveBeenCalledWith(
+      { codes: 'CS310', text: { $type: 'string', $ne: '' } },
+      { projection: { title: 1, termKey: 1, termLabel: 1, section: 1, instructors: 1, text: 1 } }
+    );
+    expect(sort).toHaveBeenCalledWith({ termKey: -1 });
+    expect(limit).toHaveBeenCalledWith(20);
+
+    // The next question about the same course doesn't read the texts again, until they may have changed.
+    await search.courseTexts('CS310');
+    expect(find).toHaveBeenCalledTimes(1);
+    const later = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60 * 1000);
+    await search.courseTexts('CS310');
+    later.mockRestore();
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(docs).toEqual([
+      {
+        fileId: 'f2',
+        title: 'Data Structures',
+        termKey: '2026-3',
+        termLabel: 'Fall 2026',
+        section: '001',
+        instructors: ['Ada Lovelace'],
+        text: 'Late work loses 10% per day.',
+      },
+    ]);
+  });
+
+  test('honors a custom limit and prefixed school codes', async () => {
+    const { col, find, limit } = mockFind([]);
+    const search = createSearch({ textDb: { collection: () => col } });
+    expect(await search.courseTexts('unc:COMP110', { limit: 15 })).toEqual([]);
+    expect(find).toHaveBeenCalledWith(
+      expect.objectContaining({ codes: 'unc:COMP110' }),
+      expect.any(Object)
+    );
+    expect(limit).toHaveBeenCalledWith(15);
+  });
+});
+
 describe('text cluster selection', () => {
   function makeCollection(docs = []) {
     return {

@@ -1,8 +1,7 @@
-const crypto = require('node:crypto');
-const config = require('../config');
-const { json, header, bodyJson, clientIp, HttpError } = require('../lib/http');
+const { json, header, bodyJson, HttpError } = require('../lib/http');
 const { normalizeCourse, displayCourse, schoolOf, DEFAULT_SCHOOL } = require('../lib/terms');
 const { courseFromPath } = require('../lib/details');
+const { limitVisitor } = require('../lib/visitorlimit');
 const { REASONS } = require('../repos/feedback');
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -70,13 +69,7 @@ module.exports = ({ feedback, catalog, departments, uploads }) => {
     return email;
   }
 
-  // Per visitor, hashed like uploads (routes/uploads.js), so no IP address is stored.
-  async function limit(event, kind, max) {
-    const ipHash = crypto.createHash('sha256').update(config.ipHashSalt + clientIp(event, config.proxySecret)).digest('hex');
-    if (!(await catalog.hitRateLimit(`${kind}:${ipHash}`, max))) {
-      throw new HttpError(429, 'Too many in a short time. Try again in an hour.');
-    }
-  }
+  const limit = (event, kind, max) => limitVisitor(catalog, event, kind, max);
 
   function courseCode(raw) {
     const code = normalizeCourse(String(raw || ''));

@@ -200,6 +200,10 @@ export async function mockApi(page, { onUpload, onBugReport } = {}) {
       .flat()
       .find((c) => !['CS310', 'CS105'].includes(c.code) && [c.code, encodeURIComponent(c.code)].some((x) => path === '/api/courses/' + x));
     if (other) return route.fulfill(json(catalogCourse(other)));
+    if (path === '/api/courses/CS310/passages') {
+      const from = { fileId: FILE_A, termKey: '2024-3', termLabel: 'Fall 2024', section: '001', instructors: ['Russell, K'] };
+      return route.fulfill(json({ code: 'CS310', passages: [{ ...from, text: 'The final exam is on December 12 and counts for 30%.' }] }));
+    }
     if (path === '/api/courses/CS310') return route.fulfill(json(cs310));
     if (path === '/api/courses/CS105') return route.fulfill(json(cs105));
     if (path.startsWith('/api/courses/')) return route.fulfill(json({ error: 'No syllabi found for CS999' }, 404));
