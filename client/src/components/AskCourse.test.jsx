@@ -49,6 +49,19 @@ test('previews a PDF and links to a syllabus the page cannot show', async () => 
   expect(screen.getByRole('link', { name: 'Open the syllabus: Prof 2 · Fall 2025' })).toHaveAttribute('href', '/api/syllabi/f2');
 });
 
+test('a long part shows the lines that matter first', async () => {
+  const filler = 'Read the book each week. '.repeat(30);
+  api.passages.mockResolvedValueOnce({ passages: [{ ...passage(1), text: `${filler}The final exam is on May 12. ${filler}` }] });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Is there a final exam?' }));
+  const more = await screen.findByRole('button', { name: 'More' });
+  const quote = document.querySelector('blockquote');
+  expect(quote.textContent).toMatch(/^… The final exam is on May 12\./);
+  fireEvent.click(more);
+  expect(quote.textContent.length).toBeGreaterThan(1400);
+  expect(screen.getByRole('button', { name: 'Less' })).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('says so when nothing fits, and shows an error', async () => {
   api.passages.mockResolvedValueOnce({ passages: [] }).mockRejectedValueOnce(new Error('Try again later'));
   show();
