@@ -4,7 +4,7 @@ name: ML experiments
 
 on:
   pull_request:
-    paths: ['ml/**', '.github/workflows/ml.yml']
+    paths: ['ml/**', '!ml/**/*.md', '.github/workflows/ml.yml']
   workflow_dispatch:
 
 permissions:
