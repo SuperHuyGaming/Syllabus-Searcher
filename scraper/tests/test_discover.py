@@ -1048,3 +1048,8 @@ def test_files_named_after_a_missing_course_are_read_first():
 
 def test_without_a_coverage_report_the_order_stays():
     assert {discover.reading_rank(url, set()) for url in ("https://a.edu/math113.pdf", "https://a.edu/x.pdf")} == {1}
+
+
+def test_the_old_course_portal_is_left_alone():
+    assert not discover.wanted("https://mymasonportal.gmu.edu/bbcswebdav/orgs/X/GOVT-319-001-FA-23.pdf")
+    assert discover.wanted("https://mason.gmu.edu/~a/GOVT-319-001-FA-23.pdf")
