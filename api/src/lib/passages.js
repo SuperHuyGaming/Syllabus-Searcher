@@ -152,7 +152,16 @@ function fingerprint(text) {
   return text.toLowerCase().replace(NON_ALNUM, '');
 }
 
-function topPassages(question, docs, { limit = 10, perFile = 2 } = {}) {
+// Pieces overlap, so most start inside a word. A quote shouldn't.
+function wholeWords(text, start, end) {
+  const piece = text.slice(start, end);
+  const cut = start > 0 && /\S/.test(text[start - 1]) ? piece.search(/\s/) : 0;
+  return piece.slice(Math.max(cut, 0)).trim();
+}
+
+// More than anyone reads: by keyword alone the answer is often not in the first few of 20 syllabi, so the
+// model that orders them (proxy/src/rerank.js) gets a choice and keeps the best.
+function topPassages(question, docs, { limit = 20, perFile = 2 } = {}) {
   if (!docs.length || limit <= 0 || perFile <= 0) return [];
 
   const pieceTexts = [];
@@ -161,7 +170,7 @@ function topPassages(question, docs, { limit = 10, perFile = 2 } = {}) {
     const { text, ...meta } = doc;
     if (!text) continue;
     for (const [start, end] of chunk(text)) {
-      pieceTexts.push(text.slice(start, end).trim());
+      pieceTexts.push(wholeWords(text, start, end));
       pieceMeta.push(meta);
     }
   }

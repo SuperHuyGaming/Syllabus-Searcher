@@ -149,6 +149,13 @@ describe('topPassages', () => {
     expect(topPassages('late policy', [])).toEqual([]);
   });
 
+  test('a quote never starts inside a word', () => {
+    const text = `${'overview '.repeat(120)}The final exam is on May 12. ${'schedule '.repeat(20)}`;
+    const [first] = topPassages('final exam', [{ fileId: 'f1', text }], { limit: 1 });
+    expect(first.text).toMatch(/^(overview|The) /);
+    expect(first.text).toContain('The final exam is on May 12.');
+  });
+
   test('keeps at most perFile pieces per file and respects limit', () => {
     const makeSection = (label) => `${label}: midterm exam grading policy. ${'filler '.repeat(140)}`;
     const docs = [
@@ -217,7 +224,7 @@ describe('topPassages', () => {
     const elapsedMs = performance.now() - start;
 
     expect(results.length).toBeGreaterThan(0);
-    expect(results.length).toBeLessThanOrEqual(10);
+    expect(results.length).toBeLessThanOrEqual(20);
     expect(results[0].text).toContain('Late policy');
     expect(elapsedMs).toBeLessThan(300);
   });

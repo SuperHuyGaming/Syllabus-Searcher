@@ -30,9 +30,9 @@ const SITEMAP_WAIT_MS = 8000;
 // A campus shares a few addresses, so this is generous. Questions already answered this hour don't count:
 // Cloudflare keeps those (proxy/src/rerank.js).
 const QUESTIONS_PER_HOUR = 150;
-// Everyone together. A question costs the model about one neuron, so a full day at this rate stays under
+// Everyone together. A question costs the model about two neurons, so a full day at this rate stays under
 // Cloudflare's 10,000 free ones whatever plan the account is on.
-const ALL_QUESTIONS_PER_HOUR = 300;
+const ALL_QUESTIONS_PER_HOUR = 200;
 // File ids never get reused, so a syllabus file can be cached forever.
 const FILE_CACHE = { 'Cache-Control': 'public, max-age=31536000, immutable' };
 // Link-only redirects use a short cache so removals or link changes take effect quickly.
