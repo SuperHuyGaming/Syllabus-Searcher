@@ -19,7 +19,7 @@ import {
 	topicFromPath,
 	topicMeta,
 } from './meta.js';
-import { isPassages, rerank } from './rerank.js';
+import { isPassages, orderedPassages, questionSearch } from './rerank.js';
 import { dispatchScrapes } from './scheduler.js';
 
 const API_TIMEOUT_MS = 1500; // a slow API never holds up the page: it goes out with the generic title
@@ -37,7 +37,7 @@ export default {
 		ctx.waitUntil(dispatchScrapes(controller.cron, env));
 	},
 
-	async fetch(request, env) {
+	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
 		const origin = env.ORIGINS?.[url.hostname];
 		if (!origin) return new Response('Unknown host', { status: 404 });
@@ -56,6 +56,15 @@ export default {
 		if (isAppPage(url.pathname)) {
 			headers.delete('if-none-match');
 			headers.delete('if-modified-since');
+		}
+
+		if (request.method === 'GET' && isPassages(url.pathname)) {
+			const path = url.pathname + questionSearch(url.searchParams);
+			return orderedPassages(
+				`https://${url.hostname}${path}`,
+				() => fetch(`https://${origin}${path}`, { headers, redirect: 'manual', cache: 'no-store' }),
+				{ ai: env.AI, cache: globalThis.caches?.default, ctx },
+			);
 		}
 
 		// One string, not new URL(path, base): there, a path starting with "//" replaces the host.
@@ -80,7 +89,6 @@ export default {
 			out.headers.set('location', `https://${url.hostname}${location.slice(origin.length + 8)}`);
 		}
 
-		if (request.method === 'GET' && isPassages(url.pathname)) return rerank(out, env.AI);
 		// API responses are data and files, not app pages. Some syllabi are HTML and must arrive as they are.
 		if (url.pathname.startsWith('/api/')) return out;
 

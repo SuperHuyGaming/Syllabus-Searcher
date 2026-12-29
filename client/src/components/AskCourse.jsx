@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Box, Button, Card, Chip, InputAdornment, Link, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Chip, InputAdornment, Link, Stack, TextField, Typography, useMediaQuery } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
 import Highlight, { searchTerms } from './Highlight';
 import { api, syllabusUrl } from '../api';
@@ -20,7 +21,8 @@ export default function AskCourse({ code, display, offerings, onPreview }) {
   const [draft, setDraft] = useState('');
   const [question, setQuestion] = useState('');
   const [all, setAll] = useState(false);
-  const { data, isFetching, error } = useQuery({
+  const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'));
+  const { data, isFetching, error, refetch } = useQuery({
     queryKey: ['passages', code, question],
     queryFn: () => api.passages(code, question),
     enabled: question.length >= 3,
@@ -28,8 +30,11 @@ export default function AskCourse({ code, display, offerings, onPreview }) {
   if (offerings.length === 0) return null;
 
   const ask = (text) => {
+    const trimmed = text.trim();
     setDraft(text);
-    setQuestion(text.trim());
+    if (trimmed.length < 3) return;
+    if (trimmed === question && error) refetch();
+    setQuestion(trimmed);
     setAll(false);
   };
   const passages = data?.passages || [];
@@ -97,8 +102,8 @@ export default function AskCourse({ code, display, offerings, onPreview }) {
         {data && !isFetching && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
             {passages.length
-              ? 'The parts that fit best. Rules change by term and professor, so check the newest syllabus.'
-              : 'No syllabus on file for this course mentions that. Try other words.'}
+              ? `What fits “${question}” best. Rules change by term and professor, so check the newest syllabus.`
+              : `No syllabus on file for this course mentions “${question}”. Try other words.`}
           </Typography>
         )}
       </Box>
@@ -110,6 +115,7 @@ export default function AskCourse({ code, display, offerings, onPreview }) {
             terms={terms}
             offering={offerings.find((o) => o.fileId === passage.fileId)}
             onPreview={onPreview}
+            isPhone={isPhone}
           />
         ))}
       {!isFetching && !all && passages.length > FIRST && (
@@ -121,20 +127,21 @@ export default function AskCourse({ code, display, offerings, onPreview }) {
   );
 }
 
-function Passage({ passage, terms, offering, onPreview }) {
+function Passage({ passage, terms, offering, onPreview, isPhone }) {
   const label = [passage.instructors?.join(', '), passage.termLabel, passage.section && `Section ${passage.section}`]
     .filter(Boolean)
     .join(' · ');
   const fileId = offering && previewFileId(offering);
   const open = fileId
     ? { component: 'button', type: 'button', onClick: () => onPreview({ fileId, offering }) }
-    : { href: syllabusUrl(passage.fileId), target: '_blank', rel: 'noopener' };
+    : // Phones open it in the same tab, so Back returns to the course (as in SyllabusButtons).
+      { href: syllabusUrl(passage.fileId), ...(!isPhone && { target: '_blank', rel: 'noopener' }) };
   return (
     <Box sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}>
       <Link
         {...open}
         aria-label={`Open the syllabus: ${label || 'unnamed'}`}
-        sx={{ fontWeight: 600, fontSize: '0.95rem', textAlign: 'left', minHeight: { xs: 44, sm: 0 } }}
+        sx={{ fontWeight: 600, fontSize: '0.95rem', textAlign: 'left', display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, sm: 0 } }}
       >
         {label || 'Open the syllabus'}
       </Link>

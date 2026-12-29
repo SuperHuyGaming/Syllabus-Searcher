@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rerank } from '../src/rerank.js';
+import { orderedPassages, questionSearch, rerank } from '../src/rerank.js';
 
 const body = {
 	code: 'CS310',
@@ -23,7 +23,7 @@ test('puts the passages in the order of the model', async () => {
 		},
 	};
 	const res = await rerank(answer(body, { headers: { 'cache-control': 'public, max-age=60' } }), AI);
-	assert.equal(res.headers.get('cache-control'), 'public, max-age=60');
+	assert.match(res.headers.get('cache-control'), /s-maxage=3600/);
 	const data = await res.json();
 	assert.deepEqual(data.passages.map((p) => p.fileId), ['b', 'c', 'a']);
 	assert.equal(data.reranked, true);
@@ -56,4 +56,25 @@ test('does not ask the model about an error or a single passage', async () => {
 	const AI = { run: async () => assert.fail('asked') };
 	assert.equal((await rerank(answer({ error: 'Too short' }, { status: 400 }), AI)).status, 400);
 	assert.deepEqual(await files(await rerank(answer({ ...body, passages: body.passages.slice(0, 1) }), AI)), ['a']);
+});
+
+test('the same question typed differently is asked once', async () => {
+	const kept = new Map();
+	const cache = { match: async (url) => kept.get(url)?.clone(), put: async (url, res) => void kept.set(url, res) };
+	let fetched = 0;
+	let ran = 0;
+	const ai = { run: async () => { ran += 1; return { response: [{ id: 1, score: 1 }] }; } };
+	const visit = (search, model = ai) => {
+		const url = `https://site/api/courses/CS310/passages${questionSearch(new URLSearchParams(search))}`;
+		return orderedPassages(url, async () => { fetched += 1; return answer(body); }, { ai: model, cache });
+	};
+	assert.deepEqual(await files(await visit('q=Final+Exam')), ['b', 'a', 'c']);
+	assert.deepEqual(await files(await visit('q=+final++exam+&x=1')), ['b', 'a', 'c']);
+	assert.deepEqual([fetched, ran], [1, 1]);
+
+	// The keyword order is not kept, so the model gets another chance.
+	const broken = { run: async () => { throw new Error('daily limit reached'); } };
+	await visit('q=late', broken);
+	assert.deepEqual(await files(await visit('q=late')), ['b', 'a', 'c']);
+	assert.deepEqual([fetched, ran], [3, 2]);
 });

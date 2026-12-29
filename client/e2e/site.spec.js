@@ -94,7 +94,7 @@ test('a course page links back to its department', async ({ page }) => {
 test('course page groups syllabi by term, newest first', async ({ page }, testInfo) => {
   await page.goto('/courses/CS310');
   const terms = page.getByRole('heading', { level: 2 });
-  await expect(terms).toHaveText(['Fall 2024', 'Spring 2023']);
+  await expect(terms).toHaveText(['Ask about CS 310', 'Fall 2024', 'Spring 2023']);
 
   const views = page.getByRole('link', { name: 'View syllabus' });
   await expect(views.first()).toHaveAttribute('href', `/api/syllabi/${FILE_A}`);
@@ -106,6 +106,15 @@ test('course page groups syllabi by term, newest first', async ({ page }, testIn
     await expect(views.first()).toHaveAttribute('target', '_blank');
     await expect(views.nth(1)).toHaveAttribute('href', `/api/syllabi/${FILE_B}`);
   }
+});
+
+test('a question about a course shows what its syllabi say', async ({ page }, testInfo) => {
+  await page.goto('/courses/CS310');
+  await page.getByRole('textbox', { name: 'Your question about CS 310' }).fill('Is there a final exam?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByText('The final exam is on December 12 and counts for 30%.')).toBeVisible();
+  const open = page.getByLabel('Open the syllabus: Russell, K · Fall 2024 · Section 001');
+  if (testInfo.project.name === 'phone') expect((await open.boundingBox()).height).toBeGreaterThanOrEqual(44);
 });
 
 test('a syllabus summary opens under its card', async ({ page }) => {
@@ -189,7 +198,7 @@ test('filter a course by professor', async ({ page }, testInfo) => {
   await page.getByLabel('Professor', { exact: true }).click();
   await page.getByRole('option', { name: 'Masri, W' }).click();
 
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Fall 2024']);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Ask about CS 310', 'Fall 2024']);
   await expect(page.getByRole('link', { name: 'View syllabus' })).toHaveCount(1);
 });
 

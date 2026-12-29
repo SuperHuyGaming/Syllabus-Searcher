@@ -162,6 +162,14 @@ describe('courseTexts', () => {
     );
     expect(sort).toHaveBeenCalledWith({ termKey: -1 });
     expect(limit).toHaveBeenCalledWith(20);
+
+    // The next question about the same course doesn't read the texts again, until they may have changed.
+    await search.courseTexts('CS310');
+    expect(find).toHaveBeenCalledTimes(1);
+    const later = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60 * 1000);
+    await search.courseTexts('CS310');
+    later.mockRestore();
+    expect(find).toHaveBeenCalledTimes(2);
     expect(docs).toEqual([
       {
         fileId: 'f2',

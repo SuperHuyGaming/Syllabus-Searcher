@@ -5,6 +5,8 @@ const config = require('../config');
 const { DEFAULT_SCHOOL } = require('../lib/terms');
 
 const RESULT_LIMIT = 20;
+const TEXTS_KEPT_MS = 5 * 60 * 1000;
+const TEXTS_KEPT = 20; // courses, about 0.5 MB each
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -47,6 +49,7 @@ function schoolFilter(school) {
 }
 
 function createSearch({ db, textDb } = {}) {
+  const keptTexts = new Map(); // code -> { at, docs }: students ask several questions about one course
   let warned = false;
   const warnOnce = (msg) => {
     if (warned) return;
@@ -93,6 +96,8 @@ function createSearch({ db, textDb } = {}) {
     // The newest syllabus texts of one course, for passage ranking (lib/passages.js). The limit keeps a popular
     // course from using up the free database's transfer allowance. Index: store.py, index_text.
     async courseTexts(code, { limit = 20 } = {}) {
+      const kept = keptTexts.get(code);
+      if (kept && Date.now() - kept.at < TEXTS_KEPT_MS) return kept.docs;
       const collection = (await database()).collection('syllabus_text');
       const docs = await collection
         .find(
@@ -103,7 +108,7 @@ function createSearch({ db, textDb } = {}) {
         .limit(limit)
         .toArray();
 
-      return docs
+      const texts = docs
         .filter((d) => typeof d.text === 'string' && d.text.trim().length > 0)
         .map(({ _id, title, termKey, termLabel, section, instructors, text }) => ({
           fileId: _id,
@@ -114,6 +119,10 @@ function createSearch({ db, textDb } = {}) {
           instructors,
           text,
         }));
+      keptTexts.delete(code);
+      keptTexts.set(code, { at: Date.now(), docs: texts });
+      if (keptTexts.size > TEXTS_KEPT) keptTexts.delete(keptTexts.keys().next().value);
+      return texts;
     },
 
     // Course codes that currently point at this file in the search index, or [] if none.

@@ -457,6 +457,15 @@ describe('catalog routes', () => {
     expect(parse(unc)).toEqual({ code: 'unc:COMP110', query: 'grading scale', passages: [] });
   });
 
+  test('one visitor can only ask so many questions an hour', async () => {
+    const deps = fakes();
+    deps.catalog.hitRateLimit.mockResolvedValue(false);
+    const res = await createApp(deps)(event('GET', '/api/courses/CS310/passages', { query: { q: 'final exam' } }));
+    expect(res.statusCode).toBe(429);
+    expect(deps.catalog.hitRateLimit).toHaveBeenCalledWith(expect.stringMatching(/^ask:[a-f0-9]{64}$/), 150);
+    expect(deps.search.courseTexts).not.toHaveBeenCalled();
+  });
+
   test('validates the course code and question length for passages', async () => {
     const deps = fakes();
     const app = createApp(deps);

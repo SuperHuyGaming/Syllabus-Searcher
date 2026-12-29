@@ -33,7 +33,7 @@ test('shows the best three parts, then the rest', async () => {
   expect(api.passages).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole('textbox', { name: 'Your question about IT 104' }), { target: { value: ' Is there a final exam? ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
-  expect(await screen.findByText(/The parts that fit best/)).toBeInTheDocument();
+  expect(await screen.findByText(/What fits “Is there a final exam\?” best/)).toBeInTheDocument();
   expect(api.passages).toHaveBeenCalledWith('IT104', 'Is there a final exam?');
   expect(document.querySelectorAll('blockquote')).toHaveLength(3);
   expect([...document.querySelectorAll('blockquote')[0].querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['final', 'exam']);
@@ -53,10 +53,20 @@ test('says so when nothing fits, and shows an error', async () => {
   api.passages.mockResolvedValueOnce({ passages: [] }).mockRejectedValueOnce(new Error('Try again later'));
   show();
   fireEvent.click(screen.getByRole('button', { name: 'Can I turn work in late?' }));
-  expect(await screen.findByText(/No syllabus on file for this course mentions that/)).toBeInTheDocument();
+  expect(await screen.findByText(/No syllabus on file for this course mentions “Can I turn work in late\?”/)).toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'grading' } });
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
   expect(await screen.findByText('Try again later')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+  expect(await screen.findByText(/What fits “grading” best/)).toBeInTheDocument();
+});
+
+test('spaces do not count as a question', () => {
+  show();
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: ' a ' } });
+  fireEvent.submit(screen.getByRole('textbox').closest('form'));
+  expect(api.passages).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Is there a final exam?' })).toBeInTheDocument();
 });
 
 test('is not on the page of a course without syllabi', () => {

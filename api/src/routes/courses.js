@@ -7,6 +7,7 @@ const { mergeCourses, mergeCourse } = require('../lib/courselist');
 const { groupByProfessor, professorSlug } = require('../lib/professors');
 const { buildSitemap, newerIso, resolveSiteUrl } = require('../lib/sitemap');
 const { topPassages } = require('../lib/passages');
+const { limitVisitor } = require('../lib/visitorlimit');
 
 // Browsers re-check every time (max-age=0), so an admin's approve or edit shows up
 // on the next page load. CloudFront shares one copy for up to a minute, which keeps
@@ -26,6 +27,9 @@ const QUICK_SITEMAP_CACHE = { 'Cache-Control': 'public, max-age=0, s-maxage=300'
 // Reading every syllabus record can take ~20 s on a cold start, past the function's limit, which
 // made Google's sitemap fetch fail. The sitemap waits this long, then uses the quick list.
 const SITEMAP_WAIT_MS = 8000;
+// A campus shares a few addresses, so this is generous. Questions already answered this hour don't count:
+// Cloudflare keeps those (proxy/src/rerank.js).
+const QUESTIONS_PER_HOUR = 150;
 // File ids never get reused, so a syllabus file can be cached forever.
 const FILE_CACHE = { 'Cache-Control': 'public, max-age=31536000, immutable' };
 // Link-only redirects use a short cache so removals or link changes take effect quickly.
@@ -199,14 +203,13 @@ module.exports = ({ catalog, departments, files, search, coverage, analytics }) 
     {
       method: 'GET',
       path: /^\/api\/courses\/([^/]+)\/passages$/,
-      async handler({ params, query }) {
+      async handler({ event, params, query }) {
         const code = courseFromPath(params[0]);
         const q = String(query.q || '').trim();
         if (q.length < 3) throw new HttpError(400, 'Type at least 3 characters');
         if (q.length > 200) throw new HttpError(400, 'Question is limited to 200 characters');
-        const docs = search?.courseTexts ? await search.courseTexts(code) : [];
-        const passages = docs.length ? topPassages(q, docs) : [];
-        return json(200, { code, query: q, passages }, CATALOG_CACHE);
+        await limitVisitor(catalog, event, 'ask', QUESTIONS_PER_HOUR);
+        return json(200, { code, query: q, passages: topPassages(q, await search.courseTexts(code)) }, CATALOG_CACHE);
       },
     },
     {
