@@ -1,0 +1,9 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+accelerate==1.16.0
+datasets==5.2.0
+numpy==2.6.0
+pytest==8.4.1
+sentence-transformers==6.3.0
+snowballstemmer==3.2.1
+torch==2.16.0+cpu
+transformers==5.27.1
