@@ -78,3 +78,13 @@ test('the same question typed differently is asked once', async () => {
 	assert.deepEqual(await files(await visit('q=late')), ['b', 'a', 'c']);
 	assert.deepEqual([fetched, ran], [3, 2]);
 });
+
+test('shows the ten best of all the passages it was given, with or without the model', async () => {
+	const passages = Array.from({ length: 20 }, (_, i) => ({ fileId: `f${i}`, text: `Part ${i}` }));
+	const reversed = { run: async (_, { contexts }) => ({ response: contexts.map((_, id) => ({ id, score: id })) }) };
+	const first = await files(await rerank(answer({ ...body, passages }), reversed));
+	assert.deepEqual([first.length, first[0]], [10, 'f19']);
+	const broken = { run: async () => { throw new Error('daily limit reached'); } };
+	const plain = await files(await rerank(answer({ ...body, passages }), broken));
+	assert.deepEqual([plain.length, plain[0]], [10, 'f0']);
+});

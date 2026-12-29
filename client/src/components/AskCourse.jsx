@@ -5,6 +5,7 @@ import { useTheme } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
 import Highlight, { searchTerms } from './Highlight';
 import { api, syllabusUrl } from '../api';
+import { excerpt } from '../lib/excerpt';
 import { previewFileId } from '../lib/preview';
 import { pillSearchButtonSx, pillSearchSx } from '../theme';
 
@@ -128,6 +129,9 @@ export default function AskCourse({ code, display, offerings, onPreview }) {
 }
 
 function Passage({ passage, terms, offering, onPreview, isPhone }) {
+  const [whole, setWhole] = useState(false);
+  const text = passage.text.replace(/\s+/g, ' ').trim();
+  const short = excerpt(text, terms);
   const label = [passage.instructors?.join(', '), passage.termLabel, passage.section && `Section ${passage.section}`]
     .filter(Boolean)
     .join(' · ');
@@ -146,8 +150,13 @@ function Passage({ passage, terms, offering, onPreview, isPhone }) {
         {label || 'Open the syllabus'}
       </Link>
       <Typography component="blockquote" variant="body2" sx={{ m: 0, mt: 0.5, maxWidth: '75ch', overflowWrap: 'anywhere' }}>
-        <Highlight text={passage.text.replace(/\s+/g, ' ')} terms={terms} />
+        <Highlight text={whole ? text : short} terms={terms} />
       </Typography>
+      {short !== text && (
+        <Button size="small" aria-expanded={whole} onClick={() => setWhole(!whole)} sx={{ ml: -0.75, minHeight: { xs: 44, sm: 32 } }}>
+          {whole ? 'Less' : 'More'}
+        </Button>
+      )}
     </Box>
   );
 }
