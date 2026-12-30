@@ -24,6 +24,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SummarizeIcon from '@mui/icons-material/Summarize';
 import { api } from '../api';
+import AskCourse from '../components/AskCourse';
 import CompareProfessors from '../components/CompareProfessors';
 import OfferingRow from '../components/OfferingRow';
 import PdfPreviewDialog from '../components/PdfPreviewDialog';
@@ -171,6 +172,8 @@ function CoursePage({ code }) {
           <CoursePrereqs course={course} school={school} />
         </>
       )}
+
+      <AskCourse key={course.code} code={course.code} display={course.display} offerings={offerings} onPreview={openPreview} />
 
       <CompareProfessors code={course.code} display={course.display} offerings={offerings} onPreview={openPreview} />
 

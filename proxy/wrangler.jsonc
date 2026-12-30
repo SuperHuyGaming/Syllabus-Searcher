@@ -11,6 +11,8 @@
 	],
 	// Starts the scrape workflow (src/scheduler.js); keep in step with DISPATCHES there.
 	"triggers": { "crons": ["17 5 * * *", "7 9 * * 1"] },
+	// The model that orders a course's passages (src/rerank.js). Free up to a daily limit, then it only errors.
+	"ai": { "binding": "AI" },
 	"vars": {
 		"ORIGINS": {
 			"findmysyllabus.bentruong.dev": "d2lwb3ttduhkvw.cloudfront.net",

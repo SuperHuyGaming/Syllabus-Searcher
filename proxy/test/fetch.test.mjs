@@ -253,3 +253,14 @@ test('staging tells search engines not to list anything; the live site never doe
 		assert.equal(await tag(SITE), null, path);
 	}
 });
+
+test('only the passages address is reordered by the model', async () => {
+	let asked = 0;
+	const AI = { run: async () => { asked += 1; return { response: [{ id: 1, score: 1 }] }; } };
+	const body = JSON.stringify({ query: 'final exam', passages: [{ text: 'a' }, { text: 'b' }] });
+	globalThis.fetch = async () => new Response(body, { headers: { 'content-type': 'application/json' } });
+	const get = async (path) => (await worker.fetch(new Request(`https://${SITE}${path}`), { ...env, AI })).json();
+	assert.deepEqual((await get('/api/courses/CS310/passages?q=final+exam')).passages, [{ text: 'b' }, { text: 'a' }]);
+	assert.deepEqual((await get('/api/courses/CS310')).passages, [{ text: 'a' }, { text: 'b' }]);
+	assert.equal(asked, 1);
+});
